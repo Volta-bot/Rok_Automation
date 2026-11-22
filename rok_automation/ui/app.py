@@ -53,6 +53,7 @@ from rok_automation.logic.resource_selector import (
     resource_node_yield,
 )
 from rok_automation.ui.help_topics import HELP_TOPICS
+from rok_automation.ui.rounded import round_corners
 
 
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
@@ -296,6 +297,16 @@ class ROKAutomationApp:
             foreground=[("readonly", ModernColors.TEXT_PRIMARY)],
         )
 
+    def _rounded_panel(self, parent: tk.Widget, **options: Any) -> tk.Frame:
+        panel = tk.Frame(parent, **options)
+        round_corners(panel, round(10 * self.display_scale))
+        return panel
+
+    def _rounded_button(self, parent: tk.Widget, **options: Any) -> tk.Button:
+        button = tk.Button(parent, **options)
+        round_corners(button, round(6 * self.display_scale))
+        return button
+
     def _build_ui(self) -> None:
         """Construct the UI layout."""
         # Top Container
@@ -309,7 +320,7 @@ class ROKAutomationApp:
         middle_frame.pack(fill=tk.X)
 
         # Left Card: Main Execution Controls & Core Options
-        left_card = tk.Frame(
+        left_card = self._rounded_panel(
             middle_frame,
             bg=ModernColors.BG_CARD,
             highlightthickness=1,
@@ -321,7 +332,7 @@ class ROKAutomationApp:
         self._build_execution_card(left_card)
 
         # Right Card: Additional & Planned Feature Options
-        right_card = tk.Frame(
+        right_card = self._rounded_panel(
             middle_frame,
             bg=ModernColors.BG_CARD,
             highlightthickness=1,
@@ -351,7 +362,7 @@ class ROKAutomationApp:
         controls_row = tk.Frame(parent, bg=ModernColors.BG_DARK)
         controls_row.pack(fill=tk.X, pady=(4, 0))
 
-        self.btn_help = tk.Button(
+        self.btn_help = self._rounded_button(
             controls_row,
             text="Help",
             font=("Segoe UI", 9, "bold"),
@@ -400,7 +411,7 @@ class ROKAutomationApp:
         )
         self.emulator_status_badge.pack(side=tk.LEFT, padx=(0, 6))
 
-        check_btn = tk.Button(
+        check_btn = self._rounded_button(
             status_box,
             text="↻ Refresh",
             font=("Segoe UI", 9),
@@ -518,7 +529,7 @@ class ROKAutomationApp:
         btn_box.columnconfigure(1, weight=1, uniform="action_button")
         btn_box.columnconfigure(2, weight=1, uniform="action_button")
 
-        self.btn_start = tk.Button(
+        self.btn_start = self._rounded_button(
             btn_box,
             text="▶  START AUTOMATION",
             font=("Segoe UI", 11, "bold"),
@@ -536,7 +547,7 @@ class ROKAutomationApp:
         )
         self.btn_start.grid(row=0, column=0, sticky="ew", padx=5)
 
-        self.btn_pause = tk.Button(
+        self.btn_pause = self._rounded_button(
             btn_box,
             text="⏸  PAUSE",
             font=("Segoe UI", 10, "bold"),
@@ -555,7 +566,7 @@ class ROKAutomationApp:
         )
         self.btn_pause.grid(row=0, column=1, sticky="ew", padx=5)
 
-        self.btn_stop = tk.Button(
+        self.btn_stop = self._rounded_button(
             btn_box,
             text="⏹  STOP",
             font=("Segoe UI", 10, "bold"),
@@ -585,7 +596,7 @@ class ROKAutomationApp:
             fg=ModernColors.TEXT_MUTED,
         ).pack(side=tk.LEFT, padx=(0, 6))
 
-        self.btn_farm_current_gmail = tk.Button(
+        self.btn_farm_current_gmail = self._rounded_button(
             scope_box,
             text="Farm This Gmail Only",
             font=("Segoe UI", 9, "bold"),
@@ -602,7 +613,7 @@ class ROKAutomationApp:
         )
         self.btn_farm_current_gmail.pack(side=tk.LEFT, padx=(0, 4))
 
-        self.btn_farm_current_rok = tk.Button(
+        self.btn_farm_current_rok = self._rounded_button(
             scope_box,
             text="Farm This RoK Account Only",
             font=("Segoe UI", 9, "bold"),
@@ -681,7 +692,7 @@ class ROKAutomationApp:
         tools_box = tk.Frame(parent, bg=ModernColors.BG_CARD)
         tools_box.pack(fill=tk.X)
 
-        btn_screen = tk.Button(
+        btn_screen = self._rounded_button(
             tools_box,
             text="📸 Screenshot",
             font=("Segoe UI", 9),
@@ -698,7 +709,7 @@ class ROKAutomationApp:
         )
         btn_screen.pack(side=tk.LEFT, padx=(0, 4))
 
-        btn_detect = tk.Button(
+        btn_detect = self._rounded_button(
             tools_box,
             text="🔍 Detect Screen",
             font=("Segoe UI", 9),
@@ -715,7 +726,7 @@ class ROKAutomationApp:
         )
         btn_detect.pack(side=tk.LEFT, padx=(0, 4))
 
-        btn_stock = tk.Button(
+        btn_stock = self._rounded_button(
             tools_box,
             text="💰 Check Stockpiles",
             font=("Segoe UI", 9),
@@ -735,7 +746,7 @@ class ROKAutomationApp:
         skip_box = tk.Frame(parent, bg=ModernColors.BG_CARD)
         skip_box.pack(fill=tk.X, pady=(4, 0))
         for label, kind in (("⏭ Skip RoK account", "rok"), ("⏭ Skip Gmail account", "gmail")):
-            tk.Button(
+            self._rounded_button(
                 skip_box, text=label, font=("Segoe UI", 9),
                 bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
                 activebackground=ModernColors.BG_BORDER,
@@ -774,7 +785,7 @@ class ROKAutomationApp:
     def _build_signed_in_accounts_panel(self, parent: tk.Widget) -> None:
         """Build the persistent Gmail account list and progress controls."""
 
-        panel = tk.Frame(
+        panel = self._rounded_panel(
             parent,
             bg=ModernColors.BG_CARD_LIGHT,
             highlightthickness=1,
@@ -784,7 +795,7 @@ class ROKAutomationApp:
         )
         panel.pack(fill=tk.X, pady=(8, 6))
 
-        self.btn_toggle_accounts = tk.Button(
+        self.btn_toggle_accounts = self._rounded_button(
             panel,
             text="▸ Signed-in accounts",
             font=("Segoe UI", 9, "bold"),
@@ -818,7 +829,7 @@ class ROKAutomationApp:
         )
         self.entry_gmail_account.pack(side=tk.LEFT, fill=tk.Y)
         self.entry_gmail_account.bind("<Return>", self._add_signed_in_account)
-        self.btn_add_gmail_account = tk.Button(
+        self.btn_add_gmail_account = self._rounded_button(
             add_row,
             text="Add",
             font=("Segoe UI", 9, "bold"),
@@ -836,7 +847,7 @@ class ROKAutomationApp:
         )
         self.btn_add_gmail_account.pack(side=tk.LEFT, padx=(5, 0))
 
-        self.btn_reset_gmail_progress = tk.Button(
+        self.btn_reset_gmail_progress = self._rounded_button(
             add_row,
             text="Reset Gmail Run Progress",
             font=("Segoe UI", 9, "bold"),
@@ -1268,7 +1279,7 @@ class ROKAutomationApp:
         ]
 
         for btn_text, action_name in test_buttons:
-            btn = tk.Button(
+            btn = self._rounded_button(
                 quick_actions_box,
                 text=btn_text,
                 font=("Segoe UI", 9),
@@ -1287,8 +1298,8 @@ class ROKAutomationApp:
 
         city_test_row = tk.Frame(parent, bg=ModernColors.BG_CARD)
         city_test_row.pack(fill=tk.X, pady=(4, 0))
-        for text, forge in (("🏙 City Resources", False), ("🔨 Forge Material", True)):
-            tk.Button(
+        for text, forge in (("🌾 City Resources", False), ("🔨 Forge Material", True)):
+            self._rounded_button(
                 city_test_row, text=text, font=("Segoe UI", 9),
                 bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
                 activebackground=ModernColors.BG_BORDER,
@@ -1321,7 +1332,7 @@ class ROKAutomationApp:
         self.console_line_count.pack(side=tk.LEFT, padx=6)
 
         # Right-side console toolbar buttons
-        btn_copy = tk.Button(
+        btn_copy = self._rounded_button(
             header_bar,
             text="📋 Copy Log",
             font=("Segoe UI", 9),
@@ -1338,7 +1349,7 @@ class ROKAutomationApp:
         )
         btn_copy.pack(side=tk.RIGHT, padx=(4, 0))
 
-        btn_clear = tk.Button(
+        btn_clear = self._rounded_button(
             header_bar,
             text="🗑 Clear",
             font=("Segoe UI", 9),
@@ -1369,7 +1380,7 @@ class ROKAutomationApp:
         cb_scroll.pack(side=tk.RIGHT, padx=(4, 6))
 
         # Console Text Box with Scrollbar
-        console_container = tk.Frame(
+        console_container = self._rounded_panel(
             parent,
             bg=ModernColors.BG_CONSOLE,
             highlightthickness=1,
