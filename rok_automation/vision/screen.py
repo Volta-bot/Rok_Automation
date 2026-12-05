@@ -16,6 +16,7 @@ from rok_automation.logic.resource_selector import MAX_RESOURCE_LEVEL, RESOURCE_
 from rok_automation.vision.account_label import (
     read_account_label,
     read_army_count,
+    read_march_queue_count,
     read_text_region,
     read_text_detections,
 )
@@ -38,6 +39,7 @@ class ScreenState(str, Enum):
     NO_RESULT = "no_result"
     NEW_TROOPS_PROMPT = "new_troops_prompt"
     TROOP_COMPOSITION = "troop_composition"
+    MARCH_QUEUE_FULL = "march_queue_full"
 
 
 _REWARD_MENUS = frozenset({ScreenState.VIP, ScreenState.CHIEN_DICH, ScreenState.CHINH_PHAT})
@@ -52,6 +54,7 @@ VIP_REWARD_POPUPS = frozenset({ScreenState.VIP_METAL_CHEST_REWARD, ScreenState.V
 _VIP_REWARD_GUARDED_STATES = VIP_REWARD_POPUPS | {ScreenState.VIP, ScreenState.CITY}
 FARMING_SCREEN_STATES = frozenset((
     *_DISPATCH_BUTTONS, *_HUD_STATES, ScreenState.CHAT,
+    ScreenState.MARCH_QUEUE_FULL,
 )) | VIP_REWARD_POPUPS
 _SCREEN_STATES = FARMING_SCREEN_STATES | _REWARD_MENUS
 _RESOURCE_DETAIL_STATES = frozenset({ScreenState.RESOURCE_SEARCH, ScreenState.RESOURCE_FOUND})
@@ -116,6 +119,7 @@ class _Template:
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _NAVIGATION = _PROJECT_ROOT / "templates/navigation"
 _SEARCH = _PROJECT_ROOT / "templates/search"
+_GATHERING = _PROJECT_ROOT / "templates/gathering"
 _CHAT_CLOSE_TEMPLATE = _NAVIGATION / "chat_close_chevron.png"
 _ALLIANCE_GATHER_TEMPLATE = _PROJECT_ROOT / "templates/gathering/gather_button_alliance.png"
 _CAMPAIGN_CARD_TEMPLATE = _PROJECT_ROOT / "templates/daily_reward/chinh_phat_card.png"
@@ -360,6 +364,7 @@ class ScreenDetector:
         *,
         expected_resource_level: int | None = None,
         read_account: bool = True,
+        read_armies: bool = False,
         candidate_states: AbstractSet[ScreenState] | None = None,
         expected_states: tuple[ScreenState, ...] = (),
         context_key: Any = None,
@@ -433,27 +438,25 @@ class ScreenDetector:
                 green_route_evidence=green_route.evidence,
                 resource_coordinates=resource_coordinates,
             )
-        if best.state is ScreenState.WORLD_MAP and read_account:
+        if best.state is ScreenState.WORLD_MAP and (read_account or read_armies):
             color_frame = load_color_frame(image_path)
             if color_frame is None:
                 raise FileNotFoundError(f"Could not read screenshot: {image_path}")
-            account_name, preferred_resource = read_account_label(color_frame)
+            account_name, preferred_resource = read_account_label(color_frame) if read_account else (None, None)
             armies_out = read_army_count(color_frame)
             evidence = best.evidence
             if account_name is not None:
                 evidence = f"{evidence}; account label OCR"
             if armies_out is not None:
                 evidence = f"{evidence}; march counter OCR"
+            elif self._march_list_visible(frame):
+                evidence = f"{evidence}; march list visible but counter unreadable"
             else:
-                # The right-side march list and its x/5 label disappear when
-                # no armies are marching. The user confirmed that this means 0.
                 armies_out = 0
-                evidence = f"{evidence}; no march counter visible, assuming 0/5"
-            return ScreenDetection(
-                best.state,
-                best.confidence,
-                evidence,
-                best.bounds,
+                evidence = f"{evidence}; no march list visible"
+            return replace(
+                best,
+                evidence=evidence,
                 account_name=account_name,
                 preferred_resource=preferred_resource,
                 armies_out=armies_out,
@@ -468,6 +471,17 @@ class ScreenDetector:
         expected_states: tuple[ScreenState, ...],
         context_key: Any,
     ) -> ScreenDetection:
+        if candidates & {ScreenState.MARCH_QUEUE_FULL, ScreenState.WORLD_MAP}:
+            queue_header = self._match_march_queue_header(frame)
+            if queue_header >= 0.82:
+                color_frame = load_color_frame(image_path)
+                if color_frame is not None and read_march_queue_count(color_frame) == 5:
+                    if ScreenState.MARCH_QUEUE_FULL in candidates:
+                        return ScreenDetection(
+                            ScreenState.MARCH_QUEUE_FULL, queue_header, "Hàng đợi 5/5", armies_out=5,
+                        )
+                    return ScreenDetection(ScreenState.UNKNOWN, 0.0, "Hàng đợi 5/5")
+
         if candidates & _VIP_REWARD_GUARDED_STATES:
             popup = self._match_vip_reward(image_path, frame)
             if popup is not None:
@@ -538,6 +552,30 @@ class ScreenDetector:
             key=lambda hit: hit.confidence,
             default=ScreenDetection(ScreenState.UNKNOWN, 0.0, "no screen matched"),
         )
+
+    @classmethod
+    def _match_march_queue_header(cls, frame: Any) -> float:
+        height, width = frame.shape[:2]
+        area = frame[:round(height * .055), round(width * .90):]
+        if area.size == 0:
+            return 0.0
+        sample = cv2.resize(area, (128, 40), interpolation=cv2.INTER_AREA)
+        score, _ = cls._match_at_scale(sample, _load_gray_template(_GATHERING / "march_queue_header.png"), 100)
+        return score
+
+    @classmethod
+    def _march_list_visible(cls, frame: Any) -> bool:
+        # The two toggle styles show the same march list in different views.
+        height, width = frame.shape[:2]
+        area = frame[round(height * .17):round(height * .25), round(width * .89):round(width * .95)]
+        if area.size == 0:
+            return False
+        sample = cv2.resize(area, (77, 58), interpolation=cv2.INTER_AREA)
+        for name in ("march_list_blue.png", "march_list_gold.png"):
+            score, _ = cls._match_at_scale(sample, _load_gray_template(_GATHERING / name), 100)
+            if score >= 0.85:
+                return True
+        return False
 
     def _match_screen_button(
         self, frame: Any, state: ScreenState, context_key: Any,

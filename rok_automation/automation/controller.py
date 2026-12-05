@@ -81,6 +81,10 @@ class UnconfirmedMarchError(RuntimeError):
     """A march was submitted; restarting the gather flow could duplicate it."""
 
 
+class _MarchQueueFull(Exception):
+    """The troop picker shows all five slots in use."""
+
+
 DEFAULT_SESSION_SUMMARY_PATH = Path(os.environ.get("ROK_STATE_DIR", "state")) / "session_summary.json"
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _SEARCH_TEMPLATES = _PROJECT_ROOT / "templates/search"
@@ -129,6 +133,7 @@ _UNKNOWN_SCREEN_WAIT = 0.5
 _MAX_ARMY_STEPS = 80
 _SCREEN_READ_TIMEOUT = 3.0
 _CITY_TO_MAP_TIMEOUT = 6.0
+_MARCH_LIST_SETTLE_DELAY = 0.60
 _POST_REWARD_SETTLE_DELAY = 0.60
 _STOCKPILE_CACHE_SECONDS = 30.0
 
@@ -671,6 +676,10 @@ class FarmingController:
         if detection.state is ScreenState.CITY:
             raise FarmingError("Could not confirm the world map after tapping the City map button")
 
+        queue_was_full = detection.state is ScreenState.MARCH_QUEUE_FULL
+        if queue_was_full:
+            screenshot, detection = self._dismiss_full_march_queue()
+
         world_flow_states = {
             ScreenState.WORLD_MAP,
             ScreenState.RESOURCE_SEARCH,
@@ -687,15 +696,16 @@ class FarmingController:
             screenshot,
             candidate_states={ScreenState.WORLD_MAP},
         )
+        checked_after_settle = False
         for _attempt in range(_MAX_ACTION_ATTEMPTS - 1):
-            if (
-                world_detection.state is ScreenState.WORLD_MAP
-                and world_detection.armies_out is not None
-            ):
+            if queue_was_full or detection.state is not ScreenState.WORLD_MAP:
                 break
-            if detection.state is not ScreenState.WORLD_MAP:
+            count = world_detection.armies_out if world_detection.state is ScreenState.WORLD_MAP else None
+            if count is not None and (count > 0 or checked_after_settle):
                 break
-            self.game.wait(_ACTION_RETRY_DELAY)
+            # The map button may appear before the right-side march list after login.
+            self.game.wait(_MARCH_LIST_SETTLE_DELAY if count == 0 else _ACTION_RETRY_DELAY)
+            checked_after_settle |= count == 0
             screenshot = self.game.screenshot()
             world_detection = self.detector.detect(
                 screenshot,
@@ -716,16 +726,23 @@ class FarmingController:
                 from rok_automation.vision.account_label import (
                     read_account_label,
                     read_army_count,
+                    read_march_queue_count,
                 )
 
                 account_name, preferred_resource = read_account_label(color_frame)
                 self.context.account_name = account_name
                 self.context.preferred_resource = preferred_resource
-                armies_out = read_army_count(color_frame)
+                armies_out = (
+                    read_march_queue_count(color_frame)
+                    if detection.state is ScreenState.NEW_TROOPS_PROMPT
+                    else read_army_count(color_frame)
+                )
                 if armies_out is None:
                     armies_out = 0
             else:
                 armies_out = 0
+        if queue_was_full:
+            armies_out = 5
         if expected_account_name:
             if not self.context.account_name:
                 self.context.account_name = (
@@ -791,9 +808,15 @@ class FarmingController:
             # Keep the resource/name read over our own city. The camera now
             # points at the alliance node, so do not identify the account again.
             screenshot = self.game.screenshot()
-            after = self.detector.detect(screenshot, read_account=False, candidate_states={ScreenState.WORLD_MAP})
-            observed = after.armies_out if after.state is ScreenState.WORLD_MAP else None
-            armies_out = max(armies_out + int(bool(sent or runner.march_attempted)), observed or 0)
+            after = self.detector.detect(
+                screenshot, read_account=False, read_armies=True,
+                candidate_states={ScreenState.WORLD_MAP, ScreenState.MARCH_QUEUE_FULL},
+            )
+            if after.state is ScreenState.MARCH_QUEUE_FULL:
+                self._dismiss_full_march_queue()
+            # Reserve the slot even if the game hasn't updated its counter yet.
+            alliance_slots = int(bool(sent or runner.march_attempted))
+            armies_out = max(armies_out + alliance_slots, after.armies_out or 0)
             self._next_world_screen = None
         dispatch_limit = min(
             self.max_armies,
@@ -840,11 +863,16 @@ class FarmingController:
         for army_number in range(1, dispatch_limit + 1):
             total_army_number = armies_out + army_number
             started = time.perf_counter()
-            dispatched = self._farm_one_army(
-                total_army_number,
-                highest_candidate_level,
-                seen_resource_coordinates,
-            )
+            try:
+                dispatched = self._farm_one_army(
+                    total_army_number,
+                    highest_candidate_level,
+                    seen_resource_coordinates,
+                )
+            except _MarchQueueFull:
+                self._dismiss_full_march_queue()
+                self._check_skip_request()
+                break
             elapsed = time.perf_counter() - started
             record_event("dispatch" if dispatched else "exhausted_search", elapsed)
             self._log(
@@ -874,6 +902,20 @@ class FarmingController:
             f"started with {self.context.starting_armies_out}/5 already marching",
         )
         return self.context
+
+    def _dismiss_full_march_queue(self) -> tuple[Path, ScreenDetection]:
+        """Tap the map outside the troop picker and verify it closed."""
+
+        self._log("[Troops] March queue is full (5/5); closing the troop picker")
+        for _attempt in range(_MAX_ACTION_ATTEMPTS):
+            self.game.tap(384, 252)
+            self.game.wait(_ACTION_RETRY_DELAY)
+            screenshot, detection = self._read_screen()
+            if detection.state is ScreenState.WORLD_MAP:
+                return screenshot, detection
+            if detection.state is not ScreenState.MARCH_QUEUE_FULL:
+                break
+        raise FarmingError("Could not return to the world map after closing the full march queue")
 
     def _run_enabled_city_tasks(self) -> None:
         """Return to the city and perform the currently enabled chores."""
@@ -998,6 +1040,9 @@ class FarmingController:
                 else:
                     screenshot, screen = self._read_screen()
                 state = screen.state
+
+                if state is ScreenState.MARCH_QUEUE_FULL:
+                    raise _MarchQueueFull
 
                 if state in {ScreenState.CHAT, ScreenState.MAILBOX}:
                     # A navigation wait can hand us a popup directly, without
@@ -1592,6 +1637,8 @@ class FarmingController:
                 )
             last_state = detection.state
 
+            if detection.state is ScreenState.MARCH_QUEUE_FULL and not marched:
+                raise _MarchQueueFull
             if marched and detection.state is not ScreenState.WORLD_MAP:
                 self.game.wait(self.game.timing.poll_interval)
                 continue
@@ -1735,7 +1782,9 @@ class FarmingController:
                 resource_details=resource_details,
             )
             if detection.state is not ScreenState.UNKNOWN:
-                if detection.state in expected_states or detection.state in {ScreenState.CHAT, ScreenState.MAILBOX}:
+                if detection.state in expected_states or detection.state in {
+                    ScreenState.CHAT, ScreenState.MAILBOX, ScreenState.MARCH_QUEUE_FULL,
+                }:
                     return screenshot, detection
                 if detection.state is not clicked_state and _scan >= MIN_SCREEN_SCANS:
                     return screenshot, detection

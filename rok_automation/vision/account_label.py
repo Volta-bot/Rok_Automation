@@ -129,13 +129,26 @@ def read_army_count(frame: Any) -> int | None:
     lines = read_text_region(
         frame,
         (
-            round(frame_width * 0.80),
-            round(frame_height * 0.13),
-            round(frame_width * 0.20),
-            round(frame_height * 0.24),
+            round(frame_width * 0.90),
+            round(frame_height * 0.15),
+            round(frame_width * 0.10),
+            round(frame_height * 0.22),
         ),
         upscale=3.0,
     )
+    return _parse_army_count(lines)
+
+
+def read_march_queue_count(frame: Any) -> int | None:
+    """Read the count on the top-right Hàng đợi header of the troop picker."""
+
+    height, width = frame.shape[:2]
+    left = round(width * .90)
+    lines = read_text_region(frame, (left, 0, width - left, round(height * .06)), upscale=3.0)
+    return _parse_army_count(lines)
+
+
+def _parse_army_count(lines: tuple[str, ...]) -> int | None:
     text = " ".join(lines).replace("／", "/").replace("|", "/")
     match = re.search(r"(?<!\d)([0-5])\s*/\s*5(?!\d)", text)
     return int(match.group(1)) if match else None

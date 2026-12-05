@@ -519,8 +519,8 @@ class AllianceWorkflowTests(unittest.TestCase):
         events = []
         runner = MagicMock()
         runner.run.side_effect = lambda name: events.append(('alliance', name)) or 1
-        after = ScreenDetection(ScreenState.WORLD_MAP, 1, 'node', armies_out=1)
-        detector.detect.side_effect = [before, after] if armies_out == 0 else [before]
+        after = ScreenDetection(ScreenState.WORLD_MAP, 1, 'node', armies_out=0)
+        detector.detect.side_effect = [before, before, after] if armies_out == 0 else [before]
         rewards = MagicMock()
         rewards.claim_all.side_effect = lambda: events.append(('rewards', None))
         rewards.ensure_city_view.return_value = True
@@ -536,6 +536,7 @@ class AllianceWorkflowTests(unittest.TestCase):
         if armies_out == 0:
             expected_events.append(('alliance', 'Vàng 6 mỏLM'))
             runner.run.assert_called_once_with('Vàng 6 mỏLM')
+            self.assertTrue(detector.detect.call_args.kwargs['read_armies'])
             expected_log = '[Alliance] Vàng 6 mỏLM has 0/5 marches out. Checking whether the alliance node is eligible.'
         else:
             runner.run.assert_not_called()
