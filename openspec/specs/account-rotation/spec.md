@@ -1,0 +1,102 @@
+# Account Rotation Specification
+
+## Purpose
+
+Traverse starred RoK characters and signed-in Gmail accounts within the requested scope and resume interrupted farming.
+
+## Requirements
+
+### Requirement: Apply the requested account scope
+
+The farming worker SHALL support character traversal within a Gmail account and Gmail rotation as separate controls.
+
+#### Scenario: Both forms of switching are enabled
+
+- **WHEN** a full farming run starts
+- **THEN** the worker handles the active Gmail's character work before switching Gmail accounts
+
+#### Scenario: Only the active character is requested in the desktop app
+
+- **WHEN** the user starts the current-RoK action with farming enabled
+- **THEN** the app starts the worker with both character switching and Gmail switching disabled
+
+### Requirement: Traverse starred characters by position
+
+The worker SHALL use the starred list and its selected marker to traverse character positions within the current Gmail. It SHALL keep the initial character's position so it can pass over that character during the ordered traversal.
+
+#### Scenario: The active character is in the middle of the starred list
+
+- **WHEN** the active character has been handled and its position and list size are known
+- **THEN** the worker selects the nearest end, traverses toward the other end, and passes over the already-handled position
+
+#### Scenario: Saved character progress is available
+
+- **WHEN** an unfinished rotation contains a valid next character position
+- **THEN** the worker selects that position before farming, including when the last completed character is still active
+
+#### Scenario: A saved position is beyond the current starred list
+
+- **WHEN** the visible list shows that there are no remaining characters for the saved traversal
+- **THEN** the worker completes the character traversal and proceeds with the configured Gmail workflow
+
+### Requirement: Verify login transitions
+
+The worker SHALL verify the selected Gmail before submitting login and observe a loaded City or World Map before declaring the game ready after a switch.
+
+#### Scenario: The Gmail field changes during login
+
+- **WHEN** a login retry is needed and the field no longer matches the chosen Gmail
+- **THEN** the worker reports the mismatch and stops the switch
+
+#### Scenario: The game is still loading
+
+- **WHEN** the game shows the loading logo or the character list is still open
+- **THEN** the worker keeps observing for the loaded view, handles verified confirmation dialogs if they appear, and reports a timeout if City or World Map cannot be reached
+
+### Requirement: Persist Gmail run progress
+
+The worker SHALL use the bottom-most available non-current account in the signed-in list for Gmail rotation and persist the starting, current, and completed identities with character progress.
+
+#### Scenario: A pending run is resumed
+
+- **WHEN** the worker encounters a Gmail already marked complete in the saved run
+- **THEN** it skips that Gmail's farming work and continues rotation
+
+#### Scenario: A full farming rotation finishes
+
+- **WHEN** the full rotation returns to its starting Gmail or finds there is no other Gmail to visit
+- **THEN** the worker attempts to reset current run marks and character traversal for the next run, retaining character history used for display
+
+#### Scenario: The completed run has readable Gmail addresses
+
+- **WHEN** a successful full farming rotation has a readable email address for each completed identity
+- **THEN** the worker attempts to remove unmatched verified entries from the local registry and keeps unmatched manual entries that have not been verified
+
+#### Scenario: A run is stopped or fails
+
+- **WHEN** a full rotation ends before successful completion
+- **THEN** saved progress remains available for a later run
+
+#### Scenario: The saved rotation is damaged
+
+- **WHEN** the stored Gmail rotation is unreadable or invalid
+- **THEN** the worker reports a restore-or-reset error and preserves the file until an explicit reset or restoration
+
+### Requirement: Support visits and skips
+
+The application SHALL support a Gmail-only visit cycle, cooperative skips during farming, and standalone skip tests.
+
+#### Scenario: A Gmail-only cycle is requested
+
+- **WHEN** the worker runs the Gmail-only cycle
+- **THEN** it visits signed-in Gmail accounts, returns to the starting account, and leaves farming progress and march counts untouched
+
+#### Scenario: A user skips during farming
+
+- **WHEN** an eligible RoK or Gmail skip is read at a safe checkpoint
+- **THEN** the worker uses the normal switching flow, passing over the current character or the remaining characters of the current Gmail respectively
+
+#### Scenario: An idle skip test is requested
+
+- **WHEN** the worker runs a standalone RoK or Gmail skip test
+- **THEN** it updates the regular progress state and performs the corresponding selection without dispatching armies
