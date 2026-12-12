@@ -107,6 +107,14 @@ class TestAdbInput(unittest.TestCase):
         self.assertLessEqual(x, 1919)
         self.assertLessEqual(y, 1079)
 
+    def test_drag_accepts_a_custom_duration_without_changing_the_default(self) -> None:
+        interface = self._interface(guest=(1280, 720))
+        with patch("rok_automation.game.adb.load_gray_frame", return_value=np.zeros((720, 1280))), \
+             patch.object(interface, "_input") as send, patch.object(interface, "wait"):
+            interface.drag((500, 550), (500, 250), "frame.png", duration=0.8)
+            interface.drag((500, 550), (500, 250), "frame.png")
+        self.assertEqual([call.args[0][-1] for call in send.call_args_list], ["800", "300"])
+
     def test_click_uses_guest_coordinates(self) -> None:
         interface = self._interface()
         calls: list[list[str]] = []

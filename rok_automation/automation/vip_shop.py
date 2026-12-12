@@ -18,7 +18,9 @@ from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHi
 
 
 BUY_VIP_MATERIAL_CHESTS = "Buy VIP Material Chests"
-_MAX_SCROLLS = 14
+_MAX_SCROLLS = 3
+_SCROLL_DURATION = 0.80
+_SCROLL_SETTLE_TIME = 0.75
 _SCAN_ATTEMPTS = 7
 _ACTION_ERRORS = (OSError, RuntimeError, ValueError, cv2.error)
 
@@ -136,9 +138,9 @@ class VipShopRunner:
             if scrolls == _MAX_SCROLLS or stationary >= 2:
                 break
             previous = catalog.copy()
-            start, end = (x + w // 2, y + h * 4 // 5), (x + w // 2, y + h // 3)
-            self.game.drag(start, end, screenshot)
-            self.game.wait(0.45)
+            start, end = (x + w // 2, y + h * 17 // 20), (x + w // 2, y + h // 4)
+            self.game.drag(start, end, screenshot, duration=_SCROLL_DURATION)
+            self.game.wait(_SCROLL_SETTLE_TIME)
         self._log(f"Target chest with its price or sold-out marker was not found after {scrolls} scrolls")
         return False
 

@@ -361,8 +361,10 @@ class AdbInput:
         start: tuple[int, int],
         end: tuple[int, int],
         screenshot_path: str | Path,
+        *,
+        duration: float | None = None,
     ) -> None:
-        """Swipe between two canonical-frame points."""
+        """Swipe between two canonical-frame points with an optional base duration in seconds."""
 
         frame = load_gray_frame(screenshot_path)
         if frame is None:
@@ -373,7 +375,8 @@ class AdbInput:
         # A drag that is too quick is read by the game as a flick, and on a
         # busy emulator sometimes as a plain tap.
         distance = math.hypot(end_x - start_x, end_y - start_y)
-        duration_ms = swipe_duration_ms(distance, self.timing.drag_duration)
+        base_duration = self.timing.drag_duration if duration is None else duration
+        duration_ms = swipe_duration_ms(distance, base_duration)
 
         self._input(
             [

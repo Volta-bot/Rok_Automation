@@ -31,6 +31,8 @@ class GameInterface(Protocol):
         start: tuple[int, int],
         end: tuple[int, int],
         screenshot_path: str | Path,
+        *,
+        duration: float | None = None,
     ) -> None: ...
 
     def wait(self, seconds: float) -> None: ...

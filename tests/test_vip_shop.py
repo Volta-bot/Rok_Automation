@@ -176,11 +176,12 @@ class TestVipShop(unittest.TestCase):
         with patch.object(vision, "_read_line", side_effect=["tồn ho: 7", "7", "x14", "x5"]):
             self.assertIsNone(vision.read_quick_buy(frame, shop, offer))
 
-    def _run_shop(self, initial, *, after_scroll=None, after_price="quick", can_close=True,
+    def _run_shop(self, initial, *, scroll_views=(), after_price="quick", can_close=True,
                   initial_city="city", zoom_exits_city=False):
         screen = initial_city
         actions = []
-        shop_states = ("shop", "stocked", "quick", "sold_out")
+        catalog_views = iter(scroll_views)
+        shop_states = ("shop", "stocked", "quick", "sold_out", *scroll_views)
         game = Mock()
         detector = Mock()
         states = dict.fromkeys(("city", "city_edge", "popup"), ScreenState.CITY)
@@ -190,7 +191,12 @@ class TestVipShop(unittest.TestCase):
             confidence=1.0,
             evidence=(),
         )
-        game.screenshot.side_effect = lambda: Path(screen)
+        def capture():
+            if actions and actions[-1] == "scroll":
+                game.wait.assert_called_with(0.75)
+            return Path(screen)
+
+        game.screenshot.side_effect = capture
 
         def zoom():
             nonlocal screen
@@ -234,17 +240,18 @@ class TestVipShop(unittest.TestCase):
             else:
                 self.fail(f"Unexpected click {screen} {bounds}")
 
-        def scroll(start, end, screenshot):
+        def scroll(start, end, screenshot, *, duration=None):
             nonlocal screen
             self.assertEqual(screenshot.name, screen)
             self.assertGreater(start[1], end[1])
             if screen == "city_edge":
+                self.assertIsNone(duration)
                 actions.append("pan")
                 screen = "city"
                 return
+            self.assertEqual(duration, 0.80)
             actions.append("scroll")
-            if after_scroll:
-                screen = after_scroll
+            screen = next(catalog_views, screen)
 
         game.click.side_effect = click
         game.drag.side_effect = scroll
@@ -257,9 +264,25 @@ class TestVipShop(unittest.TestCase):
         return result, actions
 
     def test_scans_after_scroll_buys_once_and_closes(self):
-        result, actions = self._run_shop("shop", after_scroll="stocked")
+        result, actions = self._run_shop("shop", scroll_views=("stocked",))
         self.assertEqual(result, VipShopResult(True, True))
         self.assertEqual(actions, ["zoom", "building", "entry", "scroll", "price", "quick-buy", "close"])
+
+    def test_scans_the_second_scroll_before_moving_on(self):
+        result, actions = self._run_shop("shop", scroll_views=("shop", "stocked"))
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions.count("scroll"), 2)
+        self.assertEqual(actions[-3:], ["price", "quick-buy", "close"])
+
+    def test_stops_after_three_scrolls_even_if_the_catalog_is_still_moving(self):
+        views = {f"shop_{i}": self.frames["shop"].copy() for i in range(3)}
+        for i, frame in enumerate(views.values()):
+            frame[200, 300] = i
+        with patch.dict(self.frames, views):
+            result, actions = self._run_shop("shop", scroll_views=tuple(views))
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions.count("scroll"), 3)
+        self.assertEqual(actions[-1], "close")
 
     def test_finds_available_offer_at_entry_without_scrolling(self):
         result, actions = self._run_shop("stocked", after_price="sold_out")
