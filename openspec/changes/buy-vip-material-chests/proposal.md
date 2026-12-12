@@ -8,7 +8,7 @@ Buying material chests from the VIP Shop is a manual step at the end of farming 
 
 - Add an opt-in post-farming action that runs after enabled city resource and forge work, before the next scheduled character or account switch.
 - Locate the shop building with civilization-specific image templates, open its popup, and use the detected VIP Shop button to enter the shop.
-- Search the shop with a bounded sequence of scrolls, purchase as many units of the identified material chest offer as stock and balance allow, and close the shop before returning to account rotation.
+- Search the shop with a bounded sequence of scrolls, purchase the full remaining stock of the identified material chest offer, and close the shop before returning to account rotation.
 - Make the purchase option initially unchecked for the selected emulator instance.
 
 ## Capabilities

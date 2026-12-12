@@ -8,7 +8,7 @@
 ## 2. Shop and purchases
 
 - [ ] 2.1 Implement verified building and button navigation and bounded catalog scans through `GameInterface.drag`. Test an offer visible at entry, an offer reached after scrolling, and an absent offer with a definite stop.
-- [ ] 2.2 Implement offer verification and quantity or repeated purchase handling based on the observed game UI. Test similar offers or currency mismatches, available stock, sold-out stock, insufficient balance, and an ambiguous result that triggers no duplicate purchase.
+- [ ] 2.2 Implement offer verification and buy the full remaining stock using the quantity selector or repeated verified purchases. Test buying out a stocked offer, an already sold-out offer, similar offers or currency mismatches, and rejected or ambiguous orders that end the buying step.
 - [ ] 2.3 Implement popup cleanup, closing by the verified shop X, and navigation recovery. Test successful and early exits and verify an unresolved shop cannot hand off to account switching.
 
 ## 3. Farming and desktop integration

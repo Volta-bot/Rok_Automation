@@ -38,18 +38,23 @@ The worker SHALL locate the VIP Shop building by matching its appearance against
 
 ### Requirement: Buy the designated material chest offer
 
-The worker SHALL search the VIP Shop for the designated material chest offer with bounded scrolling and verify the offer and its price currency before initiating a purchase. It SHALL buy the quantity available for that offer as stock and balance allow, confirming the purchase result before attempting any further purchase.
+The worker SHALL search the VIP Shop for the designated material chest offer with bounded scrolling and verify the offer and its price currency before initiating a purchase. It SHALL buy the full remaining stock of that offer and verify each purchase result before submitting another order.
 
 #### Scenario: The target offer is already visible or revealed by scrolling
 
 - **WHEN** the verified shop shows the designated chest at entry or after a scroll
-- **THEN** the worker buys from that offer using the verified purchase controls and continues while the offer is available and affordable
-- **AND** if a quantity selector is available, the worker selects the largest affordable quantity within the visible stock and verifies the resulting order before submitting
+- **THEN** the worker buys from that offer using the verified purchase controls until all remaining stock has been purchased
+- **AND** if a quantity selector is available, the worker selects the full remaining stock or the maximum allowed per order, whichever is smaller, and verifies the order before submitting
 
-#### Scenario: The offer is sold out or the balance is insufficient
+#### Scenario: The offer is sold out
 
-- **WHEN** the worker verifies that the chest is sold out or that the balance is insufficient for another unit
-- **THEN** the worker ends the purchase attempt and reports the outcome and any confirmed purchases
+- **WHEN** the worker verifies that the designated chest is sold out on arrival or after a purchase
+- **THEN** the worker ends the buying step and reports the outcome and any confirmed purchases
+
+#### Scenario: The game rejects an order
+
+- **WHEN** the game displays an explicit purchase rejection
+- **THEN** the worker reports the rejection, ends the buying step, and proceeds to shop cleanup
 
 #### Scenario: The offer or purchase result is unclear
 
