@@ -36,7 +36,9 @@ from rok_automation.runtime import data_root, worker_command
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, split_log
 from rok_automation.game.emulators import families, get_family, select_family
-from rok_automation.game.error_screenshots import report_failure
+from rok_automation.game.error_screenshots import (
+    RUN_STARTED_AT_ENV, error_run_start_time, error_screenshot_run, report_failure,
+)
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     VIP_SHOP_FLAG_FILENAME,
@@ -1851,6 +1853,7 @@ class ROKAutomationApp:
             tag="planned",
         )
 
+    @error_screenshot_run()
     def start_automation(self, scope: str = "all") -> None:
         """Compile selected options and launch the automation worker subprocess."""
         if self._is_running:
@@ -1993,6 +1996,7 @@ class ROKAutomationApp:
         env["PYTHONUTF8"] = "1"
         env["ROK_STATE_DIR"] = str(self._state_path(".").resolve())
         env["ROK_GUI_WORKER"] = "1"
+        env[RUN_STARTED_AT_ENV] = error_run_start_time().isoformat()
 
         creationflags = 0
         if sys.platform == "win32":
@@ -2040,6 +2044,7 @@ class ROKAutomationApp:
             self._instance_lock.close()
             self._instance_lock = None
 
+    @error_screenshot_run()
     def _start_worker(self, cmd: list[str]) -> None:
         """Spawn the worker process and start streaming its output."""
 

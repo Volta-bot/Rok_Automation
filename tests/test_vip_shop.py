@@ -3,7 +3,6 @@ import sys
 import tempfile
 import tkinter as tk
 import unittest
-from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -383,7 +382,7 @@ class TestVipShop(unittest.TestCase):
                 for _ in range(2):
                     self.assertEqual(runner.run(), VipShopResult(False, True))
 
-            folder = Path(directory) / "error" / "emulator-3" / date.today().isoformat()
+            folder, = (Path(directory) / "error" / "emulator-3").iterdir()
             saved_frames = list(folder.glob("*.png"))
             self.assertEqual({path.name for path in saved_frames}, {
                 "vip shop - Farm - 1 - farms@example.test.png",

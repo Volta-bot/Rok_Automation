@@ -7,7 +7,7 @@ import textwrap
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import date
+from datetime import datetime
 from itertools import count
 from pathlib import Path
 
@@ -25,6 +25,8 @@ from rok_automation.vision.screen import load_color_frame
 _INVALID_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _DEVICE_NAMES = re.compile(r'(?i)^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)')
 _active: ContextVar[ErrorScreenshots | None] = ContextVar("error_screenshots", default=None)
+_run: ContextVar[_ErrorRun | None] = ContextVar("error_screenshot_run", default=None)
+RUN_STARTED_AT_ENV = "ROK_RUN_STARTED_AT"
 
 
 def _filename_part(value: str, limit: int) -> str:
@@ -61,12 +63,54 @@ def _unavailable_frame(kind: str, reason: str | None) -> np.ndarray:
     return frame
 
 
+class _ErrorRun:
+    def __init__(self, started_at: datetime | None = None) -> None:
+        self.started_at = started_at or datetime.now()
+        self._folders: dict[str, Path] = {}
+
+    def folder_for(self, instance: str) -> Path:
+        folder = self._folders.get(instance)
+        if folder is not None:
+            return folder
+
+        parent = data_root() / "error" / _filename_part(instance, 64)
+        parent.mkdir(parents=True, exist_ok=True)
+        stamp = self.started_at.strftime("%Y-%m-%d_%H-%M-%S")
+        for number in count(1):
+            folder = parent / (stamp if number == 1 else f"{stamp} ({number})")
+            try:
+                folder.mkdir()
+            except FileExistsError:
+                continue
+            self._folders[instance] = folder
+            return folder
+
+
+@contextmanager
+def error_screenshot_run(started_at: datetime | None = None) -> Iterator[None]:
+    """Group failures under the run start time without creating a folder yet."""
+    if _run.get() is not None:
+        yield
+        return
+    token = _run.set(_ErrorRun(started_at))
+    try:
+        yield
+    finally:
+        _run.reset(token)
+
+
+def error_run_start_time() -> datetime:
+    run = _run.get()
+    return run.started_at if run is not None else datetime.now()
+
+
 class ErrorScreenshots:
     def __init__(
         self, game: GameInterface | None, log: Callable[[str], None], *, instance: str | None = None,
     ) -> None:
         self.game = game
         self.log = log
+        self._run = _run.get() or _ErrorRun()
         emulator = getattr(game, "emulator", None)
         selected = getattr(game, "instance", None)
         family = emulator.key if isinstance(emulator, EmulatorFamily) else "emulator"
@@ -126,7 +170,7 @@ class ErrorScreenshots:
             ok, image = cv2.imencode(".png", frame)
             if not ok:
                 raise OSError("PNG encoding failed")
-            folder = data_root() / "error" / _filename_part(self.instance, 64) / date.today().isoformat()
+            folder = self._run.folder_for(self.instance)
             path = _write_unique(folder, self._stem(kind), image.tobytes())
             self._files.append((kind, path))
         except (OSError, ValueError, cv2.error) as exc:

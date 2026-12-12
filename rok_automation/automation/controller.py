@@ -32,7 +32,7 @@ from rok_automation.automation.session_summary import CharacterFailure, characte
 from rok_automation.automation.states import FarmState
 from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopRunner
 from rok_automation.game.console import safe_print, format_log
-from rok_automation.game.error_screenshots import ErrorScreenshots, report_failure
+from rok_automation.game.error_screenshots import ErrorScreenshots, error_screenshot_run, report_failure
 from rok_automation.game.farmed_nodes import (
     load_recent_farmed_nodes,
     remember_farmed_node,
@@ -203,6 +203,7 @@ class FarmingController:
     def _budget(self, seconds: float) -> float:
         return self.game.timing.scaled(seconds)
 
+    @error_screenshot_run()
     def run(self) -> FarmContext:
         """Run enabled actions for the RoK characters in the selected Gmail scope.
 

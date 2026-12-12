@@ -3,6 +3,7 @@
 import argparse
 import os
 import sys
+from datetime import datetime
 from rok_automation.game.console import safe_print as print, format_log
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,7 @@ from typing import Any
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import DEFAULT_GMAIL_STATE_PATH
 from rok_automation.game.emulators import families
-from rok_automation.game.error_screenshots import report_failure
+from rok_automation.game.error_screenshots import RUN_STARTED_AT_ENV, error_screenshot_run, report_failure
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
 from rok_automation.game.native import create_native_interface
 from rok_automation.game.pause import clear_paused
@@ -284,6 +285,15 @@ def main() -> int:
         from rok_automation.ui.app import launch_gui
         return launch_gui(hide_console=not args.show_console)
 
+    try:
+        started_at = datetime.fromisoformat(os.environ.get(RUN_STARTED_AT_ENV, ""))
+    except ValueError:
+        started_at = None
+    with error_screenshot_run(started_at):
+        return _run_worker(args)
+
+
+def _run_worker(args) -> int:
     # The GUI clears stale pause state before spawning, so a new pause request
     # during worker startup is respected. CLI runs clear it here before capture.
     if os.environ.get("ROK_GUI_WORKER") != "1":
