@@ -191,12 +191,7 @@ class TestVipShop(unittest.TestCase):
             confidence=1.0,
             evidence=(),
         )
-        def capture():
-            if actions and actions[-1] == "scroll":
-                game.wait.assert_called_with(0.75)
-            return Path(screen)
-
-        game.screenshot.side_effect = capture
+        game.screenshot.side_effect = lambda: Path(screen)
 
         def zoom():
             nonlocal screen
@@ -269,19 +264,32 @@ class TestVipShop(unittest.TestCase):
         self.assertEqual(actions, ["zoom", "building", "entry", "scroll", "price", "quick-buy", "close"])
 
     def test_scans_the_second_scroll_before_moving_on(self):
-        result, actions = self._run_shop("shop", scroll_views=("shop", "stocked"))
+        find_offer = vision.find_offer
+        scans = 0
+
+        def find_after_animation_settles(frame, shop):
+            nonlocal scans
+            if frame is self.frames["stocked"]:
+                scans += 1
+                if scans < 5:
+                    return None
+            return find_offer(frame, shop)
+
+        with patch.object(vision, "find_offer", side_effect=find_after_animation_settles):
+            result, actions = self._run_shop("shop", scroll_views=("shop", "stocked"))
         self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(scans, 5)
         self.assertEqual(actions.count("scroll"), 2)
         self.assertEqual(actions[-3:], ["price", "quick-buy", "close"])
 
-    def test_stops_after_three_scrolls_even_if_the_catalog_is_still_moving(self):
-        views = {f"shop_{i}": self.frames["shop"].copy() for i in range(3)}
+    def test_stops_after_two_scrolls_even_if_the_catalog_is_still_moving(self):
+        views = {f"shop_{i}": self.frames["shop"].copy() for i in range(2)}
         for i, frame in enumerate(views.values()):
             frame[200, 300] = i
         with patch.dict(self.frames, views):
-            result, actions = self._run_shop("shop", scroll_views=tuple(views))
+            result, actions = self._run_shop("shop", scroll_views=(*views, "stocked"))
         self.assertEqual(result, VipShopResult(False, True))
-        self.assertEqual(actions.count("scroll"), 3)
+        self.assertEqual(actions.count("scroll"), 2)
         self.assertEqual(actions[-1], "close")
 
     def test_finds_available_offer_at_entry_without_scrolling(self):

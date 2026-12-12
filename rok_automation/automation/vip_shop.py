@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Callable
 
 import cv2
-import numpy as np
 
 from rok_automation.automation.city_tasks import prepare_city_zoom
 from rok_automation.game.console import safe_print
@@ -18,9 +17,10 @@ from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHi
 
 
 BUY_VIP_MATERIAL_CHESTS = "Buy VIP Material Chests"
-_MAX_SCROLLS = 3
+_MAX_SCROLLS = 2
 _SCROLL_DURATION = 0.80
-_SCROLL_SETTLE_TIME = 0.75
+_SCROLL_SCAN_ATTEMPTS = 5
+_SCROLL_SCAN_INTERVAL = 0.25
 _SCAN_ATTEMPTS = 7
 _ACTION_ERRORS = (OSError, RuntimeError, ValueError, cv2.error)
 
@@ -117,32 +117,46 @@ class VipShopRunner:
         return y + height > frame.shape[0] * 0.82
 
     def _scan_catalog(self) -> bool:
-        previous = None
-        stationary = 0
         for scrolls in range(_MAX_SCROLLS + 1):
-            screenshot, frame = self._capture()
-            shop = vision.find_shop(frame)
+            screenshot, shop, offer = self._scan_catalog_view(scrolls > 0)
             if shop is None:
                 self._log("Lost the VIP Shop while scanning")
                 return False
-            offer = vision.find_offer(frame, shop)
             if offer is not None:
                 if offer.sold_out:
                     self._log("Blue-tier Rương Mảnh Bản Vẽ Tự Chọn already sold out")
                     return True
-                if offer.price is not None and vision.verify_price(frame, shop, offer.price):
-                    return self._buy(screenshot, offer)
-            x, y, w, h = shop.catalog
-            catalog = frame[max(0, y):y + h, max(0, x):x + w]
-            stationary = stationary + 1 if np.array_equal(previous, catalog) else 0
-            if scrolls == _MAX_SCROLLS or stationary >= 2:
+                return self._buy(screenshot, offer)
+            if scrolls == _MAX_SCROLLS:
                 break
-            previous = catalog.copy()
+            x, y, w, h = shop.catalog
             start, end = (x + w // 2, y + h * 17 // 20), (x + w // 2, y + h // 4)
             self.game.drag(start, end, screenshot, duration=_SCROLL_DURATION)
-            self.game.wait(_SCROLL_SETTLE_TIME)
         self._log(f"Target chest with its price or sold-out marker was not found after {scrolls} scrolls")
         return False
+
+    def _scan_catalog_view(
+        self, after_scroll: bool,
+    ) -> tuple[Path, vision.ShopLayout | None, vision.Offer | None]:
+        previous_price_bounds = None
+        attempts = _SCROLL_SCAN_ATTEMPTS if after_scroll else 1
+        for attempt in range(attempts):
+            screenshot, frame = self._capture()
+            shop = vision.find_shop(frame)
+            offer = vision.find_offer(frame, shop) if shop is not None else None
+            if offer is not None and offer.sold_out:
+                return screenshot, shop, offer
+
+            price = offer.price if offer is not None else None
+            final_scan = attempt == attempts - 1
+            # During the settling window, wait for the price to stop moving before clicking.
+            if price is not None and (final_scan or price.bounds == previous_price_bounds):
+                if vision.verify_price(frame, shop, price):
+                    return screenshot, shop, offer
+            if not final_scan:
+                previous_price_bounds = price.bounds if price is not None else None
+                self.game.wait(_SCROLL_SCAN_INTERVAL)
+        return screenshot, shop, None
 
     def _buy(self, screenshot: Path, offer: vision.Offer) -> bool:
         assert offer.price is not None
