@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 from rok_automation.automation.account_switcher import AccountSwitcher
@@ -18,10 +19,29 @@ from rok_automation.game.flags import (
     set_civilization_logging,
 )
 from rok_automation.ui.app import ROKAutomationApp
+from rok_automation.vision.account_label import read_text_detections
+from rok_automation.vision.civilization import read_governor_profile
 from rok_automation.vision.screen import ScreenDetection, ScreenState, TemplateHit
 
 
 class TestCivilizationLog(unittest.TestCase):
+    def test_maya_profile_ocr_leaves_character_list_boxes_available(self):
+        profile = np.zeros((720, 1280, 3), dtype=np.uint8)
+        profile[:] = (160, 105, 25)
+        cv2.putText(profile, "Maya", (477, 332), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (255, 255, 255), 2)
+        fields = (
+            ("Farm Governor", (435, 162, 180, 24), .99),
+            ("Nen van minh", (442, 278, 123, 21), .99),
+        )
+        with patch("rok_automation.vision.civilization.read_text_detections", return_value=fields):
+            self.assertEqual(read_governor_profile(profile), ("Farm Governor", "Maya"))
+
+        cards = np.full((90, 320, 3), 255, dtype=np.uint8)
+        cv2.putText(cards, "Maya Farm", (12, 62), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (10, 10, 10), 3)
+        detections = read_text_detections(cards, (0, 0, 320, 90), upscale=1)
+        self.assertEqual(" ".join(text for text, _, _ in detections), "Maya Farm")
+        self.assertTrue(all(w > 0 and h > 0 for _, (_, _, w, h), _ in detections))
+
     def test_flag_controls_ocr_for_each_completed_character(self):
         lines = []
         log = CivilizationLog(lines.append)

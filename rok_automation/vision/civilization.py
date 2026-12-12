@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cv2
 
-from rok_automation.vision.account_label import _get_ocr_engine, read_text_detections
+from rok_automation.vision.account_label import read_text_detections, run_ocr
 from rok_automation.vision.screen import ScreenDetector, load_gray_frame
 
 
@@ -53,8 +53,7 @@ def read_governor_profile(frame) -> tuple[str, str | None]:
     bx, by, bw, bh = cv2.boundingRect(points)
     crop = cv2.copyMakeBorder(white_text[by:by + bh, bx:bx + bw], 4, 4, 6, 6, cv2.BORDER_CONSTANT)
     crop = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-    result = _get_ocr_engine()(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR),
-                               use_det=False, use_cls=False, use_rec=True)
+    result = run_ocr(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR), detect_text=False)
     if result is None or not result.txts or not result.scores or result.scores[0] < .72:
         return name, None
     text = " ".join(result.txts[0].split())
