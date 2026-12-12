@@ -10,6 +10,7 @@ from typing import Any
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import DEFAULT_GMAIL_STATE_PATH
 from rok_automation.game.emulators import families
+from rok_automation.game.error_screenshots import report_failure
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
 from rok_automation.game.native import create_native_interface
 from rok_automation.game.pause import clear_paused
@@ -48,12 +49,14 @@ def _run_stockpile_check(game: Any) -> int:
         save_frame(screenshot_path)
     except (OSError, RuntimeError) as exc:
         print(f"Screenshot failed: {exc}")
+        report_failure(game, "stockpiles", reason=str(exc))
         return 1
     print(f"Screenshot saved: {screenshot_path}")
 
     frame = load_color_frame(screenshot_path)
     if frame is None:
         print(f"Could not read the captured frame: {screenshot_path}")
+        report_failure(game, "stockpiles", screenshot=screenshot_path, reason="Could not read the captured frame")
         return 1
 
     try:
@@ -97,6 +100,7 @@ def _run_stockpile_check(game: Any) -> int:
         )
     else:
         fallback = random_preferred_resource()
+        report_failure(game, "stockpiles", screenshot=screenshot_path, reason="Stockpile values were unreadable")
         print(
             f"Would farm: {fallback.value} — stockpiles unreadable, "
             "random choice (Gold weighted higher)"
@@ -117,6 +121,9 @@ def _build_game(args):
         )
     except Exception as exc:  # noqa: BLE001 - reported to the user
         print(f"Emulator: Disconnected ({exc})")
+        family = args.emulator or "mumu"
+        instance = f"{family}-{args.emulator_index}" if args.emulator_index is not None else None
+        report_failure(None, "connection", reason=str(exc), instance=instance)
         return None
 
     # Remember the emulator that was asked for, so the next run can use it
@@ -285,6 +292,15 @@ def main() -> int:
     if game is None:
         return 1
 
+    try:
+        return _run_game_command(game, args)
+    except Exception as exc:
+        print(f"[Error] Automation command stopped: {exc}")
+        report_failure(game, "worker", reason=str(exc))
+        return 1
+
+
+def _run_game_command(game, args) -> int:
     if args.test_vip_shop:
         from rok_automation.automation.vip_shop import VipShopRunner
 
@@ -302,6 +318,7 @@ def main() -> int:
             output_path = save_frame(output_path, screenshot_path)
         except (OSError, RuntimeError) as exc:
             print(f"Screenshot failed: {exc}")
+            report_failure(game, "capture", reason=str(exc))
             return 1
         print(f"Screenshot saved: {output_path}")
         print(
@@ -329,6 +346,7 @@ def main() -> int:
                     )
             except (OSError, RuntimeError, ValueError) as exc:
                 print(f"Screen detection failed: {exc}")
+                report_failure(game, "detect", screenshot=output_path, reason=str(exc))
                 return 1
             level = ""
             if detection.state.value in {"resource_search", "resource_found"}:
@@ -394,6 +412,7 @@ def main() -> int:
             return 1
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"[Error] Gmail cycle stopped safely: {exc}")
+            report_failure(game, "gmail", reason=str(exc))
             return 1
         return 0
 
@@ -403,6 +422,7 @@ def main() -> int:
             run_skip_test(game, args.test_skip_account, args.gmail_state)
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"Account skip test stopped safely: {exc}")
+            report_failure(game, f"{args.test_skip_account} skip", reason=str(exc))
             return 1
         return 0
 

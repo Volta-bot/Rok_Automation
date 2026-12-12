@@ -15,6 +15,7 @@ import cv2
 from rok_automation.vision.account_label import read_text_detections
 from rok_automation.vision.button_positions import STATIC_BUTTON_POSITIONS
 from rok_automation.game.console import format_log
+from rok_automation.game.error_screenshots import report_failure
 from rok_automation.storage import write_json
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS
 from rok_automation.vision.screen import FARMING_SCREEN_STATES, ScreenState, load_color_frame
@@ -496,13 +497,16 @@ class AllianceResourceFarmer:
                 h, w = self.frame.shape[:2]
                 return (int(w * .3), int(h * .35), 8, 8)
             return None
-        self._verified_action("close menus and return to World View", close_button, self._world_visible)
+        return self._verified_action("close menus and return to World View", close_button, self._world_visible)
 
     def run(self, account_name):
         """Return 1 only for a confirmed march; never retry the march button."""
         self.log(f"Starting alliance resource check for {account_name}; reading current alliance tag")
         try:
-            return self._run(account_name)
+            result = self._run(account_name)
+            if result == 0:
+                self._report_failure()
+            return result or 0
         except _AllianceHasNoNode:
             tag = self.current_alliance_tag
             self._save(tag, {'node_count': 0, 'available': False, 'coordinates': None,
@@ -512,13 +516,20 @@ class AllianceResourceFarmer:
             return 0
         except (OSError, RuntimeError, ValueError, cv2.error) as exc:
             self.log(f"Alliance node skipped: {exc}")
+            self._report_failure(str(exc))
             return 0
         finally:
             try:
-                self._close_to_world()
+                if self._close_to_world() is False:
+                    self._report_failure("Could not return to World View")
             except (OSError, RuntimeError, ValueError, cv2.error) as exc:
                 self.log(f"Could not close alliance menus: {exc}")
+                self._report_failure(str(exc))
             self.log("Alliance resource step finished; continuing normal farming")
+
+    def _report_failure(self, reason=None):
+        report_failure(self.game, "alliance res", screenshot=getattr(self, "shot", None),
+                       reason=reason, log=self.log)
 
     def _run(self, account_name):
         self._capture()
@@ -532,13 +543,13 @@ class AllianceResourceFarmer:
         if isinstance(cached, dict) and cached:
             if cached.get('node_count') == 0 and cached.get('checked_session') == _ALLIANCE_CHECK_SESSION:
                 self.log(f"Alliance [{tag}] has no resource node (0/4); skipping this account")
-                return 0
+                return None
             self.log(f"Remembered alliance [{tag}] node: {cached.get('coordinates')}, remaining {cached.get('remaining')}")
             if cached.get('node_count') != 0 and time.time() - cached.get("checked_at", 0) < 120 and (
                 cached.get("building") or isinstance(cached.get("remaining"), int) and cached["remaining"] <= MIN_REMAINING
             ):
                 self.log("Alliance node skipped: recently checked node is unavailable")
-                return 0
+                return None
 
         def menu_toggle():
             h, w = self.frame.shape[:2]
@@ -563,7 +574,7 @@ class AllianceResourceFarmer:
         self.log(f"Alliance [{tag}] node {node['coordinates']}: remaining {node['remaining']}, under construction: {node['building']}")
         if node["building"] or node["remaining"] is None or node["remaining"] <= MIN_REMAINING:
             self.log(f"Alliance [{tag}] node unavailable or at/below 50 million; continuing normal farming")
-            return 0
+            return None
         self.log("Opening alliance node coordinates")
         if not self._verified_action("open alliance node coordinates", lambda: self._node(node['coordinates'])[1], self._world_visible):
             return 0

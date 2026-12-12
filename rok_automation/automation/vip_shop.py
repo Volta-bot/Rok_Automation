@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -11,10 +10,11 @@ import cv2
 
 from rok_automation.automation.city_tasks import prepare_city_zoom
 from rok_automation.game.console import safe_print
+from rok_automation.game.error_screenshots import report_failure
 from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import locate_unknown_menu_control, locate_view_toggle
 from rok_automation.vision import vip_shop as vision
-from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHit, load_color_frame, save_frame
+from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHit, load_color_frame
 
 
 BUY_VIP_MATERIAL_CHESTS = "Buy VIP Material Chests"
@@ -35,12 +35,10 @@ class VipShopResult:
 class VipShopRunner:
     def __init__(
         self, game: GameInterface, detector: ScreenDetector, *, log: Callable[[str], None] = safe_print,
-        character: str | None = None,
     ) -> None:
         self.game = game
         self.detector = detector
         self.log = log
-        self.character = character
         self._last_capture: Path | None = None
 
     def run(self, *, zoom_out: bool = True) -> VipShopResult:
@@ -73,15 +71,7 @@ class VipShopRunner:
 
     def save_failure_frame(self) -> None:
         """Preserve the last scan before navigation can replace it."""
-        character = f" for {self.character}" if self.character else ""
-        try:
-            screenshot = self._last_capture or self.game.screenshot()
-            timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-            output = save_frame(screenshot, screenshot.with_name(f"vip_shop_error_{timestamp}.png"))
-        except _ACTION_ERRORS as exc:
-            self._log(f"Could not save failure screenshot{character} ({exc})")
-        else:
-            self._log(f"Saved failure screenshot{character} to {output}")
+        report_failure(self.game, "vip shop", screenshot=self._last_capture, log=self.log)
 
     def _visit_shop(self, *, zoom_out: bool) -> bool:
         screenshot, frame = self._capture()

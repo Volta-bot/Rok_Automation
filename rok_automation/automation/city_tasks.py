@@ -11,6 +11,7 @@ from typing import Callable
 
 from rok_automation.game.adb import AdbError
 from rok_automation.game.console import safe_print
+from rok_automation.game.error_screenshots import report_failure
 from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import back_out_of_unknown_menu, close_chat, close_mailbox
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS
@@ -55,6 +56,7 @@ def prepare_city_zoom(game: GameInterface, log: Callable[[str], None]) -> None:
         game.zoom_out_city()
     except AdbError as exc:
         log(f"Could not zoom out ({exc}); scanning the current city view")
+        report_failure(game, "city zoom", reason=str(exc), log=log)
     game.wait(0.50)
 
 
@@ -71,6 +73,7 @@ class CityTaskRunner:
         self.game = game
         self.detector = detector
         self.log = log
+        self._last_capture: Path | None = None
 
     def run(
         self,
@@ -92,32 +95,47 @@ class CityTaskRunner:
             return
 
         remaining_resources = set(_RESOURCE_TEMPLATES) if collect_resources else set()
-        forge_pending = bool(material)
-        screenshot, _ = self._capture_without_interruptions(expect_city=True)
-        if screenshot is None:
-            return
-        if not self._is_still_in_city(screenshot):
-            self._log("City view changed; skipping city tasks")
-            return
-        if zoom_out:
-            prepare_city_zoom(self.game, self._log)
+        pending = (["city res"] if collect_resources else []) + (["forge"] if material else [])
+        self._last_capture = None
+        try:
             screenshot, _ = self._capture_without_interruptions(expect_city=True)
             if screenshot is None:
                 return
             if not self._is_still_in_city(screenshot):
-                self._log("Zoom left the city; skipping city tasks")
+                self._log("City view changed; skipping city tasks")
                 return
-        if remaining_resources and not self._collect_visible_resources(remaining_resources):
-            return
-        if forge_pending and self._claim_and_start_forge(material):
-            forge_pending = False
+            if zoom_out:
+                prepare_city_zoom(self.game, self._log)
+                screenshot, _ = self._capture_without_interruptions(expect_city=True)
+                if screenshot is None:
+                    return
+                if not self._is_still_in_city(screenshot):
+                    self._log("Zoom left the city; skipping city tasks")
+                    return
+            if remaining_resources:
+                scan_completed = False
+                try:
+                    scan_completed = self._collect_visible_resources(remaining_resources)
+                    if not scan_completed:
+                        return
+                finally:
+                    pending.remove("city res")
+                    collected = len(remaining_resources) < len(_RESOURCE_TEMPLATES)
+                    if not scan_completed or not collected:
+                        self._report_failure("city res")
+            if material:
+                pending.remove("forge")
+                if not self._claim_and_start_forge(material):
+                    self._log("Forge task could not be started; skipped")
 
-        if remaining_resources:
-            self._log(
-                "No ready city icon found for " + ", ".join(sorted(remaining_resources))
-            )
-        if forge_pending:
-            self._log("Forge task could not be started; skipped")
+            if remaining_resources:
+                self._log("No ready city icon found for " + ", ".join(sorted(remaining_resources)))
+        finally:
+            for kind in pending:
+                self._report_failure(kind)
+
+    def _report_failure(self, kind: str) -> None:
+        report_failure(self.game, kind, screenshot=self._last_capture, log=self.log)
 
     def _scan_resource_markers(
         self, frame, resources: set[str],
@@ -175,6 +193,7 @@ class CityTaskRunner:
             candidates.update({ScreenState.CITY, ScreenState.WORLD_MAP})
         for attempt in range(4):
             screenshot = self.game.screenshot()
+            self._last_capture = screenshot
             detection = self.detector.detect(
                 screenshot, read_account=False,
                 candidate_states=candidates,
@@ -323,29 +342,38 @@ class CityTaskRunner:
 
     def _claim_and_start_forge(self, material: str) -> bool:
         """Claim any completed output and select the requested material."""
-        opened = self._open_forge()
-        if opened is None:
-            return False
-        screenshot, materials_button = opened
-        self.game.click(materials_button.bounds, screenshot)
-        self.game.wait(_MENU_WAIT_SECONDS)
+        completed = False
+        dismiss_on_failure = False
+        try:
+            opened = self._open_forge()
+            if opened is None:
+                return False
+            screenshot, materials_button = opened
+            self.game.click(materials_button.bounds, screenshot)
+            self.game.wait(_MENU_WAIT_SECONDS)
 
-        screenshot, material_hit = self._wait_for_menu_control(
-            _MATERIAL_TEMPLATES[material],
-            context_key=f"forge-material-{material}",
-        )
-        if material_hit is None:
-            self._log(f"Could not find the {material} material card; skipped")
+            screenshot, material_hit = self._wait_for_menu_control(
+                _MATERIAL_TEMPLATES[material],
+                context_key=f"forge-material-{material}",
+            )
+            if material_hit is None:
+                self._log(f"Could not find the {material} material card; skipped")
+                dismiss_on_failure = True
+                return False
+            for selection in range(5):
+                self.game.click(material_hit.bounds, screenshot)
+                if selection < 4:
+                    self.game.wait(0.08)
+            self.game.wait(0.50)
             self._dismiss_material_menu()
-            return False
-        for selection in range(5):
-            self.game.click(material_hit.bounds, screenshot)
-            if selection < 4:
-                self.game.wait(0.08)
-        self.game.wait(0.50)
-        self._dismiss_material_menu()
-        self._log(f"Selected forge material five times: {material.title()}")
-        return True
+            self._log(f"Selected forge material five times: {material.title()}")
+            completed = True
+            return True
+        finally:
+            if not completed:
+                self._report_failure("forge")
+            if dismiss_on_failure:
+                self._dismiss_material_menu()
 
     def _wait_for_menu_control(self, template: Path, *, context_key: str):
         for _scan in range(MIN_SCREEN_SCANS):

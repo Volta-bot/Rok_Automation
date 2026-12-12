@@ -193,7 +193,7 @@ class AllianceResourceTests(unittest.TestCase):
         runner._capture = MagicMock(side_effect=RuntimeError('OCR failed'))
         runner._close_to_world = MagicMock()
         self.assertEqual(runner.run('current character'), 0)
-        self.assertTrue(all(line.startswith('[Alliance]') for line in logs))
+        self.assertTrue(all(line.startswith(('[Alliance]', '[Error] Saved alliance res')) for line in logs))
         self.assertIn('Starting alliance resource check for current character', logs[0])
         self.assertTrue(any('OCR failed' in line for line in logs))
         self.assertIn('continuing normal farming', logs[-1])

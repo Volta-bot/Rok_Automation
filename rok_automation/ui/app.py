@@ -36,6 +36,7 @@ from rok_automation.runtime import data_root, worker_command
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, split_log
 from rok_automation.game.emulators import families, get_family, select_family
+from rok_automation.game.error_screenshots import report_failure
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     VIP_SHOP_FLAG_FILENAME,
@@ -1562,8 +1563,10 @@ class ROKAutomationApp:
     def log_warning(self, message: str) -> None:
         self.log(f"[WARNING] {message}", tag="warning")
 
-    def log_error(self, message: str) -> None:
+    def log_error(self, message: str, *, kind: str = "ui") -> None:
         self.log(f"[ERROR] {message}", tag="error")
+        instance = f"{self.opt_emulator.get()}-{self._instance_index}" if self._instance_index is not None else None
+        report_failure(None, kind, reason=message, log=self.log, instance=instance)
 
     def clear_console(self) -> None:
         """Clear all console text."""
@@ -2049,7 +2052,7 @@ class ROKAutomationApp:
             clear_paused(self._state_path("pause.flag"))
             process = self._spawn_process(cmd)
         except Exception as exc:
-            self.log_error(f"Failed to start the automation process: {exc}")
+            self.log_error(f"Failed to start the automation process: {exc}", kind="worker startup")
             self._release_instance_lock()
             self._set_running_state(False)
             return

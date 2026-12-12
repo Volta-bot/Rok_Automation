@@ -3,6 +3,7 @@ import sys
 import tempfile
 import tkinter as tk
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -14,6 +15,7 @@ from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import GmailIdentity, GmailSwitchResult
 from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopResult, VipShopRunner
 from rok_automation.game.emulators import EmulatorInstance
+from rok_automation.game.error_screenshots import ErrorScreenshots
 from rok_automation.game.flags import vip_shop_enabled
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.vision import vip_shop as vision
@@ -260,7 +262,7 @@ class TestVipShop(unittest.TestCase):
         game.drag.side_effect = scroll
         with patch("rok_automation.automation.vip_shop.load_color_frame",
                    side_effect=lambda path: self.frames[path.name]), \
-             patch("rok_automation.automation.vip_shop.save_frame"), \
+             patch("rok_automation.automation.vip_shop.report_failure"), \
              patch("rok_automation.automation.vip_shop.locate_view_toggle",
                    return_value=(Path("city.png"), TemplateHit(1.0, (30, 600, 50, 50)))), \
              patch("rok_automation.automation.vip_shop.locate_unknown_menu_control", return_value=None):
@@ -356,9 +358,12 @@ class TestVipShop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             live = Path(directory) / "emulator_native.png"
             game = Mock()
+            game.instance = EmulatorInstance(3, "Test")
             game.screenshot.return_value = live
             log = Mock()
-            runner = VipShopRunner(game, Mock(), log=log, character="Farm")
+            runner = VipShopRunner(game, Mock(), log=log)
+            errors = ErrorScreenshots(game, log)
+            errors.identify(account="Farm", index=0, gmail="farms@example.test")
 
             def fail_purchase(*, zoom_out):
                 cache_captured_frame(live, self.frames["quick"], memory_only=True)
@@ -372,15 +377,21 @@ class TestVipShop(unittest.TestCase):
 
             with patch.object(runner, "_recover_navigation", return_value=True), \
                  patch.object(runner, "_visit_shop", side_effect=fail_purchase), \
-                 patch.object(runner, "_close_shop", side_effect=close_shop):
+                 patch.object(runner, "_close_shop", side_effect=close_shop), \
+                 patch("rok_automation.game.error_screenshots.data_root", return_value=Path(directory)), \
+                 errors.activate():
                 for _ in range(2):
                     self.assertEqual(runner.run(), VipShopResult(False, True))
 
-            saved_frames = list(Path(directory).glob("vip_shop_error_*.png"))
-            self.assertEqual(len(saved_frames), 2)
+            folder = Path(directory) / "error" / "emulator-3" / date.today().isoformat()
+            saved_frames = list(folder.glob("*.png"))
+            self.assertEqual({path.name for path in saved_frames}, {
+                "vip shop - Farm - 1 - farms@example.test.png",
+                "vip shop - Farm - 1 - farms@example.test (2).png",
+            })
             for saved in saved_frames:
                 np.testing.assert_array_equal(cv2.imread(str(saved)), self.frames["quick"])
-                log.assert_any_call(f"[VIP Shop] Saved failure screenshot for Farm to {saved.resolve()}")
+                log.assert_any_call(f"[Error] Saved vip shop screenshot to {saved}")
 
     def test_screenshot_write_failure_does_not_block_shop_exit(self):
         game = Mock()
@@ -390,10 +401,10 @@ class TestVipShop(unittest.TestCase):
         with patch.object(runner, "_recover_navigation", return_value=True), \
              patch.object(runner, "_visit_shop", return_value=False), \
              patch.object(runner, "_close_shop", return_value=True) as close_shop, \
-             patch("rok_automation.automation.vip_shop.save_frame", side_effect=OSError("disk full")):
+             patch("rok_automation.game.error_screenshots._write_unique", side_effect=OSError("disk full")):
             self.assertEqual(runner.run(), VipShopResult(False, True))
         close_shop.assert_called_once_with()
-        log.assert_any_call("[VIP Shop] Could not save failure screenshot (disk full)")
+        log.assert_any_call("[Error] Could not write vip shop error PNG (disk full)")
 
 
 class TestVipShopEntryPoints(unittest.TestCase):

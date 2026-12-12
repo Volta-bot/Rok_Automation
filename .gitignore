@@ -27,4 +27,5 @@ ENV/
 
 # Runtime screenshots and captures
 artifacts/
+/error/
 state/

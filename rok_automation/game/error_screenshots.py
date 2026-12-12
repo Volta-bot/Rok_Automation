@@ -1,0 +1,146 @@
+"""Preserve the last game frame when a workflow reports a failure."""
+
+from __future__ import annotations
+
+import re
+import textwrap
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import date
+from itertools import count
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from rok_automation.game.console import safe_print
+from rok_automation.game.emulators import EmulatorFamily, EmulatorInstance
+from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
+from rok_automation.game.interface import GameInterface
+from rok_automation.runtime import data_root
+from rok_automation.vision.screen import load_color_frame
+
+
+_INVALID_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_DEVICE_NAMES = re.compile(r'(?i)^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)')
+_active: ContextVar[ErrorScreenshots | None] = ContextVar("error_screenshots", default=None)
+
+
+def _filename_part(value: str, limit: int) -> str:
+    part = _INVALID_FILENAME.sub("_", value).strip(" .")[:limit].rstrip(" .") or "unknown"
+    return f"_{part}" if _DEVICE_NAMES.match(part) else part
+
+
+def _write_unique(folder: Path, stem: str, png: bytes) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    for number in count(1):
+        suffix = "" if number == 1 else f" ({number})"
+        path = folder / f"{stem}{suffix}.png"
+        try:
+            stream = path.open("xb")
+        except FileExistsError:
+            continue
+        try:
+            with stream:
+                stream.write(png)
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+        return path
+
+
+def _unavailable_frame(kind: str, reason: str | None) -> np.ndarray:
+    width, height = CANONICAL_CAPTURE_SIZE
+    frame = np.full((height, width, 3), 28, dtype=np.uint8)
+    detail = (reason or "No frame was captured before this failure.").encode("ascii", "replace").decode()
+    lines = [f"ROKauto: {kind}", "Emulator screenshot unavailable", *textwrap.wrap(detail, width=91)[:12]]
+    for row, line in enumerate(lines):
+        cv2.putText(frame, line, (48, 66 + row * 38), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.75, (235, 235, 235), 1, cv2.LINE_AA)
+    return frame
+
+
+class ErrorScreenshots:
+    def __init__(
+        self, game: GameInterface | None, log: Callable[[str], None], *, instance: str | None = None,
+    ) -> None:
+        self.game = game
+        self.log = log
+        emulator = getattr(game, "emulator", None)
+        selected = getattr(game, "instance", None)
+        family = emulator.key if isinstance(emulator, EmulatorFamily) else "emulator"
+        self.instance = instance or (f"{family}-{selected.index}" if isinstance(selected, EmulatorInstance)
+                                     else "unknown instance")
+        self.account = "unknown account"
+        self.position = "unknown position"
+        self.gmail = "unknown Gmail"
+        self._files: list[tuple[str, Path]] = []
+
+    @contextmanager
+    def activate(self) -> Iterator[None]:
+        token = _active.set(self)
+        try:
+            yield
+        finally:
+            _active.reset(token)
+
+    def _stem(self, kind: str) -> str:
+        return " - ".join((_filename_part(kind, 24), _filename_part(self.account, 55),
+                           self.position, _filename_part(self.gmail, 65)))
+
+    def identify(self, *, account: str | None = None, index: int | None = None, gmail: str | None = None) -> None:
+        """Complete filenames when the character list reveals the account position."""
+        old = (self.account, self.position, self.gmail)
+        if isinstance(account, str) and account:
+            self.account = account
+        if type(index) is int and index >= 0:
+            self.position = str(index + 1)
+        if isinstance(gmail, str) and gmail:
+            self.gmail = gmail
+        if old == (self.account, self.position, self.gmail):
+            return
+        for i, (kind, path) in enumerate(self._files):
+            try:
+                updated = _write_unique(path.parent, self._stem(kind), path.read_bytes())
+                self._files[i] = kind, updated
+                path.unlink()
+                self.log(f"[Error] Updated error PNG path to {updated}")
+            except OSError as exc:
+                self.log(f"[Error] Could not update error PNG name ({exc})")
+
+    def save(self, kind: str, screenshot: Path | None = None, *, reason: str | None = None) -> Path | None:
+        frame = None
+        for source in (screenshot, getattr(self.game, "screenshot_path", None)):
+            if isinstance(source, (Path, str)):
+                try:
+                    frame = load_color_frame(source)
+                except (OSError, ValueError, cv2.error):
+                    continue
+                if frame is not None:
+                    break
+        has_frame = frame is not None
+        try:
+            if not has_frame:
+                frame = _unavailable_frame(kind, reason)
+            ok, image = cv2.imencode(".png", frame)
+            if not ok:
+                raise OSError("PNG encoding failed")
+            folder = data_root() / "error" / _filename_part(self.instance, 64) / date.today().isoformat()
+            path = _write_unique(folder, self._stem(kind), image.tobytes())
+            self._files.append((kind, path))
+        except (OSError, ValueError, cv2.error) as exc:
+            self.log(f"[Error] Could not write {kind} error PNG ({exc})")
+            return None
+        description = "screenshot" if has_frame else "diagnostic (no frame available)"
+        self.log(f"[Error] Saved {kind} {description} to {path}")
+        return path
+
+
+def report_failure(
+    game: GameInterface | None, kind: str, *, screenshot: Path | None = None,
+    reason: str | None = None, log: Callable[[str], None] = safe_print, instance: str | None = None,
+) -> Path | None:
+    active = _active.get()
+    reporter = active if active is not None and active.game is game else ErrorScreenshots(game, log, instance=instance)
+    return reporter.save(kind, screenshot, reason=reason)

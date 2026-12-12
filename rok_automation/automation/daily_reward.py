@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from rok_automation.game.console import safe_print
 from rok_automation.game.interface import GameInterface
+from rok_automation.game.error_screenshots import report_failure
 from rok_automation.game.popups import back_out_of_unknown_menu, close_vip_reward, locate_view_toggle
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS, screen_scan_attempts
 from rok_automation.vision.account_label import read_text_detections
@@ -80,6 +81,7 @@ class DailyRewardClaimer:
         self.detector = detector or ScreenDetector()
         self.log = log
         self._confirmed_rewards: set[str] | None = None
+        self._last_capture: Path | None = None
 
     def _log(self, message: str) -> None:
         self.log(f"[Daily Reward] {message}")
@@ -96,6 +98,7 @@ class DailyRewardClaimer:
         frame = load_color_frame(path)
         if frame is None:
             raise FileNotFoundError(f"Failed to capture screenshot: {path}")
+        self._last_capture = path
         h, w = frame.shape[:2]
         return path, frame, (w, h)
 
@@ -136,6 +139,7 @@ class DailyRewardClaimer:
         """Claim VIP and Campaign rewards with verification inside each menu."""
         self._log("Starting daily reward routine (VIP & Campaign)...")
         self._confirmed_rewards = set()
+        self._last_capture = None
         try:
             initial_capture = self._capture()
             state = self.detector.detect(
@@ -147,6 +151,7 @@ class DailyRewardClaimer:
 
             unconfirmed = []
             for label, claim in steps:
+                reason = None
                 for attempt in range(2):
                     capture = initial_capture
                     initial_capture = None
@@ -154,11 +159,14 @@ class DailyRewardClaimer:
                         if claim(initial_capture=capture):
                             break
                     except (OSError, RuntimeError, ValueError) as exc:
+                        reason = str(exc)
                         self._log(f"{label} rewards interrupted: {exc}")
                     if attempt == 0:
                         self._log(f"Rescanning the current screen to resume {label} rewards...")
                 else:
                     unconfirmed.append(label)
+                    report_failure(self.game, f"{label.lower()} rewards", screenshot=self._last_capture,
+                                   reason=reason, log=self.log)
 
             if not unconfirmed:
                 self._log("Daily rewards collected successfully.")
@@ -166,6 +174,7 @@ class DailyRewardClaimer:
             self._log(f"Could not verify all daily rewards in {' and '.join(unconfirmed)}.")
         except Exception as exc:
             self._log(f"Encountered unexpected error during daily rewards: {exc}")
+            report_failure(self.game, "daily rewards", screenshot=self._last_capture, reason=str(exc), log=self.log)
         finally:
             self._confirmed_rewards = None
         self._recover_to_city()
@@ -355,9 +364,11 @@ class DailyRewardClaimer:
         """Emergency recovery: close any open dialogs/menus back to City."""
         self._log("Attempting recovery back to City view...")
         try:
-            self.ensure_city_view(verified_back_only=True)
+            if not self.ensure_city_view(verified_back_only=True):
+                report_failure(self.game, "reward exit", screenshot=self._last_capture, log=self.log)
         except Exception as exc:
             self._log(f"Recovery failed: {exc}")
+            report_failure(self.game, "reward exit", screenshot=self._last_capture, reason=str(exc), log=self.log)
 
     # -------------------------------------------------------------------------
     # STEP 1: VIP Rewards
