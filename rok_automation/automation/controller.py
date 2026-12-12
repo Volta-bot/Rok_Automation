@@ -7,7 +7,7 @@ import time
 from datetime import datetime
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import cv2
 
@@ -22,12 +22,14 @@ from rok_automation.automation.gmail_switcher import (
     DEFAULT_SIGNED_IN_ACCOUNTS_PATH,
     DEFAULT_GMAIL_STATE_PATH,
     GmailAccountRegistry,
+    GmailIdentity,
     GmailRotation,
     GmailSwitcher,
     GMAIL_PROGRESS_UPDATED,
 )
+from rok_automation.automation.session_summary import CharacterFailure, character_failure_lines
 from rok_automation.automation.states import FarmState
-from rok_automation.automation.vip_shop import VipShopRunner
+from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopRunner
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.farmed_nodes import (
     load_recent_farmed_nodes,
@@ -184,6 +186,9 @@ class FarmingController:
         self._resource_levels: dict[Resource, int] = {}
         self.session_targets: list[SearchTarget] = []
         self.session_performance: list[dict] = []
+        self._character_failures: list[CharacterFailure] = []
+        self._save_current_character_failure: Callable[[], None] | None = None
+        self._current_gmail_for_progress: GmailIdentity | None = None
         self._next_world_screen: tuple[Path, ScreenDetection, float] | None = None
         self._stockpile_cache: tuple[float, dict[Resource, int | None]] | None = None
 
@@ -218,6 +223,7 @@ class FarmingController:
         gmail_accounts = 0
         known_current = None
         visited_gmails = list(rotation.farmed) if rotation and rotation.is_resumed else []
+        self._character_failures.clear()
         self._save_session_summary(status="running")
         try:
             progress = rotation
@@ -367,6 +373,13 @@ class FarmingController:
         except (OSError, RuntimeError, ValueError):
             self._save_session_summary(status="error")
             raise
+        finally:
+            self._log_character_failures()
+            self._current_gmail_for_progress = None
+
+    def _log_character_failures(self) -> None:
+        for line in character_failure_lines(self._character_failures):
+            self._log(line)
 
     def _check_skip_request(self) -> None:
         """Accept requests only between actions, when the game is navigable."""
@@ -379,16 +392,46 @@ class FarmingController:
         elif kind:
             raise _SkipAccount(kind)
 
-    def _run_account_with_skip(self, **kwargs):
+    def _run_account_with_skip(
+        self, *, expected_account_name: str | None = None, index: int | None = None,
+    ) -> tuple[FarmContext, str | None]:
+        context = self.context
+        failure = None
+
+        def save_failure() -> None:
+            nonlocal failure
+            if not context.failed_actions:
+                return
+            name = context.account_name or account_name_without_guild(expected_account_name or "")
+            updated = CharacterFailure(
+                name=name or "unknown RoK character",
+                gmail=self._current_gmail_for_progress,
+                index=index,
+                actions=list(context.failed_actions),
+            )
+            if failure is None:
+                failure = updated
+                self._character_failures.append(failure)
+            elif updated != failure:
+                failure.name = updated.name
+                failure.actions = updated.actions
+            else:
+                return
+            self._save_session_summary()
+
+        self._save_current_character_failure = save_failure
         try:
             self._check_skip_request()
-            context = self._run_one_account(**kwargs)
+            context = self._run_one_account(expected_account_name=expected_account_name)
             self._check_skip_request()
             return context, None
         except _SkipAccount as request:
             self.context.last_error = None
             self._log(f"Skipping current {request.kind.upper()} account at user request")
             return self.context, request.kind
+        finally:
+            self._save_current_character_failure = None
+            save_failure()
 
     def _farm_linked_characters(self) -> tuple[FarmContext, int, int]:
         """Farm each RoK character in the current Gmail, then stop at the end.
@@ -439,6 +482,12 @@ class FarmingController:
                 rotation.save()
                 self._log(GMAIL_PROGRESS_UPDATED)
 
+        def record_initial_position(index, total, direction):
+            if context.failed_actions:
+                self._character_failures[-1].index = index
+                self._save_session_summary()
+            record_position(index, total, direction)
+
         def record_selected_position():
             if identity is not None and rotation is not None:
                 entry = rotation.get_character_progress(identity)
@@ -484,7 +533,7 @@ class FarmingController:
         while True:
             self.context = FarmContext()
             context, skipped = self._run_account_with_skip(
-                expected_account_name=expected_account_name,
+                expected_account_name=expected_account_name, index=traversal.current_index,
             )
             total_dispatched += context.armies_dispatched
             if skipped == "gmail":
@@ -519,7 +568,7 @@ class FarmingController:
                 self.game,
                 self.detector,
                 log=self._log,
-            ).switch_to_next(traversal, on_initialized=record_position)
+            ).switch_to_next(traversal, on_initialized=record_initial_position)
             if next_name is None:
                 context.last_error = None
                 return context, farmed_accounts, total_dispatched
@@ -929,12 +978,22 @@ class FarmingController:
         if not collect_resources and forge_material is None and not buy_vip:
             return
 
-        self._run_city_tasks_from_current_screen(
-            collect_resources=collect_resources, forge_material=forge_material, buy_vip=buy_vip,
-        )
+        successes: set[str] = set()
+        try:
+            self._run_city_tasks_from_current_screen(
+                collect_resources=collect_resources, forge_material=forge_material,
+                on_success=successes.add, buy_vip=buy_vip,
+            )
+        finally:
+            if buy_vip and BUY_VIP_MATERIAL_CHESTS not in successes:
+                self.context.failed_actions.append(BUY_VIP_MATERIAL_CHESTS)
+                if self._save_current_character_failure is not None:
+                    self._save_current_character_failure()
 
     def _run_city_tasks_from_current_screen(
-        self, *, collect_resources: bool, forge_material: str | None, buy_vip: bool = False,
+        self, *, collect_resources: bool, forge_material: str | None,
+        on_success: Callable[[str], None] | None = None,
+        buy_vip: bool = False,
     ) -> None:
         """Reach the city and run the requested city tasks."""
 
@@ -962,6 +1021,8 @@ class FarmingController:
             )
         if buy_vip:
             result = VipShopRunner(self.game, self.detector, log=self._log).run(zoom_out=False)
+            if result.completed and on_success is not None:
+                on_success(BUY_VIP_MATERIAL_CHESTS)
             if not result.navigation_ready:
                 raise RuntimeError("Could not verify the VIP Shop exit before account rotation")
 
@@ -2047,6 +2108,7 @@ class FarmingController:
                 "grand_total": grand_total,
                 "grand_total_formatted": format_resource_amount(grand_total),
                 "performance": self.session_performance,
+                "character_failures": [failure.to_dict() for failure in self._character_failures],
             }
             write_json(self.session_summary_path, data)
         except (OSError, ValueError) as exc:

@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import tkinter as tk
@@ -10,8 +11,8 @@ import numpy as np
 
 from rok_automation.__main__ import main
 from rok_automation.automation.controller import FarmingController
-from rok_automation.automation.gmail_switcher import GmailSwitchResult
-from rok_automation.automation.vip_shop import VipShopResult, VipShopRunner
+from rok_automation.automation.gmail_switcher import GmailIdentity, GmailSwitchResult
+from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopResult, VipShopRunner
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.flags import vip_shop_enabled
 from rok_automation.ui.app import ROKAutomationApp
@@ -303,6 +304,70 @@ class TestVipShopEntryPoints(unittest.TestCase):
              patch("rok_automation.automation.controller.VipShopRunner") as shop:
             controller._run_enabled_city_tasks()
         shop.assert_not_called()
+
+    def test_session_summary_lists_the_character_when_vip_buying_fails(self):
+        cases = (
+            (True, False, VipShopResult(False, True), True),
+            (True, True, VipShopResult(False, True), True),
+            (True, True, VipShopResult(False, False), True),
+            (True, True, VipShopResult(True, False), False),
+            (True, True, VipShopResult(True, True), False),
+            (False, True, VipShopResult(False, True), False),
+        )
+        for enabled, city_reached, result, failed in cases:
+            with self.subTest(enabled=enabled, city_reached=city_reached, result=result), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                summary = root / "summary.json"
+                logs = []
+                controller = FarmingController(
+                    Mock(), detector=Mock(), log=logs.append, switch_gmail=False,
+                    gmail_state_path=root / "progress.json", signed_in_accounts_path=root / "accounts.json",
+                    session_summary_path=summary,
+                )
+                identity = GmailIdentity(email="farms@example.test")
+
+                def farm_character(**_):
+                    controller.context.account_name = "Farm"
+                    controller._run_enabled_city_tasks(post_farming=True)
+                    return controller.context
+
+                def finish_traversal(traversal, *, on_initialized):
+                    traversal.current_index, traversal.total_accounts, traversal.direction = 0, 1, 1
+                    on_initialized(0, 1, 1)
+                    return None
+
+                with patch("rok_automation.automation.controller.GmailSwitcher") as gmail, \
+                     patch("rok_automation.automation.controller.AccountSwitcher") as characters, \
+                     patch("rok_automation.automation.controller.city_resources_enabled", return_value=False), \
+                     patch("rok_automation.automation.controller.forge_material_to_produce", return_value=None), \
+                     patch("rok_automation.automation.controller.vip_shop_enabled", return_value=enabled), \
+                     patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=city_reached), \
+                     patch("rok_automation.automation.controller.VipShopRunner") as vip, \
+                     patch.object(controller, "_check_skip_request"), \
+                     patch.object(controller, "_run_one_account", side_effect=farm_character):
+                    gmail.return_value.switch_to_next.return_value = GmailSwitchResult(identity, False)
+                    characters.return_value.switch_to_next.side_effect = finish_traversal
+                    vip.return_value.run.return_value = result
+                    if result.navigation_ready:
+                        controller.run()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "exit before account rotation"):
+                            controller.run()
+
+                rows = json.loads(summary.read_text(encoding="utf-8"))["character_failures"]
+                if failed:
+                    index = 0 if result.navigation_ready else None
+                    self.assertEqual(rows, [{
+                        "name": "Farm", "gmail": identity.to_dict(), "index": index,
+                        "actions": [BUY_VIP_MATERIAL_CHESTS],
+                    }])
+                    position = "1" if index is not None else "?"
+                    self.assertIn(
+                        f"[Error] 1. Farm - farms@example.test - position {position} - Failed to Buy VIP Material Chests",
+                        logs,
+                    )
+                else:
+                    self.assertEqual(rows, [])
 
     def test_unresolved_shop_blocks_account_rotation(self):
         controller = FarmingController(Mock(), detector=Mock(), log=lambda _: None)

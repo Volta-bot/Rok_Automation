@@ -20,6 +20,7 @@ class FarmContext:
     armies_dispatched: int = 0
     last_error: str | None = None
     dispatched_targets: list[SearchTarget] = field(default_factory=list)
+    failed_actions: list[str] = field(default_factory=list)
 
     @property
     def total_farmed_resources(self) -> dict[Resource, int]:
