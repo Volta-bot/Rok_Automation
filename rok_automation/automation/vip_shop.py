@@ -81,8 +81,14 @@ class VipShopRunner:
                 return False
         building = vision.find_building(frame)
         if building is None:
-            self._log("VIP Shop building missing or ambiguous in City")
-            return False
+            retry = self._wait_for(vision.find_building)
+            if retry is None:
+                self._log("VIP Shop building missing or ambiguous in City after rescanning")
+                return False
+            screenshot, building = retry
+            if self._state(screenshot) is not ScreenState.CITY:
+                self._log("City view changed before selecting the VIP Shop building")
+                return False
         if self._near_bottom(frame, building):
             # Leave room under the building for its row of action buttons.
             height, width = frame.shape[:2]

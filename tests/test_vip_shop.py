@@ -81,6 +81,14 @@ class TestVipShop(unittest.TestCase):
         frame = cv2.imread(str(Path(__file__).parent / "fixtures/forge_bone_stacked.png"))
         self.assertEqual(vision.find_building(frame).bounds, (701, 174, 88, 81))
 
+    def test_maya_building_is_detected_among_trees_and_neighboring_buildings(self):
+        scene = cv2.imread(str(Path(__file__).parent / "fixtures/vip_shop_maya_in_city.png"))
+        frame = np.full_like(self.frames["city"], 80)
+        paste(frame, scene, 600, 300)
+        building = vision.find_building(frame)
+        self.assertIsNotNone(building)
+        self.assertEqual(building.bounds, (628, 326, 46, 53))
+
     def test_popup_title_does_not_match_as_a_building(self):
         frame = np.full_like(self.frames["city"], 80)
         paste(frame, template("building_popup_title"), 610, 280)
@@ -306,6 +314,14 @@ class TestVipShop(unittest.TestCase):
         result, actions = self._run_shop("sold_out", initial_city="popup")
         self.assertEqual(result, VipShopResult(True, True))
         self.assertEqual(actions, ["entry", "close"])
+
+    def test_retries_if_the_city_building_is_missing_in_the_first_frame(self):
+        building = vision.find_building(self.frames["city"])
+        with patch.object(vision, "find_building", side_effect=[None, building]) as find:
+            result, actions = self._run_shop("sold_out")
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(find.call_count, 2)
+        self.assertEqual(actions, ["zoom", "building", "entry", "close"])
 
     def test_pans_before_tapping_a_building_near_the_bottom(self):
         result, actions = self._run_shop("sold_out", initial_city="city_edge")

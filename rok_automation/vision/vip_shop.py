@@ -18,6 +18,8 @@ _BUILDING_POPUP_TITLE = _TEMPLATES / "building_popup_title.png"
 _BUILDINGS = tuple(sorted(path for path in _TEMPLATES.glob("building_*.png") if path != _BUILDING_POPUP_TITLE))
 # Trees and neighboring buildings can cover parts of a shop in a dense city.
 _BUILDING_MIN_CONFIDENCE = 0.64
+# The tighter Maya crop also resembles parts of other city buildings at low scores.
+_BUILDING_CONFIDENCE_OVERRIDES = {"building_maya_in_city.png": 0.75}
 _CITY_SCALES = (0.65, 0.75, 0.85, 0.90, 0.95, 1.0, 1.05, 1.10, 1.20, 1.30, 1.40, 1.45, 1.50)
 # The live panel can occupy 88% of the reference crop's scale.
 _SHOP_SCALES = (1.0, 0.88, *(step / 100 for step in range(75, 121, 2)))
@@ -76,7 +78,10 @@ def find_building(frame) -> TemplateHit | None:
     area = (round(width * 0.04), round(height * 0.12), round(width * 0.93), round(height * 0.88))
     hits = [
         hit for template in _BUILDINGS
-        if (hit := _find(frame, template, area, _CITY_SCALES, threshold=_BUILDING_MIN_CONFIDENCE)) is not None
+        if (hit := _find(
+            frame, template, area, _CITY_SCALES,
+            threshold=_BUILDING_CONFIDENCE_OVERRIDES.get(template.name, _BUILDING_MIN_CONFIDENCE),
+        )) is not None
     ]
     best = max(hits, key=lambda hit: hit.confidence, default=None)
     if best is None or any(_separate(best, hit) for hit in hits):
