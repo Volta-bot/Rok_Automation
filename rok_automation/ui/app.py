@@ -198,6 +198,7 @@ class ROKAutomationApp:
         self._is_paused = False
         self._active_farm_scope = None
         self._active_gmail_switch = False
+        self._active_account_tasks_only = False
         self._session_targets: list[SearchTarget] = []
         self._run_start_index = 0
         self._run_summary_enabled = False
@@ -1848,22 +1849,28 @@ class ROKAutomationApp:
 
         # Check options
         farm_enabled = bool(self.opt_farm.get())
+        alliance_enabled = bool(self.opt_alliance_resource.get())
+        daily_rewards = bool(self.opt_daily_reward.get())
+        city_tasks_enabled = (
+            self.opt_collect_city_resources.get() or self.opt_auto_forge.get()
+            or self.opt_vip_shop.get()
+        )
+        account_actions = farm_enabled or alliance_enabled or daily_rewards or city_tasks_enabled
         switch_gmail = scope == "all" and self.opt_switch_gmail.get()
         switch_rok = scope == "gmail" or (scope == "all" and self.opt_switch_rok.get())
-        cycle_only = not farm_enabled and switch_gmail
+        cycle_only = not account_actions and switch_gmail
         farm_scope, target = {
             (True, True): ("all", "all starred RoK characters across signed-in Gmail accounts"),
             (True, False): ("first", "the first starred RoK character in each signed-in Gmail"),
             (False, True): ("gmail", "all starred RoK characters in the current Gmail"),
             (False, False): ("rok", "the current RoK character"),
         }[switch_gmail, switch_rok]
-        city_tasks_enabled = bool(self.opt_collect_city_resources.get() or self.opt_auto_forge.get())
         options = {
             "Auto Farm Resources": farm_enabled,
-            "Farm Alliance Resource Node": bool(self.opt_alliance_resource.get()),
+            "Farm Alliance Resource Node": alliance_enabled,
             "Switch Gmail Accounts": switch_gmail,
-            "Switch RoK Accounts": farm_enabled and switch_rok,
-            "Daily Rewards": bool(self.opt_daily_reward.get()),
+            "Switch RoK Accounts": account_actions and switch_rok,
+            "Daily Rewards": daily_rewards,
             "City Resources": bool(self.opt_collect_city_resources.get()),
             "Forge Material": bool(self.opt_auto_forge.get()),
             "Alliance Help & Tech (planned)": bool(self.opt_alliance.get()),
@@ -1876,20 +1883,14 @@ class ROKAutomationApp:
             self.log_info("Plan: cycle through signed-in Gmail accounts and return to the starting Gmail. No farming, character switching, rewards or city tasks will run.")
         elif farm_enabled:
             self.log_info(f"Plan: farm {target}, with enabled rewards and city tasks.")
-        elif city_tasks_enabled or self.opt_daily_reward.get():
-            self.log_info("Plan: run enabled rewards and city tasks on the current character. Farming is disabled.")
+        elif alliance_enabled:
+            self.log_info(f"Plan: farm the alliance node and run enabled routines for {target}.")
+        elif account_actions:
+            self.log_info(f"Plan: run enabled rewards and city tasks for {target}.")
         else:
             self.log_info("Plan: no executable actions enabled for this scope; nothing to run.")
             return
-        if not farm_enabled and not cycle_only:
-            if city_tasks_enabled:
-                self.log_info(
-                    "Farming is unchecked; running city tasks immediately on the current account."
-                )
-            elif self.opt_daily_reward.get():
-                self.log_info("Farming is unchecked; running Daily Rewards collection only.")
-
-        if self.opt_daily_reward.get() and not cycle_only:
+        if daily_rewards:
             self.log_info(
                 "Daily Rewards active: VIP points, free VIP chest, and Campaign golden chest will be claimed."
             )
@@ -1916,18 +1917,18 @@ class ROKAutomationApp:
             cmd.extend(["--gmail-state", str(self.gmail_state_path)])
         if cycle_only:
             cmd.append("--cycle-gmail-only")
-        elif farm_enabled or city_tasks_enabled:
+        else:
             if farm_enabled:
                 cmd.append("--farm")
             else:
-                cmd.append("--city-tasks-only")
+                cmd.append("--account-tasks-only")
+                if alliance_enabled:
+                    cmd.append("--alliance-resource")
             try:
-                set_daily_rewards(
-                    bool(self.opt_daily_reward.get()),
-                    self.daily_reward_flag_path,
-                )
+                set_daily_rewards(daily_rewards, self.daily_reward_flag_path)
                 set_city_resources(bool(self.opt_collect_city_resources.get()), self._state_path("city_resources.flag"))
-                set_alliance_resource(bool(self.opt_alliance_resource.get()), self._state_path("alliance_resource.flag"))
+                set_alliance_resource(alliance_enabled, self._state_path("alliance_resource.flag"))
+                set_vip_shop(bool(self.opt_vip_shop.get()), self._state_path(VIP_SHOP_FLAG_FILENAME))
                 set_forge_material(
                     self.opt_forge_material.get()
                     if self.opt_auto_forge.get()
@@ -1938,11 +1939,9 @@ class ROKAutomationApp:
                 self.log_error(f"Could not apply automation options: {exc}")
                 self._release_instance_lock()
                 return
-        if not farm_enabled and not cycle_only and self.opt_daily_reward.get():
-            cmd.append("--daily-reward-only")
-        if farm_enabled and not switch_gmail:
+        if account_actions and not switch_gmail:
             cmd.append("--no-switch-gmail")
-        if farm_enabled and not switch_rok:
+        if account_actions and not switch_rok:
             cmd.append("--current-rok-only")
 
         try:
@@ -1951,8 +1950,9 @@ class ROKAutomationApp:
             self.log_error(f"Could not clear a previous skip request: {exc}")
             self._release_instance_lock()
             return
-        self._active_farm_scope = farm_scope if farm_enabled else None
-        self._active_gmail_switch = farm_enabled and switch_gmail
+        self._active_farm_scope = farm_scope if account_actions else None
+        self._active_gmail_switch = account_actions and switch_gmail
+        self._active_account_tasks_only = account_actions and not farm_enabled
         self._run_start_index = len(self._session_targets)
         if farm_enabled and self.session_summary_path and self.session_summary_path.is_file():
             try:
@@ -2227,8 +2227,8 @@ class ROKAutomationApp:
         self.log_info("Automation stopped.")
         self._set_running_state(False)
 
-        # Show how much resources were farmed before force stop!
-        self._display_farmed_resources_summary(stopped_early=True)
+        if not self._active_account_tasks_only:
+            self._display_farmed_resources_summary(stopped_early=True)
 
     def _terminate_process(self, proc: subprocess.Popen[str] | None) -> None:
         """Terminate the worker process and wait until it is really gone.

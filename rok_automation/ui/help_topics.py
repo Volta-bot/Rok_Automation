@@ -33,14 +33,15 @@ HELP_TOPICS = (
         (
             (
                 "Start Automation (F5)",
-                "With Auto Farm Resources enabled, the two switching options set the scope. "
+                "The two switching options set the scope for farming and optional routines. "
                 "Both on farms starred RoK characters across signed-in Gmails. Gmail switching alone "
                 "farms the first starred character in each Gmail. RoK switching alone farms the "
                 "starred characters in the current Gmail. Both off farms the active character once.",
             ),
             (
                 "Gmail-only cycle",
-                "Uncheck Auto Farm Resources, leave Switch Gmail Accounts checked and press Start. "
+                "Turn off both farming options and all optional routines, leave Switch Gmail Accounts checked, "
+                "and press Start. "
                 "ROKauto cycles through the signed-in Gmails once and returns to the starting Gmail. "
                 "This mode skips farming, character switching, rewards and city tasks.",
             ),
@@ -48,8 +49,7 @@ HELP_TOPICS = (
                 "Farm This Gmail Only / Farm This RoK Account Only",
                 "The Gmail button farms within the current Gmail, including its starred RoK characters. "
                 "The RoK button limits farming to the current character. Both buttons override "
-                "the switching options for that run. With farming off, either button runs enabled rewards and "
-                "city tasks on the current character.",
+                "the switching options for that run and use the same scope for enabled rewards and city tasks.",
             ),
             (
                 "Pause / Play and Stop (Esc)",
@@ -153,8 +153,8 @@ HELP_TOPICS = (
             ),
             (
                 "Run optional tasks on the current character",
-                "Turn off Auto Farm Resources and Switch Gmail Accounts, select the tasks you want "
-                "and press Start. For a single task, use the Daily Rewards, City Resources or Forge "
+                "Turn off Auto Farm Resources, Farm Alliance Resource Node, and both account switches. "
+                "Select the tasks you want and press Start. For a single task, use the Daily Rewards, City Resources or Forge "
                 "Material test button while idle. These buttons perform real in-game actions on "
                 "the current character even when the corresponding checkbox is off.",
             ),

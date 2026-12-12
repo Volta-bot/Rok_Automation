@@ -8,7 +8,7 @@ The main Start button lets users control Gmail rotation, but RoK character rotat
 
 - Add a checked-by-default **Switch RoK Accounts** option alongside **Switch Gmail Accounts**.
 - Support all four combinations when farming is enabled. Gmail-only switching farms the first starred RoK character per Gmail. RoK-only switching farms the starred characters in the current Gmail. With both switches off, the worker farms the active character once.
-- Keep the two quick farm buttons as direct scope overrides and retain the visit cycle available with farming off.
+- Apply the selected account scope to optional routines when resource farming is off. Keep the two quick farm buttons as direct scope overrides and the Gmail visit cycle for runs with no account actions enabled.
 
 ## Capabilities
 

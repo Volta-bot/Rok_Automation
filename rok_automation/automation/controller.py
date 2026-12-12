@@ -157,6 +157,7 @@ class FarmingController:
         log=safe_print,
         daily_rewards: bool = False,
         alliance_resource: bool = False,
+        farm_resources: bool = True,
         daily_rewards_flag_path: Path | None = DEFAULT_DAILY_REWARD_FLAG_PATH,
         switch_gmail: bool = True,
         switch_rok_accounts: bool = True,
@@ -173,6 +174,7 @@ class FarmingController:
         self.log = log
         self.daily_rewards = daily_rewards
         self.alliance_resource = alliance_resource
+        self.farm_resources = farm_resources
         self.daily_rewards_flag_path = daily_rewards_flag_path
         self._daily_rewards_enabled_before = False
         self.switch_gmail = switch_gmail
@@ -200,9 +202,9 @@ class FarmingController:
         return self.game.timing.scaled(seconds)
 
     def run(self) -> FarmContext:
-        """Farm the configured RoK characters across the configured Gmail scope.
+        """Run enabled actions for the RoK characters in the selected Gmail scope.
 
-        Characters of the current Gmail are farmed first; then the Gmail
+        Characters of the current Gmail are handled first, then the Gmail
         switcher logs into the bottom-most Gmail in the account popup and the
         cycle repeats until the rotation returns to the run's first Gmail.
         """
@@ -213,7 +215,7 @@ class FarmingController:
                 self.gmail_state_path if self.switch_rok_accounts
                 else first_character_gmail_state_path(self.gmail_state_path)
             )
-            rotation = GmailRotation.load(state_path)
+            rotation = GmailRotation.load(state_path if self.farm_resources else None)
             if rotation.is_resumed:
                 self._log(
                     f"Resuming Gmail run started from {rotation.first.label()}; "
@@ -223,6 +225,8 @@ class FarmingController:
             else:
                 self._log("Starting a new Gmail run")
 
+        account_work = "farming" if self.farm_resources else "running enabled routines for"
+        completed_gmail = "already marked as farmed" if self.farm_resources else "already handled"
         total_dispatched = 0
         total_characters = 0
         gmail_accounts = 0
@@ -232,7 +236,7 @@ class FarmingController:
         self._save_session_summary(status="running")
         try:
             progress = rotation
-            if progress is None and self.switch_rok_accounts:
+            if progress is None and self.switch_rok_accounts and self.farm_resources:
                 progress = GmailRotation.load(self.gmail_state_path)
             if progress is not None:
                 known_current = GmailSwitcher(
@@ -259,7 +263,7 @@ class FarmingController:
                     and progress.is_farmed(known_current)
                 )
                 if skip_current:
-                    self._log(f"Skipping {known_current.label()}: already farmed this run")
+                    self._log(f"Skipping {known_current.label()}: {completed_gmail} this run")
                     context, characters, dispatched = self.context, 0, 0
                 else:
                     self._current_gmail_for_progress = known_current
@@ -281,7 +285,7 @@ class FarmingController:
                     gmail_accounts += 1
 
                 if rotation is None:
-                    if self.switch_rok_accounts and not skip_current:
+                    if self.switch_rok_accounts and self.farm_resources and not skip_current:
                         progress = GmailRotation.load(
                             self.gmail_state_path, include_completed=True
                         )
@@ -297,27 +301,39 @@ class FarmingController:
                         ("Gmail already marked as farmed; skipped" if skip_current else
                          f"Finished {characters} RoK account(s) linked to this Gmail account"),
                     )
-                    self._log_resource_summary(
-                        total_characters=total_characters,
-                        gmail_accounts=1,
-                    )
+                    if self.farm_resources:
+                        self._log_resource_summary(
+                            total_characters=total_characters,
+                            gmail_accounts=1,
+                        )
                     return context
 
                 switcher = GmailSwitcher(
                     self.game, self.detector, log=self._log,
                     signed_in_accounts=self.signed_in_accounts,
                 )
-                if known_current is not None and not skip_current:
+                if self.farm_resources and known_current is not None and not skip_current:
                     switcher._register_current(rotation, known_current)
                 self._transition(
                     FarmState.SWITCH_GMAIL,
-                    ("Gmail already marked as farmed; switching Gmail account" if skip_current else
+                    (f"Gmail {completed_gmail}; switching Gmail account" if skip_current else
                      f"Finished {characters} RoK account(s) in this Gmail; switching Gmail account"),
                 )
-                result = switcher.switch_to_next(rotation)
+                result = (
+                    switcher.switch_to_next(rotation) if self.farm_resources
+                    else switcher.switch_to_next(rotation, visit_only=True)
+                )
                 known_current = result.identity
                 self.signed_in_accounts.verify_many(rotation.farmed)
                 if result.run_complete:
+                    if not self.farm_resources:
+                        context.armies_dispatched = total_dispatched
+                        self._transition(
+                            FarmState.COMPLETE,
+                            f"Finished enabled routines for {total_characters} RoK account(s) "
+                            f"across {len(rotation.farmed)} Gmail account(s)",
+                        )
+                        return context
                     try:
                         removed = self.signed_in_accounts.prune_unfarmed(rotation.farmed)
                     except OSError as exc:
@@ -350,13 +366,13 @@ class FarmingController:
                     return context
                 if rotation.is_farmed(result.identity):
                     self._log(
-                        f"Switched to Gmail {result.identity.label()}; already farmed, "
+                        f"Switched to Gmail {result.identity.label()}; {completed_gmail}, "
                         "switching to the next Gmail"
                     )
                 else:
                     self._log(
                         f"Switched to Gmail {result.identity.label()}; "
-                        f"farming its RoK accounts ({gmail_accounts + 1} Gmail "
+                        f"{account_work} its RoK accounts ({gmail_accounts + 1} Gmail "
                         "account(s) this session)"
                     )
         except KeyboardInterrupt:
@@ -439,12 +455,13 @@ class FarmingController:
             save_failure()
 
     def _farm_linked_characters(self) -> tuple[FarmContext, int, int]:
-        """Farm each RoK character in the current Gmail, then stop at the end.
+        """Run the selected actions for each in-scope character in the current Gmail.
 
         Returns the last context, the number of characters farmed, and the
         number of armies dispatched.
         """
 
+        completion = "Finished farming" if self.farm_resources else "Finished enabled routines for"
         if not self.switch_rok_accounts:
             self.context = FarmContext()
             expected_name = None
@@ -473,7 +490,7 @@ class FarmingController:
                 )
                 context.last_error = None
             scope = "first starred RoK account in this Gmail" if self.switch_gmail else "current RoK account only"
-            self._log(f"Finished farming {context.account_name}; {scope}")
+            self._log(f"{completion} {context.account_name}; {scope}")
             return context, 1, total_dispatched
 
         traversal = AccountTraversal()
@@ -568,8 +585,8 @@ class FarmingController:
 
             farmed_accounts += 1
             self._log(
-                f"Finished farming {context.account_name}; "
-                f"{farmed_accounts} account(s) farmed this run"
+                f"{completion} {context.account_name}; "
+                f"{farmed_accounts} account(s) handled this run"
             )
 
             if traversal.direction is not None:
@@ -710,6 +727,7 @@ class FarmingController:
         expected_account_name: str | None = None,
     ) -> FarmContext:
         self._transition(FarmState.DETECT_ACCOUNT)
+        claimer = None
         if self._should_claim_daily_rewards():
             self._transition(
                 FarmState.CLAIM_DAILY_REWARD,
@@ -724,6 +742,17 @@ class FarmingController:
             )
             claimer.claim_all()
             self.game.wait(_POST_REWARD_SETTLE_DELAY)
+
+        if not self.farm_resources and not self.alliance_resource:
+            self.context.account_name = (
+                account_name_without_guild(expected_account_name or "") or "current account"
+            )
+            self._check_skip_request()
+            self._run_enabled_city_tasks()
+            self._transition(FarmState.COMPLETE)
+            return self.context
+
+        if claimer is not None:
             screenshot, detection = self._open_world_map_directly()
             if detection.state not in {ScreenState.CITY, ScreenState.WORLD_MAP}:
                 if not claimer.ensure_city_view():
@@ -822,7 +851,7 @@ class FarmingController:
                 )
         if not self.context.account_name:
             self.context.account_name = "current account"
-        if self.context.preferred_resource is None:
+        if self.farm_resources and self.context.preferred_resource is None:
             stockpiles = self._read_stockpiles(screenshot)
             chosen = lowest_stockpile_resource(stockpiles)
             if chosen is not None:
@@ -885,6 +914,11 @@ class FarmingController:
             alliance_slots = int(bool(sent or runner.march_attempted))
             armies_out = max(armies_out + alliance_slots, after.armies_out or 0)
             self._next_world_screen = None
+        if not self.farm_resources:
+            self._run_enabled_city_tasks()
+            self._transition(FarmState.COMPLETE)
+            return self.context
+
         dispatch_limit = min(
             self.max_armies,
             5 - armies_out,
@@ -989,7 +1023,7 @@ class FarmingController:
 
         collect_resources = city_resources_enabled()
         forge_material = forge_material_to_produce()
-        buy_vip = post_farming and vip_shop_enabled()
+        buy_vip = (post_farming or not self.farm_resources) and vip_shop_enabled()
         if not collect_resources and forge_material is None and not buy_vip:
             return
 
@@ -2102,7 +2136,7 @@ class FarmingController:
 
     def _save_session_summary(self, *, status: str = "running") -> None:
         """Write current session yield to a JSON file for live tracking & force stop recovery."""
-        if self.session_summary_path is None:
+        if not self.farm_resources or self.session_summary_path is None:
             return
         try:
             totals = calculate_farmed_resources(self.session_targets)

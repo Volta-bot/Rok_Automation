@@ -73,6 +73,9 @@ python -m rok_automation --farm --current-rok-only
 # Farm the active character once
 python -m rok_automation --farm --no-switch-gmail --current-rok-only
 
+# Run enabled optional routines with the same account scope and no marches
+python -m rok_automation --account-tasks-only
+
 # Cycle signed-in Gmail accounts once without farming, then return to the start
 python -m rok_automation --cycle-gmail-only
 

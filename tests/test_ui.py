@@ -369,6 +369,7 @@ class TestROKAutomationApp(unittest.TestCase):
     def test_city_tasks_run_without_farming(self) -> None:
         self.app._instance_index = 0
         self.app.opt_farm.set(False)
+        self.app.opt_alliance_resource.set(False)
         self.app.opt_collect_city_resources.set(True)
         self.app.opt_daily_reward.set(True)
         with patch.object(self.app, "_start_worker") as start, \
@@ -377,8 +378,9 @@ class TestROKAutomationApp(unittest.TestCase):
              patch("rok_automation.ui.app.set_forge_material"):
             self.app.start_automation(scope="rok")
         command = start.call_args.args[0]
-        self.assertIn("--city-tasks-only", command)
-        self.assertIn("--daily-reward-only", command)
+        self.assertIn("--account-tasks-only", command)
+        self.assertIn("--no-switch-gmail", command)
+        self.assertIn("--current-rok-only", command)
         self.assertNotIn("--farm", command)
         resources.assert_called_once_with(True, self.app._state_path("city_resources.flag"))
 

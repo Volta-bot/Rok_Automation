@@ -189,6 +189,11 @@ def main() -> int:
         help="collect enabled city resources and forge on the current account without farming",
     )
     parser.add_argument(
+        "--account-tasks-only",
+        action="store_true",
+        help="run enabled account routines without resource searches, using the selected switching scope",
+    )
+    parser.add_argument(
         "--test-city-resources", action="store_true",
         help="test city resource collection on the current account",
     )
@@ -263,8 +268,10 @@ def main() -> int:
         help="keep the terminal console visible when launching GUI",
     )
     args = parser.parse_args()
-    if args.cycle_gmail_only and (args.farm or args.no_switch_gmail or args.current_rok_only):
-        parser.error("--cycle-gmail-only cannot be combined with farming or restricted account scope")
+    if args.cycle_gmail_only and (args.farm or args.account_tasks_only or args.no_switch_gmail or args.current_rok_only):
+        parser.error("--cycle-gmail-only cannot be combined with account routines or restricted account scope")
+    if args.farm and args.account_tasks_only:
+        parser.error("--farm and --account-tasks-only select different workflows")
 
     if args.gui:
         from rok_automation.ui.app import launch_gui
@@ -410,25 +417,26 @@ def main() -> int:
             return 1
         return 0
 
-    if args.city_tasks_only and not args.farm:
+    if args.city_tasks_only and not (args.farm or args.account_tasks_only):
         try:
             FarmingController(game)._run_enabled_city_tasks()
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"City tasks stopped safely: {exc}")
             return 1
 
-    if args.daily_reward_only or (args.daily_reward and not args.farm):
+    if not args.account_tasks_only and (args.daily_reward_only or (args.daily_reward and not args.farm)):
         from rok_automation.automation.daily_reward import DailyRewardClaimer
         claimer = DailyRewardClaimer(game)
         success = claimer.claim_all()
         return 0 if success else 1
 
-    if args.farm:
+    if args.farm or args.account_tasks_only:
         try:
             controller = FarmingController(
                 game,
                 daily_rewards=args.daily_reward,
                 alliance_resource=args.alliance_resource,
+                farm_resources=args.farm,
                 switch_gmail=not args.no_switch_gmail,
                 switch_rok_accounts=not args.current_rok_only,
                 gmail_state_path=args.gmail_state,
@@ -438,11 +446,11 @@ def main() -> int:
             print("\n[!] Force stop requested by user.")
             return 1
         except (OSError, RuntimeError, ValueError) as exc:
-            print(f"Farming stopped safely: {exc}")
+            print(f"Account routines stopped safely: {exc}")
             return 1
         if context.last_error:
             print(
-                f"Farming stopped after {context.armies_dispatched} armies: "
+                f"Account routines stopped after {context.armies_dispatched} armies: "
                 f"{context.last_error}"
             )
             return 1

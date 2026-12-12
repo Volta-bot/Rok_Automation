@@ -55,7 +55,7 @@ class GmailCycleTests(unittest.TestCase):
                             'opt_switch_rok': switch_rok,
                             'opt_alliance_resource': False,
                             'opt_collect_city_resources': chores, 'opt_auto_forge': chores,
-                            'opt_daily_reward': chores, 'opt_alliance': False,
+                            'opt_daily_reward': chores, 'opt_alliance': False, 'opt_vip_shop': False,
                             'opt_train_troops': False, 'opt_forge_material': 'Iron'}.items():
             setattr(app, name, SimpleNamespace(get=lambda value=value: value))
         app._require_instance = MagicMock(return_value=True)
@@ -140,13 +140,33 @@ class GmailCycleTests(unittest.TestCase):
                     if not farm:
                         self.assertNotIn('--farm', cmd)
 
-    def test_cycle_only_excludes_reward_and_city_actions(self):
-        app = self.make_app(False, True, chores=True)
+    def test_enabled_chores_use_the_account_scope_instead_of_a_gmail_visit(self):
+        for gmail, rok in ((True, True), (True, False), (False, True), (False, False)):
+            with self.subTest(gmail=gmail, rok=rok):
+                app = self.make_app(False, gmail, chores=True, switch_rok=rok)
+                with patch('rok_automation.ui.app.clear_skip'), \
+                     patch('rok_automation.ui.app.set_daily_rewards') as rewards, \
+                     patch('rok_automation.ui.app.set_city_resources') as city, \
+                     patch('rok_automation.ui.app.set_forge_material') as forge:
+                    app.start_automation()
+                cmd = app._start_worker.call_args.args[0]
+                self.assertIn('--account-tasks-only', cmd)
+                self.assertNotIn('--farm', cmd)
+                self.assertNotIn('--cycle-gmail-only', cmd)
+                self.assertNotIn('--alliance-resource', cmd)
+                self.assertEqual('--no-switch-gmail' in cmd, not gmail)
+                self.assertEqual('--current-rok-only' in cmd, not rok)
+                rewards.assert_called_once_with(True, app.daily_reward_flag_path)
+                city.assert_called_once_with(True, Path('unused/city_resources.flag'))
+                forge.assert_called_once_with('Iron', Path('unused/forge_material.txt'))
+
+    def test_alliance_only_omits_normal_resource_farming(self):
+        app = self.make_app(False, False)
+        app.opt_alliance_resource = SimpleNamespace(get=lambda: True)
         with patch('rok_automation.ui.app.clear_skip'), \
-             patch('rok_automation.ui.app.messagebox.askyesno') as dialog:
+             patch('rok_automation.ui.app.set_alliance_resource'):
             app.start_automation()
         cmd = app._start_worker.call_args.args[0]
-        self.assertIn('--cycle-gmail-only', cmd)
-        for flag in ('--farm', '--city-tasks-only', '--daily-reward-only'):
-            self.assertNotIn(flag, cmd)
-        dialog.assert_not_called()
+        self.assertIn('--account-tasks-only', cmd)
+        self.assertIn('--alliance-resource', cmd)
+        self.assertNotIn('--farm', cmd)

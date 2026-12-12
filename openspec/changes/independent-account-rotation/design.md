@@ -13,6 +13,7 @@ Translate the selected desktop scope into the existing CLI flags and let the wor
 - Use the existing CLI flags and resolve the two effective switches before logging or launching a worker. The quick actions supply both effective switch values directly.
 - Use the top boundary of the starred character list and the selected marker to locate the first character. Close the menus if the first row is active. If a different character is active, select the first row and wait for a verified load before farming. A Gmail login alone does not establish the current position.
 - Store Gmail-first progress beside the existing Gmail state file. The existing path continues to hold full-rotation progress and local character history. This lets users resume either mode without importing the other mode's completion marks.
+- Reuse account selection and navigation for optional routines. With both farming options off, skip world-map resource work entirely. Keep these runs in memory so they preserve saved farming progress and reports.
 
 ## Risks
 
