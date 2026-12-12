@@ -22,6 +22,20 @@ When enabled, the worker SHALL attempt the VIP material chest routine once per c
 - **WHEN** VIP buying is disabled or the worker is running standalone chores, a Gmail-only visit, or a skip that bypasses the current character's post-farming checkpoint
 - **THEN** the worker performs no VIP purchase actions
 
+### Requirement: Share the slight City zoom-out before VIP Shop detection
+
+The worker SHALL use the same slight City zoom-out as resource collection and forge work before scanning for the VIP Shop building. The worker SHALL apply that gesture once for the enabled city actions at the checkpoint.
+
+#### Scenario: Resource collection or forge already zoomed out
+
+- **WHEN** resource collection, forge work, or both have already performed the City's slight zoom-out at the current checkpoint
+- **THEN** the worker scans for the VIP Shop building in the resulting City view without issuing another zoom gesture
+
+#### Scenario: VIP buying needs the City zoom-out
+
+- **WHEN** VIP buying reaches a verified City view and the slight zoom-out has yet to run at the current checkpoint
+- **THEN** the worker applies the same slight zoom-out used for resource collection and forge work and verifies City again before scanning for the VIP Shop building
+
 ### Requirement: Open the VIP Shop from the City building
 
 The worker SHALL locate the VIP Shop building by matching its appearance against supported civilization templates. It SHALL verify the building popup's VIP Shop button before tapping it and verify the shop screen before searching its catalog.

@@ -7,6 +7,7 @@ Buying material chests from the VIP Shop is a manual step at the end of farming 
 ## What Changes
 
 - Add an opt-in post-farming action that runs after enabled city resource and forge work, before the next scheduled character or account switch.
+- Share one slight City zoom-out between resource collection, forge work, and VIP Shop detection. Apply the same zoom-out when VIP buying is the only one of those actions enabled.
 - Locate the shop building with civilization-specific image templates, open its popup, and use the detected VIP Shop button to enter the shop.
 - Scroll to **Rương Mảnh Bản Vẽ Tự Chọn**, tap its **20.000** food button once, and use the adjacent quick-buy menu to buy the remaining stock. If the offer is already marked **Đã bán hết**, close the shop and continue rotation.
 - Make the purchase option initially unchecked for the selected emulator instance.

@@ -3,7 +3,7 @@
 ## 1. Screenshots and building recognition
 
 - [ ] 1.1 Use the supplied Germany building and popup-button crops, the shop entry, and the stocked, quick-buy, and sold-out chest captures as references. Verify matching and click placement on full 1280×720 Vietnamese MuMu frames of the City view, building popup, and shop showing the target card.
-- [ ] 1.2 Add civilization-specific building templates and popup and shop controls under `templates/city/`. Verify that supplied City captures identify the building and that an unmatched or ambiguous capture produces no building tap. Check the ordinary City view used when VIP buying is the only city action.
+- [ ] 1.2 Add civilization-specific building templates and popup and shop controls under `templates/city/`. Verify that supplied City captures at the shared slight zoom-out identify the building and that an unmatched or ambiguous capture produces no building tap.
 
 ## 2. Shop and purchases
 
@@ -15,6 +15,7 @@
 
 - [ ] 3.1 Wire the option into the per-character post-farming checkpoint after enabled city and forge work. Verify order before character and Gmail rotation, the VIP-only city action with farming enabled, and that disabled, standalone, and Gmail-only paths perform no purchases.
 - [ ] 3.2 Add the initially unchecked per-instance option and update its entry in the in-app Help. Verify the selected worker reads the setting and a different instance keeps its own value.
+- [ ] 3.3 Share the existing slight City zoom-out across resource collection, forge work, and VIP buying at each checkpoint. Verify exactly one zoom before building detection with VIP buying alone, with resource collection, with forge, and with both city chores enabled.
 
 ## 4. End-to-end checks
 
