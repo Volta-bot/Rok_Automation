@@ -75,6 +75,18 @@ class TestVipShop(unittest.TestCase):
         paste(frame, template("building_germany_night"), 676, 363)
         self.assertEqual(vision.find_building(frame).bounds[:2], (676, 363))
 
+    def test_japan_and_maya_buildings_match_at_city_zoom_scales(self):
+        for civilization in ("japan", "maya"):
+            for scale in (0.90, 1.05):
+                with self.subTest(civilization=civilization, scale=scale):
+                    frame = np.full_like(self.frames["city"], 62)
+                    crop = template(f"building_{civilization}")
+                    scaled = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+                    paste(frame, scaled, 610, 420)
+                    hit = vision.find_building(frame)
+                    self.assertIsNotNone(hit)
+                    self.assertEqual(hit.bounds, (610, 420, scaled.shape[1], scaled.shape[0]))
+
     def test_price_alone_does_not_match_the_offer(self):
         frame = self.frames["shop"].copy()
         paste(frame, template("food_price"), 567, 439)
