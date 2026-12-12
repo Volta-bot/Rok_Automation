@@ -1,4 +1,5 @@
 import tempfile
+import tkinter as tk
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -6,13 +7,46 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from rok_automation.automation.account_switcher import AccountSwitcher
+from rok_automation.automation.civilization_log import CivilizationLog
 from rok_automation.automation.context import FarmContext
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import GmailIdentity, GmailRotation, GmailSwitchResult
+from rok_automation.game.emulators import EmulatorInstance
+from rok_automation.game.flags import (
+    CIVILIZATION_LOG_FLAG_FILENAME,
+    civilization_logging_enabled,
+    set_civilization_logging,
+)
+from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.vision.screen import ScreenDetection, ScreenState, TemplateHit
 
 
 class TestCivilizationLog(unittest.TestCase):
+    def test_flag_controls_ocr_for_each_completed_character(self):
+        lines = []
+        log = CivilizationLog(lines.append)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / CIVILIZATION_LOG_FLAG_FILENAME
+            with patch("rok_automation.automation.civilization_log.civilization_logging_enabled",
+                       side_effect=lambda: civilization_logging_enabled(path)), \
+                 patch("rok_automation.automation.civilization_log.read_governor_profile",
+                       return_value=("Farm", "Đức")) as read:
+                log.finish_character("First", 0, "farms@example.test")
+                log.observe_profile("unchecked")
+                log.log_summary()
+                self.assertEqual(lines, [])
+                read.assert_not_called()
+
+                set_civilization_logging(True, path)
+                log.finish_character("Second", 1, "farms@example.test")
+                log.observe_profile("checked")
+                set_civilization_logging(False, path)
+                log.finish_character("Third", 2, "farms@example.test")
+                log.observe_profile("unchecked again")
+                read.assert_called_once_with("checked")
+                log.log_summary()
+        self.assertIn("[Civilization] Đức | Farm | starred position 2 | farms@example.test", lines)
+
     def test_existing_profile_detector_notifies_observer_before_settings(self):
         game = Mock()
         detector = Mock()
@@ -77,6 +111,7 @@ class TestCivilizationLog(unittest.TestCase):
             with patch("rok_automation.automation.controller.GmailSwitcher", return_value=gmail), \
                  patch("rok_automation.automation.controller.AccountSwitcher", return_value=characters), \
                  patch.object(controller, "_run_account_with_skip", side_effect=contexts), \
+                 patch("rok_automation.automation.civilization_log.civilization_logging_enabled", return_value=True), \
                  patch("rok_automation.automation.civilization_log.read_governor_profile", side_effect=profiles.__getitem__):
                 controller.run()
 
@@ -89,3 +124,47 @@ class TestCivilizationLog(unittest.TestCase):
             "[Civilization] Đức | Farms Middle | starred position 2 | farms@example.test",
             "[Civilization] Pháp | Farms Right | starred position 3 | farms@example.test",
         ])
+
+    def test_checkbox_loads_and_saves_the_selected_instances_flag(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk display unavailable")
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name)
+        app = ROKAutomationApp(
+            root, session_summary_path=None, daily_reward_flag_path=path / "daily_reward.flag",
+            gmail_state_path=path / "gmail.json", signed_in_accounts_path=path / "accounts.json",
+        )
+
+        def select(index):
+            label = f"Instance #{index}"
+            app._instances = {label: EmulatorInstance(index, label)}
+            app.instance_choice.set(label)
+            with patch.object(app, "check_emulator_connection"):
+                app._select_instance()
+
+        widgets = [root]
+        checkbox = None
+        while widgets and checkbox is None:
+            widget = widgets.pop()
+            if isinstance(widget, tk.Checkbutton) and widget.cget("text") == "Log Civilizations":
+                checkbox = widget
+            widgets.extend(widget.winfo_children())
+        self.assertIsNotNone(checkbox)
+
+        select(1)
+        first = app._state_path(CIVILIZATION_LOG_FLAG_FILENAME)
+        self.assertFalse(app.opt_log_civilizations.get())
+        checkbox.invoke()
+        self.assertTrue(civilization_logging_enabled(first))
+        select(2)
+        self.assertFalse(app.opt_log_civilizations.get())
+        self.assertFalse(civilization_logging_enabled(app._state_path(CIVILIZATION_LOG_FLAG_FILENAME)))
+        select(1)
+        self.assertTrue(app.opt_log_civilizations.get())
+        checkbox.invoke()
+        self.assertFalse(civilization_logging_enabled(first))

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import cv2
 
+from rok_automation.game.flags import civilization_logging_enabled
 from rok_automation.vision.civilization import civilization_key, read_governor_profile
 
 
@@ -30,7 +31,7 @@ class CivilizationLog:
         self._current = None
 
     def finish_character(self, name: str, index: int | None, email: str | None) -> None:
-        self._current = _Profile(name, index, email)
+        self._current = _Profile(name, index, email) if civilization_logging_enabled() else None
 
     def set_position(self, index: int | None) -> None:
         if self._current is not None and index is not None:
