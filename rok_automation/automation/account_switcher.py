@@ -7,7 +7,7 @@ import time
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import cv2
 import numpy as np
@@ -116,6 +116,7 @@ class AccountSwitcher:
         self.game = game
         self.detector = detector
         self.log = log
+        self.on_governor_profile: Callable[[Any], None] | None = None
 
     def switch_to_next(self, traversal: AccountTraversal, *, on_initialized=None,
                        resume_target: int | None = None,
@@ -647,6 +648,8 @@ class AccountSwitcher:
             confidence_threshold=0.70,
         )
         if settings_hit is not None:
+            if self.on_governor_profile is not None:
+                self.on_governor_profile(frame)
             return "governor_profile", settings_hit.bounds, settings_hit.confidence
 
         height, width = frame.shape[:2]
@@ -663,6 +666,8 @@ class AccountSwitcher:
         for text, bounds, _score in detections:
             folded = _fold(text)
             if any(k in folded for k in ("cai dat", "cai dt", "cai d")):
+                if self.on_governor_profile is not None:
+                    self.on_governor_profile(frame)
                 return "governor_profile", bounds, 0.0
 
         detection = self.detector.detect(

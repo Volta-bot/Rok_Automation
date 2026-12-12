@@ -14,6 +14,7 @@ import cv2
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS, screen_scan_attempts
 from rok_automation.automation.city_tasks import prepare_city_zoom
 from rok_automation.automation.context import FarmContext
+from rok_automation.automation.civilization_log import CivilizationLog
 from rok_automation.automation.account_switcher import (
     AccountSwitcher,
     AccountTraversal,
@@ -180,6 +181,7 @@ class FarmingController:
             session_summary_path or DEFAULT_SESSION_SUMMARY_PATH
         )
         self.context = FarmContext()
+        self._civilization_log = CivilizationLog(log)
         self._selected_resource: Resource | None = None
         self._resource_levels: dict[Resource, int] = {}
         self.session_targets: list[SearchTarget] = []
@@ -201,6 +203,7 @@ class FarmingController:
         cycle repeats until the rotation returns to the run's first Gmail.
         """
 
+        self._civilization_log.reset()
         rotation: GmailRotation | None = None
         if self.switch_gmail:
             rotation = GmailRotation.load(self.gmail_state_path)
@@ -229,6 +232,7 @@ class FarmingController:
                     signed_in_accounts=self.signed_in_accounts,
                 ).switch_to_next(progress, observe_only=True).identity
             while True:
+                self._civilization_log.clear_character()
                 if known_current is not None:
                     position = next(
                         (i for i, identity in enumerate(visited_gmails)
@@ -274,10 +278,12 @@ class FarmingController:
                         progress = GmailRotation.load(
                             self.gmail_state_path, include_completed=True
                         )
-                        GmailSwitcher(
+                        switcher = GmailSwitcher(
                             self.game, self.detector, log=self._log,
                             signed_in_accounts=self.signed_in_accounts,
-                        ).switch_to_next(progress, record_only=True)
+                        )
+                        switcher.rok_menus.on_governor_profile = self._civilization_log.observe_profile
+                        switcher.switch_to_next(progress, record_only=True)
                     context.armies_dispatched = total_dispatched
                     context.dispatched_targets = list(self.session_targets)
                     self._save_session_summary(status="complete")
@@ -296,6 +302,7 @@ class FarmingController:
                     self.game, self.detector, log=self._log,
                     signed_in_accounts=self.signed_in_accounts,
                 )
+                switcher.rok_menus.on_governor_profile = self._civilization_log.observe_profile
                 if known_current is not None and not skip_current:
                     switcher._register_current(rotation, known_current)
                 self._transition(
@@ -367,6 +374,8 @@ class FarmingController:
         except (OSError, RuntimeError, ValueError):
             self._save_session_summary(status="error")
             raise
+        finally:
+            self._civilization_log.log_summary()
 
     def _check_skip_request(self) -> None:
         """Accept requests only between actions, when the game is navigable."""
@@ -397,6 +406,7 @@ class FarmingController:
         number of armies dispatched.
         """
 
+        self._civilization_log.clear_character()
         if not self.switch_rok_accounts:
             self.context = FarmContext()
             context, skipped = self._run_account_with_skip()
@@ -415,6 +425,9 @@ class FarmingController:
                     "finishing the current RoK account"
                 )
                 context.last_error = None
+            if skipped is None and self.switch_gmail:
+                gmail = getattr(self, "_current_gmail_for_progress", None)
+                self._civilization_log.finish_character(context.account_name, None, gmail.email if gmail else None)
             self._log(f"Finished farming {context.account_name}; current RoK account only")
             return context, 1, total_dispatched
 
@@ -426,6 +439,7 @@ class FarmingController:
         farmed_accounts = 0
 
         def record_position(index, total, direction):
+            self._civilization_log.set_position(index)
             if identity is not None and rotation is not None and index is not None and direction in (-1, 1):
                 rotation.set_character_progress(identity, index, total, direction)
                 entry = rotation.get_character_progress(identity)
@@ -482,6 +496,7 @@ class FarmingController:
         total_dispatched = 0
         expected_account_name: str | None = resumed_name
         while True:
+            self._civilization_log.clear_character()
             self.context = FarmContext()
             context, skipped = self._run_account_with_skip(
                 expected_account_name=expected_account_name,
@@ -502,6 +517,12 @@ class FarmingController:
                 )
                 context.last_error = None
 
+            if skipped is None:
+                self._civilization_log.finish_character(
+                    context.account_name or (expected_account_name or ""),
+                    traversal.current_index,
+                    identity.email if identity else None,
+                )
             farmed_accounts += 1
             self._log(
                 f"Finished farming {context.account_name}; "
@@ -515,11 +536,13 @@ class FarmingController:
                 context.last_error = None
                 return context, farmed_accounts, total_dispatched
 
-            next_name = AccountSwitcher(
+            switcher = AccountSwitcher(
                 self.game,
                 self.detector,
                 log=self._log,
-            ).switch_to_next(traversal, on_initialized=record_position)
+            )
+            switcher.on_governor_profile = self._civilization_log.observe_profile
+            next_name = switcher.switch_to_next(traversal, on_initialized=record_position)
             if next_name is None:
                 context.last_error = None
                 return context, farmed_accounts, total_dispatched
