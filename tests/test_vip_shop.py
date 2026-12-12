@@ -76,6 +76,15 @@ class TestVipShop(unittest.TestCase):
         paste(frame, template("building_germany_night"), 676, 363)
         self.assertEqual(vision.find_building(frame).bounds[:2], (676, 363))
 
+    def test_japan_building_is_detected_among_trees_and_neighboring_buildings(self):
+        frame = cv2.imread(str(Path(__file__).parent / "fixtures/forge_bone_stacked.png"))
+        self.assertEqual(vision.find_building(frame).bounds, (701, 174, 88, 81))
+
+    def test_popup_title_does_not_match_as_a_building(self):
+        frame = np.full_like(self.frames["city"], 80)
+        paste(frame, template("building_popup_title"), 610, 280)
+        self.assertIsNone(vision.find_building(frame))
+
     def test_japan_and_maya_buildings_match_at_city_zoom_scales(self):
         for civilization in ("japan", "maya"):
             for scale in (0.90, 1.05):

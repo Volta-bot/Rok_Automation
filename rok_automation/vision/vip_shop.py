@@ -14,7 +14,10 @@ from rok_automation.vision.screen import TemplateHit, _load_gray_template
 
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates" / "city" / "vip_shop"
-_BUILDINGS = tuple(sorted(_TEMPLATES.glob("building_*.png")))
+_BUILDING_POPUP_TITLE = _TEMPLATES / "building_popup_title.png"
+_BUILDINGS = tuple(sorted(path for path in _TEMPLATES.glob("building_*.png") if path != _BUILDING_POPUP_TITLE))
+# Trees and neighboring buildings can cover parts of a shop in a dense city.
+_BUILDING_MIN_CONFIDENCE = 0.64
 _CITY_SCALES = (0.65, 0.75, 0.85, 0.90, 0.95, 1.0, 1.05, 1.10, 1.20, 1.30, 1.40, 1.45, 1.50)
 # The live panel can occupy 88% of the reference crop's scale.
 _SHOP_SCALES = (1.0, 0.88, *(step / 100 for step in range(75, 121, 2)))
@@ -71,8 +74,10 @@ def find_building(frame) -> TemplateHit | None:
     height, width = frame.shape[:2]
     # The slight zoom can leave a building flush with the bottom of the map.
     area = (round(width * 0.04), round(height * 0.12), round(width * 0.93), round(height * 0.88))
-    hits = [hit for template in _BUILDINGS
-            if (hit := _find(frame, template, area, _CITY_SCALES, threshold=0.80)) is not None]
+    hits = [
+        hit for template in _BUILDINGS
+        if (hit := _find(frame, template, area, _CITY_SCALES, threshold=_BUILDING_MIN_CONFIDENCE)) is not None
+    ]
     best = max(hits, key=lambda hit: hit.confidence, default=None)
     if best is None or any(_separate(best, hit) for hit in hits):
         return None
@@ -87,7 +92,7 @@ def find_entry_button(frame, building: TemplateHit) -> TemplateHit | None:
 
 def find_selected_entry(frame) -> TemplateHit | None:
     height, width = frame.shape[:2]
-    title = _find(frame, _TEMPLATES / "building_popup_title.png", (0, 0, width, height),
+    title = _find(frame, _BUILDING_POPUP_TITLE, (0, 0, width, height),
                   (1.0, 0.90, 0.95, 1.05, 1.10), threshold=0.90)
     if title is None:
         return None
