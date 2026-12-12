@@ -21,8 +21,6 @@ DEFAULT_DAILY_REWARD_FLAG_PATH = _STATE_DIR / "daily_reward.flag"
 DEFAULT_CITY_RESOURCES_FLAG_PATH = _STATE_DIR / "city_resources.flag"
 VIP_SHOP_FLAG_FILENAME = "vip_shop.flag"
 DEFAULT_VIP_SHOP_FLAG_PATH = _STATE_DIR / VIP_SHOP_FLAG_FILENAME
-CIVILIZATION_LOG_FLAG_FILENAME = "civilization_log.flag"
-DEFAULT_CIVILIZATION_LOG_FLAG_PATH = _STATE_DIR / CIVILIZATION_LOG_FLAG_FILENAME
 DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
 DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
 
@@ -117,22 +115,6 @@ def vip_shop_enabled(path: Path = DEFAULT_VIP_SHOP_FLAG_PATH) -> bool:
 
 
 def set_vip_shop(enabled: bool, path: Path = DEFAULT_VIP_SHOP_FLAG_PATH) -> None:
-    if enabled:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("enabled", encoding="utf-8")
-    else:
-        path.unlink(missing_ok=True)
-
-
-def civilization_logging_enabled(path: Path = DEFAULT_CIVILIZATION_LOG_FLAG_PATH) -> bool:
-    """Whether the next completed character's civilization should be logged."""
-    try:
-        return path.is_file()
-    except OSError:
-        return False
-
-
-def set_civilization_logging(enabled: bool, path: Path = DEFAULT_CIVILIZATION_LOG_FLAG_PATH) -> None:
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("enabled", encoding="utf-8")

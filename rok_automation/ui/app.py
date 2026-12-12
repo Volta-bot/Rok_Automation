@@ -36,12 +36,9 @@ from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, split_log
 from rok_automation.game.emulators import families, get_family, select_family
 from rok_automation.game.flags import (
-    CIVILIZATION_LOG_FLAG_FILENAME,
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     VIP_SHOP_FLAG_FILENAME,
-    civilization_logging_enabled,
     set_city_resources,
-    set_civilization_logging,
     set_daily_rewards,
     set_forge_material,
     set_vip_shop,
@@ -65,7 +62,6 @@ from rok_automation.ui.rounded import round_corners
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
 FORGE_MATERIALS = ("Leather", "Iron", "Wood", "Bone")
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
-_CIVILIZATION_LOG_LABEL = "Log Civilizations"
 
 
 def _load_forge_preference() -> str:
@@ -219,7 +215,6 @@ class ROKAutomationApp:
         self.opt_collect_city_resources = tk.BooleanVar(value=False)
         self.opt_auto_forge = tk.BooleanVar(value=False)
         self.opt_vip_shop = tk.BooleanVar(root, value=False)
-        self.opt_log_civilizations = tk.BooleanVar(root, value=False)
         self.opt_forge_material = tk.StringVar(value=_load_forge_preference())
         self.opt_alliance = tk.BooleanVar(value=False)
         self.opt_train_troops = tk.BooleanVar(value=False)
@@ -963,7 +958,6 @@ class ROKAutomationApp:
             return
         self._instance_index = instance.index
         self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
-        self.opt_log_civilizations.set(civilization_logging_enabled(self._state_path(CIVILIZATION_LOG_FLAG_FILENAME)))
         self.gmail_state_path = self._base_gmail_state_path if instance.index == 0 else self._state_path("gmail_rotation.json")
         self.session_summary_path = self._base_summary_path if instance.index == 0 else self._state_path("session_summary.json")
         self.daily_reward_flag_path = self._base_daily_path if instance.index == 0 else self._state_path("daily_reward.flag")
@@ -1217,12 +1211,6 @@ class ROKAutomationApp:
                 _VIP_SHOP_LABEL,
                 self.opt_vip_shop,
                 "Buy all remaining blueprint chests in the VIP Shop after farming",
-                True,
-            ),
-            (
-                _CIVILIZATION_LOG_LABEL,
-                self.opt_log_civilizations,
-                "Log civilizations during farming account switches",
                 True,
             ),
             (
@@ -1672,16 +1660,6 @@ class ROKAutomationApp:
         if self._instance_index is None:
             return
         state_str = "ENABLED" if var.get() else "DISABLED"
-        if title == _CIVILIZATION_LOG_LABEL:
-            path = self._state_path(CIVILIZATION_LOG_FLAG_FILENAME)
-            try:
-                set_civilization_logging(bool(var.get()), path)
-            except OSError as exc:
-                var.set(civilization_logging_enabled(path))
-                self.log_error(f"Could not update {_CIVILIZATION_LOG_LABEL}: {exc}")
-                return
-            self.log_info(f"Civilization logging {state_str.lower()} for this instance.")
-            return
         if title == _VIP_SHOP_LABEL:
             try:
                 set_vip_shop(bool(var.get()), self._state_path(VIP_SHOP_FLAG_FILENAME))

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import cv2
 
-from rok_automation.vision.account_label import read_text_region, run_ocr
+from rok_automation.vision.account_label import _get_ocr_engine, read_text_region
 from rok_automation.vision.screen import TemplateHit, _load_gray_template
 
 
@@ -194,7 +194,7 @@ def _read_line(frame, area: Bounds) -> str:
         return ""
     enlarged = cv2.resize(frame[y:y + h, x:x + w], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
     color = cv2.cvtColor(enlarged, cv2.COLOR_GRAY2BGR) if enlarged.ndim == 2 else enlarged
-    result = run_ocr(color, detect_text=False)
+    result = _get_ocr_engine()(color, use_det=False, use_cls=False, use_rec=True)
     if result.txts and result.scores and result.scores[0] >= 0.80:
         return result.txts[0].casefold().strip()
     return ""
