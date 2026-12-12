@@ -63,6 +63,9 @@ from rok_automation.ui.rounded import round_corners
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
 FORGE_MATERIALS = ("Leather", "Iron", "Wood", "Bone")
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
+ADDITIONAL_FARMING_OPTIONS = (
+    ("opt_vip_shop", _VIP_SHOP_LABEL, False),
+)
 
 
 def _load_forge_preference() -> str:
@@ -71,6 +74,13 @@ def _load_forge_preference() -> str:
     except OSError:
         return "Leather"
     return material if material in FORGE_MATERIALS else "Leather"
+
+
+def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
+    return {
+        name: tk.BooleanVar(parent, value=default)
+        for name, _, default in ADDITIONAL_FARMING_OPTIONS
+    }
 
 
 def hide_console_window() -> None:
@@ -217,7 +227,9 @@ class ROKAutomationApp:
         self.opt_daily_reward = tk.BooleanVar(value=False)
         self.opt_collect_city_resources = tk.BooleanVar(value=False)
         self.opt_auto_forge = tk.BooleanVar(value=False)
-        self.opt_vip_shop = tk.BooleanVar(root, value=False)
+        self.farming_options = create_farming_options(root)
+        for option, variable in self.farming_options.items():
+            setattr(self, option, variable)
         self.opt_forge_material = tk.StringVar(value=_load_forge_preference())
         self.opt_alliance = tk.BooleanVar(value=False)
         self.opt_train_troops = tk.BooleanVar(value=False)

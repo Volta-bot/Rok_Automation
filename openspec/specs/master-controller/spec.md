@@ -18,7 +18,7 @@ The Master Controller SHALL provide a compact desktop window with a MuMu checkli
 #### Scenario: Start with customized options
 
 - **WHEN** the user changes options and clicks Start
-- **THEN** every selected instance receives the same snapshot of those options, including the forge material
+- **THEN** every selected instance receives the same snapshot of those options, including the forge material and Buy VIP Material Chests
 - **AND** unchecked instances are left alone
 
 ### Requirement: Launch and start the selected controllers

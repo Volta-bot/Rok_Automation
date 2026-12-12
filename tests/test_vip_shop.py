@@ -467,8 +467,10 @@ class TestVipShopDesktop(unittest.TestCase):
 
     def test_vip_option_follows_selected_instance(self):
         self._select(1)
-        self.assertFalse(self.app.opt_vip_shop.get())
-        self.app.opt_vip_shop.set(True)
+        shared_option = self.app.farming_options["opt_vip_shop"]
+        self.assertIs(shared_option, self.app.opt_vip_shop)
+        self.assertFalse(shared_option.get())
+        shared_option.set(True)
         self.app._on_planned_option_toggled("Buy VIP Material Chests", self.app.opt_vip_shop)
         self.assertTrue(vip_shop_enabled(self.app._state_path("vip_shop.flag")))
         self._select(2)
