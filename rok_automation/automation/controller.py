@@ -12,6 +12,7 @@ from typing import Any
 import cv2
 
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS, screen_scan_attempts
+from rok_automation.automation.city_tasks import prepare_city_zoom
 from rok_automation.automation.context import FarmContext
 from rok_automation.automation.account_switcher import (
     AccountSwitcher,
@@ -26,6 +27,7 @@ from rok_automation.automation.gmail_switcher import (
     GMAIL_PROGRESS_UPDATED,
 )
 from rok_automation.automation.states import FarmState
+from rok_automation.automation.vip_shop import VipShopRunner
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.farmed_nodes import (
     load_recent_farmed_nodes,
@@ -35,6 +37,7 @@ from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     city_resources_enabled,
     forge_material_to_produce,
+    vip_shop_enabled,
     alliance_resource_enabled,
 )
 from rok_automation.game.interface import GameInterface
@@ -832,7 +835,7 @@ class FarmingController:
             f"available slots: {5 - armies_out}"
         )
         if dispatch_limit == 0:
-            self._run_enabled_city_tasks()
+            self._run_enabled_city_tasks(post_farming=True)
             self._transition(
                 FarmState.COMPLETE,
                 "All 5 army slots are already in use; nothing to dispatch",
@@ -885,7 +888,7 @@ class FarmingController:
                 self.context.last_error = (
                     "No available resource location found in the search plan"
                 )
-                self._run_enabled_city_tasks()
+                self._run_enabled_city_tasks(post_farming=True)
                 self._transition(
                     FarmState.STOPPED,
                     "No available resource location found for any supported "
@@ -893,7 +896,7 @@ class FarmingController:
                 )
                 return self.context
 
-        self._run_enabled_city_tasks()
+        self._run_enabled_city_tasks(post_farming=True)
         acc_total = self.context.grand_total_farmed
         yield_str = f" (+{acc_total:,} resources)" if acc_total > 0 else ""
         self._transition(
@@ -917,20 +920,21 @@ class FarmingController:
                 break
         raise FarmingError("Could not return to the world map after closing the full march queue")
 
-    def _run_enabled_city_tasks(self) -> None:
+    def _run_enabled_city_tasks(self, *, post_farming: bool = False) -> None:
         """Return to the city and perform the currently enabled chores."""
 
         collect_resources = city_resources_enabled()
         forge_material = forge_material_to_produce()
-        if not collect_resources and forge_material is None:
+        buy_vip = post_farming and vip_shop_enabled()
+        if not collect_resources and forge_material is None and not buy_vip:
             return
 
         self._run_city_tasks_from_current_screen(
-            collect_resources=collect_resources, forge_material=forge_material,
+            collect_resources=collect_resources, forge_material=forge_material, buy_vip=buy_vip,
         )
 
     def _run_city_tasks_from_current_screen(
-        self, *, collect_resources: bool, forge_material: str | None,
+        self, *, collect_resources: bool, forge_material: str | None, buy_vip: bool = False,
     ) -> None:
         """Reach the city and run the requested city tasks."""
 
@@ -944,18 +948,29 @@ class FarmingController:
             if not returned:
                 self._log("Could not reach City View; skipping city tasks")
                 return
+        except (OSError, RuntimeError, ValueError) as exc:
+            self._log(f"Could not return to City View; skipping city tasks: {exc}")
+            return
+
+        if buy_vip:
+            prepare_city_zoom(self.game, self._log)
+        if collect_resources or forge_material is not None:
             self._run_city_tasks(
                 collect_resources=collect_resources,
                 forge_material=forge_material,
+                zoom_out=not buy_vip,
             )
-        except (OSError, RuntimeError, ValueError) as exc:
-            self._log(f"Could not return to City View; skipping city tasks: {exc}")
+        if buy_vip:
+            result = VipShopRunner(self.game, self.detector, log=self._log).run(zoom_out=False)
+            if not result.navigation_ready:
+                raise RuntimeError("Could not verify the VIP Shop exit before account rotation")
 
     def _run_city_tasks(
         self,
         *,
         collect_resources: bool,
         forge_material: str | None,
+        zoom_out: bool = True,
     ) -> None:
         """Run optional city chores without letting a missed icon stop the run."""
 
@@ -975,6 +990,7 @@ class FarmingController:
             ).run(
                 collect_resources=collect_resources,
                 forge_material=forge_material,
+                zoom_out=zoom_out,
             )
         except (OSError, RuntimeError, ValueError) as exc:
             self._log(f"City tasks skipped: {exc}")

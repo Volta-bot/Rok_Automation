@@ -144,6 +144,13 @@ HELP_TOPICS = (
                 "when the checkbox is off. Changes during a run apply from the next character.",
             ),
             (
+                "Buy VIP Material Chests",
+                "After farming and any enabled city or forge work, buys the remaining "
+                "blue-tier Rương Mảnh Bản Vẽ Tự Chọn stock and closes the VIP Shop. "
+                "With the intended character open, click Test VIP Shop under Test Actions "
+                "to run the purchase immediately, even when the farming option is off.",
+            ),
+            (
                 "Run optional tasks on the current character",
                 "Turn off Auto Farm Resources and Switch Gmail Accounts, select the tasks you want "
                 "and press Start. For a single task, use the Daily Rewards, City Resources or Forge "

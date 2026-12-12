@@ -19,6 +19,8 @@ _STATE_DIR = Path(os.environ.get("ROK_STATE_DIR", _PROJECT_ROOT / "state"))
 # The file the interface writes and the automation reads.
 DEFAULT_DAILY_REWARD_FLAG_PATH = _STATE_DIR / "daily_reward.flag"
 DEFAULT_CITY_RESOURCES_FLAG_PATH = _STATE_DIR / "city_resources.flag"
+VIP_SHOP_FLAG_FILENAME = "vip_shop.flag"
+DEFAULT_VIP_SHOP_FLAG_PATH = _STATE_DIR / VIP_SHOP_FLAG_FILENAME
 DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
 DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
 
@@ -102,6 +104,22 @@ def set_city_resources(
         except FileNotFoundError:
             pass
     return path
+
+
+def vip_shop_enabled(path: Path = DEFAULT_VIP_SHOP_FLAG_PATH) -> bool:
+    """Whether to buy the VIP blueprint chest after farming."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def set_vip_shop(enabled: bool, path: Path = DEFAULT_VIP_SHOP_FLAG_PATH) -> None:
+    if enabled:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("enabled", encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
 
 
 def forge_material_to_produce(

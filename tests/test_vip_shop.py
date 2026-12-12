@@ -1,0 +1,426 @@
+import sys
+import tempfile
+import tkinter as tk
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+
+from rok_automation.__main__ import main
+from rok_automation.automation.controller import FarmingController
+from rok_automation.automation.gmail_switcher import GmailSwitchResult
+from rok_automation.automation.vip_shop import VipShopResult, VipShopRunner
+from rok_automation.game.emulators import EmulatorInstance
+from rok_automation.game.flags import vip_shop_enabled
+from rok_automation.ui.app import ROKAutomationApp
+from rok_automation.vision import vip_shop as vision
+from rok_automation.vision.screen import ScreenDetection, ScreenState, TemplateHit
+
+
+def paste(frame, image, x, y):
+    h, w = image.shape[:2]
+    frame[y:y + h, x:x + w] = image
+
+
+def template(name):
+    return cv2.imread(str(vision._TEMPLATES / f"{name}.png"), cv2.IMREAD_COLOR)
+
+
+class TestVipShop(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        city = np.full((720, 1280, 3), 80, np.uint8)
+        paste(city, template("building_germany"), 630, 300)
+        city_edge = np.full_like(city, 80)
+        paste(city_edge, template("building_germany"), 685, 622)
+        building_popup = city.copy()
+        paste(building_popup, template("building_popup_title"), 610, 280)
+        paste(building_popup, template("entry_button"), 620, 398)
+
+        shop = np.full_like(city, 95)
+        paste(shop, template("header"), 521, 27)
+        paste(shop, template("close"), 1124, 21)
+        stocked = shop.copy()
+        paste(stocked, template("offer_title"), 550, 361)
+        paste(stocked, template("offer_art"), 438, 385)
+        paste(stocked, template("food_price"), 567, 439)
+        sold_out = shop.copy()
+        paste(sold_out, template("offer_title"), 550, 361)
+        paste(sold_out, template("offer_art"), 438, 385)
+        paste(sold_out, template("sold_out"), 571, 459)
+
+        quick_crop = cv2.imread(str(Path(__file__).parent / "fixtures/vip_shop_quick_buy.png"))
+        quick = shop.copy()
+        paste(quick, quick_crop, 256, 349)
+        cls.frames = dict(city=city, city_edge=city_edge, map=np.full_like(city, 80),
+                          popup=building_popup, shop=shop, stocked=stocked,
+                          quick=quick, sold_out=sold_out)
+
+    def test_building_match_requires_one_credible_location(self):
+        blank = np.full_like(self.frames["city"], 80)
+        self.assertIsNone(vision.find_building(blank))
+        building = vision.find_building(self.frames["city"])
+        self.assertEqual(building.bounds[:2], (630, 300))
+        bottom = blank.copy()
+        paste(bottom, template("building_germany"), 685, 622)
+        self.assertEqual(vision.find_building(bottom).bounds[:2], (685, 622))
+        ambiguous = self.frames["city"].copy()
+        paste(ambiguous, template("building_germany"), 360, 235)
+        self.assertIsNone(vision.find_building(ambiguous))
+
+    def test_germany_building_is_detected_at_night(self):
+        frame = np.full_like(self.frames["city"], 58)
+        paste(frame, template("building_germany_night"), 676, 363)
+        self.assertEqual(vision.find_building(frame).bounds[:2], (676, 363))
+
+    def test_price_alone_does_not_match_the_offer(self):
+        frame = self.frames["shop"].copy()
+        paste(frame, template("food_price"), 567, 439)
+        self.assertIsNone(vision.find_offer(frame, vision.find_shop(frame)))
+
+    def test_sold_out_chest_is_found_next_to_an_offer_with_the_same_title(self):
+        frame = self.frames["sold_out"].copy()
+        paste(frame, template("offer_title"), 550, 180)
+        paste(frame, template("food_price"), 567, 258)
+        offer = vision.find_offer(frame, vision.find_shop(frame))
+        self.assertIsNotNone(offer)
+        self.assertEqual(offer.title.bounds[:2], (550, 361))
+        self.assertTrue(offer.sold_out)
+        self.assertIsNone(offer.price)
+
+    def test_green_tier_is_rejected_even_with_matching_artwork_title_and_price(self):
+        frame = self.frames["stocked"].copy()
+        tint = frame[385:396, 506:521]
+        hsv = cv2.cvtColor(tint, cv2.COLOR_BGR2HSV)
+        hsv[:, :, 0] = 60
+        tint[:] = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+        shop = vision.find_shop(frame)
+        self.assertIsNotNone(vision._find(frame, vision._TEMPLATES / "offer_art.png", shop.catalog, shop.scales))
+        self.assertIsNone(vision.find_offer(frame, shop))
+
+    def test_inexact_food_price_is_rejected_even_when_button_looks_similar(self):
+        frame = self.frames["stocked"]
+        shop = vision.find_shop(frame)
+        offer = vision.find_offer(frame, shop)
+        self.assertTrue(vision.verify_price(frame, shop, offer.price))
+        with patch.object(vision, "_read_line", return_value="60.000"):
+            self.assertFalse(vision.verify_price(frame, shop, offer.price))
+
+    def test_live_panel_scale_still_recognizes_close_and_offer(self):
+        frame = np.full_like(self.frames["shop"], 80)
+        panel = self.frames["stocked"][16:703, 80:1182]
+        smaller = cv2.resize(panel, None, fx=0.88, fy=0.88, interpolation=cv2.INTER_AREA)
+        paste(frame, smaller, 152, 57)
+        shop = vision.find_shop(frame)
+        self.assertIsNotNone(shop)
+        self.assertIsNotNone(vision.find_close(frame, shop))
+        offer = vision.find_offer(frame, shop)
+        self.assertIsNotNone(offer)
+        self.assertTrue(vision.verify_price(frame, shop, offer.price))
+
+    def test_quick_buy_requires_the_quantity_on_the_same_card(self):
+        frame = self.frames["quick"]
+        shop = vision.find_shop(frame)
+        offer = vision.find_offer(frame, shop)
+        bounds, quantity = vision.read_quick_buy(frame, shop, offer)
+        self.assertEqual(quantity, 14)
+        self.assertGreater(bounds[0], 400)
+        with patch.object(vision, "_read_line", side_effect=["tồn kho: 7", "x7", "x5"]):
+            self.assertEqual(vision.read_quick_buy(frame, shop, offer), (bounds, 7))
+        with patch.object(vision, "_read_line", side_effect=["tồn kho: 7", "x14", "x5"]):
+            self.assertIsNone(vision.read_quick_buy(frame, shop, offer))
+
+    def _run_shop(self, initial, *, after_scroll=None, after_price="quick", can_close=True,
+                  initial_city="city", zoom_exits_city=False):
+        screen = initial_city
+        actions = []
+        shop_states = ("shop", "stocked", "quick", "sold_out")
+        game = Mock()
+        detector = Mock()
+        states = dict.fromkeys(("city", "city_edge", "popup"), ScreenState.CITY)
+        states["map"] = ScreenState.WORLD_MAP
+        detector.detect.side_effect = lambda path, **_: ScreenDetection(
+            state=states.get(path.name, ScreenState.UNKNOWN),
+            confidence=1.0,
+            evidence=(),
+        )
+        game.screenshot.side_effect = lambda: Path(screen)
+
+        def zoom():
+            nonlocal screen
+            actions.append("zoom")
+            if zoom_exits_city:
+                screen = "map"
+
+        game.zoom_out_city.side_effect = zoom
+
+        def click(bounds, screenshot):
+            nonlocal screen
+            self.assertEqual(screenshot.name, screen)
+            x, y, w, h = bounds
+            center = (x + w // 2, y + h // 2)
+            if screen == "map":
+                actions.append("return to City")
+                screen = "city"
+            elif screen == "city":
+                self.assertEqual(center, (682, 349))
+                actions.append("building")
+                screen = "popup"
+            elif screen == "popup":
+                self.assertEqual(center, (658, 439))
+                actions.append("entry")
+                screen = initial
+            elif screen in shop_states and x > 1100:
+                actions.append("close")
+                if can_close:
+                    screen = "city"
+            elif screen == "stocked":
+                self.assertEqual(center, (641, 463))
+                actions.append("price")
+                screen = after_price
+            elif screen == "quick" and y > 400:
+                self.assertGreater(center[0], 450)
+                actions.append("quick-buy")
+                screen = "sold_out"
+            elif screen == "quick" and y < 50:
+                actions.append("dismiss")
+                screen = "stocked"
+            else:
+                self.fail(f"Unexpected click {screen} {bounds}")
+
+        def scroll(start, end, screenshot):
+            nonlocal screen
+            self.assertEqual(screenshot.name, screen)
+            self.assertGreater(start[1], end[1])
+            if screen == "city_edge":
+                actions.append("pan")
+                screen = "city"
+                return
+            actions.append("scroll")
+            if after_scroll:
+                screen = after_scroll
+
+        game.click.side_effect = click
+        game.drag.side_effect = scroll
+        with patch("rok_automation.automation.vip_shop.load_color_frame",
+                   side_effect=lambda path: self.frames[path.name]), \
+             patch("rok_automation.automation.vip_shop.locate_view_toggle",
+                   return_value=(Path("city.png"), TemplateHit(1.0, (30, 600, 50, 50)))), \
+             patch("rok_automation.automation.vip_shop.locate_unknown_menu_control", return_value=None):
+            result = VipShopRunner(game, detector, log=lambda _: None).run()
+        return result, actions
+
+    def test_scans_after_scroll_buys_once_and_closes(self):
+        result, actions = self._run_shop("shop", after_scroll="stocked")
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["zoom", "building", "entry", "scroll", "price", "quick-buy", "close"])
+
+    def test_finds_available_offer_at_entry_without_scrolling(self):
+        result, actions = self._run_shop("stocked", after_price="sold_out")
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["zoom", "building", "entry", "price", "close"])
+
+    def test_already_sold_out_closes_without_buying(self):
+        result, actions = self._run_shop("sold_out")
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["zoom", "building", "entry", "close"])
+
+    def test_uses_a_verified_existing_building_popup_without_zooming_again(self):
+        result, actions = self._run_shop("sold_out", initial_city="popup")
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["entry", "close"])
+
+    def test_pans_before_tapping_a_building_near_the_bottom(self):
+        result, actions = self._run_shop("sold_out", initial_city="city_edge")
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["zoom", "pan", "building", "entry", "close"])
+
+    def test_recovers_when_the_zoom_moves_to_world_map_without_zooming_twice(self):
+        result, actions = self._run_shop("sold_out", zoom_exits_city=True)
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["zoom", "return to City", "building", "entry", "close"])
+
+    def test_stops_when_catalog_keeps_showing_the_same_view(self):
+        result, actions = self._run_shop("shop")
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom", "building", "entry", "scroll", "scroll", "close"])
+
+    def test_unreadable_quick_buy_never_repeats_the_price_tap(self):
+        with patch.object(vision, "read_quick_buy", return_value=None), \
+             patch.object(vision, "purchase_rejected", return_value=False):
+            result, actions = self._run_shop("stocked")
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom", "building", "entry", "price", "dismiss", "close"])
+
+    def test_unclosed_shop_reports_navigation_failure(self):
+        result, actions = self._run_shop("sold_out", can_close=False)
+        self.assertEqual(result, VipShopResult(True, False))
+        self.assertEqual(actions[:3], ["zoom", "building", "entry"])
+        self.assertTrue(all(action == "close" for action in actions[3:]))
+
+
+class TestVipShopEntryPoints(unittest.TestCase):
+    def test_farming_shares_zoom_with_each_combination_of_chores(self):
+        for collect, material in ((False, None), (True, None), (False, "wood"), (True, "wood")):
+            with self.subTest(collect=collect, material=material):
+                events = []
+                game = Mock()
+                game.zoom_out_city.side_effect = lambda: events.append("zoom")
+                controller = FarmingController(game, detector=Mock(), log=lambda _: None)
+                with patch("rok_automation.automation.controller.city_resources_enabled", return_value=collect), \
+                     patch("rok_automation.automation.controller.forge_material_to_produce", return_value=material), \
+                     patch("rok_automation.automation.controller.vip_shop_enabled", return_value=True), \
+                     patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
+                     patch.object(controller, "_run_city_tasks", side_effect=lambda **_: events.append("chores")) as chores, \
+                     patch("rok_automation.automation.controller.VipShopRunner") as shop:
+                    shop.return_value.run.side_effect = lambda **_: events.append("shop") or VipShopResult(True, True)
+                    controller._run_enabled_city_tasks(post_farming=True)
+                self.assertEqual(events, ["zoom", "chores", "shop"] if collect or material else ["zoom", "shop"])
+                game.zoom_out_city.assert_called_once_with()
+                shop.return_value.run.assert_called_once_with(zoom_out=False)
+                if chores.called:
+                    self.assertFalse(chores.call_args.kwargs["zoom_out"])
+
+    def test_standalone_city_chores_do_not_trigger_buying(self):
+        controller = FarmingController(Mock(), detector=Mock(), log=lambda _: None)
+        with patch("rok_automation.automation.controller.city_resources_enabled", return_value=False), \
+             patch("rok_automation.automation.controller.forge_material_to_produce", return_value=None), \
+             patch("rok_automation.automation.controller.vip_shop_enabled", return_value=True), \
+             patch("rok_automation.automation.controller.VipShopRunner") as shop:
+            controller._run_enabled_city_tasks()
+        shop.assert_not_called()
+
+    def test_unresolved_shop_blocks_account_rotation(self):
+        controller = FarmingController(Mock(), detector=Mock(), log=lambda _: None)
+        with patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
+             patch("rok_automation.automation.controller.VipShopRunner") as shop:
+            shop.return_value.run.return_value = VipShopResult(True, False)
+            with self.assertRaisesRegex(RuntimeError, "exit before account rotation"):
+                controller._run_city_tasks_from_current_screen(
+                    collect_resources=False, forge_material=None, buy_vip=True,
+                )
+
+    def test_shop_exit_is_required_before_character_and_gmail_switches(self):
+        for shop_closed in (True, False):
+            with self.subTest(shop_closed=shop_closed), tempfile.TemporaryDirectory() as folder:
+                events = []
+                path = Path(folder)
+                controller = FarmingController(
+                    Mock(), detector=Mock(), log=lambda _: None, session_summary_path=None,
+                    gmail_state_path=path / "gmail.json", signed_in_accounts_path=path / "accounts.json",
+                )
+
+                def finish_character(**_):
+                    controller._run_city_tasks_from_current_screen(
+                        collect_resources=False, forge_material=None, buy_vip=True,
+                    )
+                    return controller.context, None
+
+                def switch_gmail(_, **kwargs):
+                    if kwargs.get("observe_only"):
+                        return GmailSwitchResult(None, False)
+                    events.append("switch Gmail")
+                    return GmailSwitchResult(None, True)
+
+                with patch.object(controller, "_run_account_with_skip", side_effect=finish_character), \
+                     patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
+                     patch("rok_automation.automation.controller.VipShopRunner") as shop, \
+                     patch("rok_automation.automation.controller.AccountSwitcher") as accounts, \
+                     patch("rok_automation.automation.controller.GmailSwitcher") as gmail:
+                    shop.return_value.run.side_effect = lambda **_: events.append("shop exit checked") or VipShopResult(True, shop_closed)
+                    accounts.return_value.switch_to_next.side_effect = lambda *_, **__: events.append("switch RoK")
+                    gmail.return_value.switch_to_next.side_effect = switch_gmail
+                    if shop_closed:
+                        controller.run()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "exit before account rotation"):
+                            controller.run()
+                expected = ["shop exit checked", "switch RoK", "switch Gmail"] if shop_closed else ["shop exit checked"]
+                self.assertEqual(events, expected)
+
+    def test_cli_runs_only_the_current_character_vip_action(self):
+        with patch.object(sys, "argv", ["rok-automation", "--test-vip-shop", "--emulator-index", "2"]), \
+             patch("rok_automation.__main__.clear_paused"), \
+             patch("rok_automation.__main__._build_game", return_value=Mock()) as build, \
+             patch("rok_automation.automation.vip_shop.VipShopRunner") as shop, \
+             patch("rok_automation.__main__.FarmingController") as farm:
+            shop.return_value.run.return_value = VipShopResult(True, True)
+            self.assertEqual(main(), 0)
+        self.assertEqual(build.call_args.args[0].emulator_index, 2)
+        shop.return_value.run.assert_called_once_with()
+        farm.assert_not_called()
+
+
+def _find_button(parent, label):
+    for child in parent.winfo_children():
+        if isinstance(child, (tk.Button, tk.Canvas)) and "text" in child.keys():
+            if child.cget("text") == label:
+                return child
+        found = _find_button(child, label)
+        if found is not None:
+            return found
+    return None
+
+
+class TestVipShopDesktop(unittest.TestCase):
+    def setUp(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Tk display unavailable")
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name)
+        self.app = ROKAutomationApp(
+            root, session_summary_path=None, daily_reward_flag_path=path / "daily_reward.flag",
+            gmail_state_path=path / "gmail.json", signed_in_accounts_path=path / "accounts.json",
+        )
+        self.addCleanup(self.app._release_instance_lock)
+
+    def _select(self, index):
+        label = f"Instance #{index}"
+        self.app._instances = {label: EmulatorInstance(index, label)}
+        self.app.instance_choice.set(label)
+        with patch.object(self.app, "check_emulator_connection"):
+            self.app._select_instance()
+
+    def test_vip_option_follows_selected_instance(self):
+        self._select(1)
+        self.assertFalse(self.app.opt_vip_shop.get())
+        self.app.opt_vip_shop.set(True)
+        self.app._on_planned_option_toggled("Buy VIP Material Chests", self.app.opt_vip_shop)
+        self.assertTrue(vip_shop_enabled(self.app._state_path("vip_shop.flag")))
+        self._select(2)
+        self.assertFalse(self.app.opt_vip_shop.get())
+        self.assertFalse(vip_shop_enabled(self.app._state_path("vip_shop.flag")))
+        self._select(1)
+        self.assertTrue(self.app.opt_vip_shop.get())
+
+    def test_test_button_launches_purchase_on_the_selected_instance_with_option_off(self):
+        self._select(2)
+        button = _find_button(self.app.root, "Test VIP Shop")
+        self.assertIsNotNone(button)
+        with patch.object(self.app, "_spawn_process") as spawn, \
+             patch.object(self.app, "_run_subprocess_worker"):
+            button.invoke()
+        command = spawn.call_args.args[0]
+        self.assertIn("--test-vip-shop", command)
+        self.assertEqual(command[-2:], ["--emulator-index", "2"])
+        self.assertNotIn("--farm", command)
+        self.assertFalse(vip_shop_enabled(self.app._state_path("vip_shop.flag")))
+
+    def test_vip_test_obeys_the_active_worker_and_instance_lock(self):
+        self._select(2)
+        with patch.object(self.app, "_spawn_process") as spawn, \
+             patch.object(self.app, "_acquire_instance_lock", return_value=False) as lock:
+            self.app._is_running = True
+            self.app._test_vip_shop()
+            lock.assert_not_called()
+            self.app._is_running = False
+            self.app._test_vip_shop()
+            lock.assert_called_once_with()
+        spawn.assert_not_called()

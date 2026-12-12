@@ -37,9 +37,12 @@ from rok_automation.game.console import TAG_COLORS, split_log
 from rok_automation.game.emulators import families, get_family, select_family
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
+    VIP_SHOP_FLAG_FILENAME,
     set_city_resources,
     set_daily_rewards,
     set_forge_material,
+    set_vip_shop,
+    vip_shop_enabled,
     set_alliance_resource,
 )
 from rok_automation.game.pause import clear_paused, set_paused
@@ -58,6 +61,7 @@ from rok_automation.ui.rounded import round_corners
 
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
 FORGE_MATERIALS = ("Leather", "Iron", "Wood", "Bone")
+_VIP_SHOP_LABEL = "Buy VIP Material Chests"
 
 
 def _load_forge_preference() -> str:
@@ -210,6 +214,7 @@ class ROKAutomationApp:
         self.opt_daily_reward = tk.BooleanVar(value=False)
         self.opt_collect_city_resources = tk.BooleanVar(value=False)
         self.opt_auto_forge = tk.BooleanVar(value=False)
+        self.opt_vip_shop = tk.BooleanVar(root, value=False)
         self.opt_forge_material = tk.StringVar(value=_load_forge_preference())
         self.opt_alliance = tk.BooleanVar(value=False)
         self.opt_train_troops = tk.BooleanVar(value=False)
@@ -952,6 +957,7 @@ class ROKAutomationApp:
         if instance is None or self._is_running:
             return
         self._instance_index = instance.index
+        self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
         self.gmail_state_path = self._base_gmail_state_path if instance.index == 0 else self._state_path("gmail_rotation.json")
         self.session_summary_path = self._base_summary_path if instance.index == 0 else self._state_path("session_summary.json")
         self.daily_reward_flag_path = self._base_daily_path if instance.index == 0 else self._state_path("daily_reward.flag")
@@ -1202,6 +1208,12 @@ class ROKAutomationApp:
                 True,
             ),
             (
+                _VIP_SHOP_LABEL,
+                self.opt_vip_shop,
+                "Buy all remaining blueprint chests in the VIP Shop after farming",
+                True,
+            ),
+            (
                 "Alliance Help & Tech",
                 self.opt_alliance,
                 "Auto-click alliance help hand and donate to recommended technology",
@@ -1298,14 +1310,19 @@ class ROKAutomationApp:
 
         city_test_row = tk.Frame(parent, bg=ModernColors.BG_CARD)
         city_test_row.pack(fill=tk.X, pady=(4, 0))
-        for text, forge in (("🌾 City Resources", False), ("🔨 Forge Material", True)):
+        city_tests = (
+            ("🌾 City Resources", lambda: self._test_city_task(False)),
+            ("🔨 Forge Material", lambda: self._test_city_task(True)),
+            ("Test VIP Shop", self._test_vip_shop),
+        )
+        for text, command in city_tests:
             self._rounded_button(
                 city_test_row, text=text, font=("Segoe UI", 9),
                 bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
                 activebackground=ModernColors.BG_BORDER,
                 activeforeground=ModernColors.TEXT_PRIMARY, bd=0, relief=tk.FLAT,
                 cursor="hand2", padx=8, pady=3,
-                command=lambda is_forge=forge: self._test_city_task(is_forge),
+                command=command,
             ).pack(side=tk.LEFT, padx=(0, 4))
 
     def _build_console(self, parent: tk.Widget) -> None:
@@ -1643,6 +1660,14 @@ class ROKAutomationApp:
         if self._instance_index is None:
             return
         state_str = "ENABLED" if var.get() else "DISABLED"
+        if title == _VIP_SHOP_LABEL:
+            try:
+                set_vip_shop(bool(var.get()), self._state_path(VIP_SHOP_FLAG_FILENAME))
+            except OSError as exc:
+                self.log_error(f"Could not update {_VIP_SHOP_LABEL}: {exc}")
+                return
+            self.log_info(f"VIP Shop buying {state_str.lower()} for this instance.")
+            return
         if title == "Collect Daily Rewards":
             # The automation runs in its own process, so the option is
             # handed over through a flag file that is read before every
@@ -1728,6 +1753,18 @@ class ROKAutomationApp:
         self.log_info(
             f"Forge material changed to {self.opt_forge_material.get()}; "
             "it takes effect from the next account."
+        )
+
+    def _test_vip_shop(self) -> None:
+        """Run the real purchase routine on the currently open character."""
+        if self._is_running:
+            self.log_warning("Cannot run test while automation is active.")
+            return
+        if not self._require_instance():
+            return
+        self.log_info("Testing VIP Shop on the current character. The test buys the chest if in stock.")
+        self._launch_utility_command(
+            [*worker_command(), "--test-vip-shop", "--emulator", self.selected_emulator()],
         )
 
     def _test_city_task(self, forge: bool) -> None:

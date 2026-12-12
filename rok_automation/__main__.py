@@ -193,6 +193,10 @@ def main() -> int:
         help="test city resource collection on the current account",
     )
     parser.add_argument(
+        "--test-vip-shop", action="store_true",
+        help="buy the designated VIP blueprint chest on the current character and exit",
+    )
+    parser.add_argument(
         "--test-forge-material", choices=("Leather", "Iron", "Wood", "Bone"),
         help="test forge production of the selected material on the current account",
     )
@@ -273,6 +277,12 @@ def main() -> int:
     game = _build_game(args)
     if game is None:
         return 1
+
+    if args.test_vip_shop:
+        from rok_automation.automation.vip_shop import VipShopRunner
+
+        result = VipShopRunner(game, ScreenDetector(), log=print).run()
+        return 0 if result.completed and result.navigation_ready else 1
 
     if args.check_stockpiles:
         return _run_stockpile_check(game)

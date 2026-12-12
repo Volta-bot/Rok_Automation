@@ -48,6 +48,16 @@ _CHAT_HUD_TOP = 0.84
 _FORGE_MATERIAL_SCAN_AREA = (0.072, 0.143, 0.90, 0.892)
 
 
+def prepare_city_zoom(game: GameInterface, log: Callable[[str], None]) -> None:
+    """Use the same slight City zoom for all chores that need it."""
+    log("Zooming out slightly for city tasks")
+    try:
+        game.zoom_out_city()
+    except AdbError as exc:
+        log(f"Could not zoom out ({exc}); scanning the current city view")
+    game.wait(0.50)
+
+
 class CityTaskRunner:
     """Perform the enabled city actions once after a farming pass."""
 
@@ -67,6 +77,7 @@ class CityTaskRunner:
         *,
         collect_resources: bool,
         forge_material: str | None,
+        zoom_out: bool = True,
     ) -> None:
         """Collect each visible resource type and optionally refill the forge.
 
@@ -88,18 +99,14 @@ class CityTaskRunner:
         if not self._is_still_in_city(screenshot):
             self._log("City view changed; skipping city tasks")
             return
-        self._log("Zooming out slightly to reveal city icons")
-        try:
-            self.game.zoom_out_city()
-        except AdbError as exc:
-            self._log(f"Could not zoom out ({exc}); scanning the current city view")
-        self.game.wait(0.50)
-        screenshot, _ = self._capture_without_interruptions(expect_city=True)
-        if screenshot is None:
-            return
-        if not self._is_still_in_city(screenshot):
-            self._log("Zoom left the city; skipping city tasks")
-            return
+        if zoom_out:
+            prepare_city_zoom(self.game, self._log)
+            screenshot, _ = self._capture_without_interruptions(expect_city=True)
+            if screenshot is None:
+                return
+            if not self._is_still_in_city(screenshot):
+                self._log("Zoom left the city; skipping city tasks")
+                return
         if remaining_resources and not self._collect_visible_resources(remaining_resources):
             return
         if forge_pending and self._claim_and_start_forge(material):

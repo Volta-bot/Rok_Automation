@@ -52,7 +52,7 @@ The worker SHALL locate the VIP Shop building by matching its appearance against
 
 ### Requirement: Buy the designated material chest offer
 
-The worker SHALL search the VIP Shop for **Rương Mảnh Bản Vẽ Tự Chọn** with bounded downward scrolling. It SHALL use that offer's **20.000** food button and adjacent quick-buy menu to buy the full remaining stock and verify the result.
+The worker SHALL search the VIP Shop with bounded downward scrolling for the blue-tier **Rương Mảnh Bản Vẽ Tự Chọn**, verifying the blue tile, artwork, and title. It SHALL use that offer's **20.000** food button and adjacent quick-buy menu to buy the full remaining stock and verify the result.
 
 #### Scenario: The target offer is already visible or revealed by scrolling
 
@@ -65,6 +65,11 @@ The worker SHALL search the VIP Shop for **Rương Mảnh Bản Vẽ Tự Chọn
 
 - **WHEN** the designated card shows **Đã bán hết** in place of the **20.000** food button, either before buying or after a purchase
 - **THEN** the worker reports the outcome and any confirmed purchases and closes the VIP Shop
+
+#### Scenario: The green-tier chest has the same title
+
+- **WHEN** the catalog shows the green-tier **Rương Mảnh Bản Vẽ Tự Chọn** offer
+- **THEN** the worker skips that listing and continues searching for the blue-tier offer
 
 #### Scenario: The game rejects an order
 
