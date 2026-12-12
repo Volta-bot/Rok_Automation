@@ -48,10 +48,11 @@ class GmailCycleTests(unittest.TestCase):
         cycle.assert_called_once_with(game)
         farm.assert_not_called()
 
-    def make_app(self, farm, switch, chores=False):
+    def make_app(self, farm, switch, chores=False, switch_rok=True):
         app = ROKAutomationApp.__new__(ROKAutomationApp)
         app._is_running = False
         for name, value in {'opt_farm': farm, 'opt_switch_gmail': switch,
+                            'opt_switch_rok': switch_rok,
                             'opt_alliance_resource': False,
                             'opt_collect_city_resources': chores, 'opt_auto_forge': chores,
                             'opt_daily_reward': chores, 'opt_alliance': False,
@@ -69,6 +70,47 @@ class GmailCycleTests(unittest.TestCase):
         app.log_info = MagicMock()
         app._start_worker = MagicMock()
         return app
+
+    def test_farming_scope_and_quick_actions_pass_effective_switches(self):
+        for gmail, rok, button, expected in (
+            (True, True, 'all', 'all'),
+            (True, False, 'all', 'first'),
+            (False, True, 'all', 'gmail'),
+            (False, False, 'all', 'rok'),
+            (True, False, 'gmail', 'gmail'),
+            (True, True, 'rok', 'rok'),
+        ):
+            with self.subTest(gmail=gmail, rok=rok, button=button):
+                app = self.make_app(True, gmail, switch_rok=rok)
+                with patch('rok_automation.ui.app.clear_skip'), \
+                     patch('rok_automation.ui.app.set_daily_rewards'), \
+                     patch('rok_automation.ui.app.set_city_resources'), \
+                     patch('rok_automation.ui.app.set_alliance_resource'), \
+                     patch('rok_automation.ui.app.set_forge_material'):
+                    app.start_automation(scope=button)
+                cmd = app._start_worker.call_args.args[0]
+                self.assertIn('--farm', cmd)
+                self.assertEqual('--no-switch-gmail' in cmd, expected in {'gmail', 'rok'})
+                self.assertEqual('--current-rok-only' in cmd, expected in {'first', 'rok'})
+                self.assertEqual(app._active_farm_scope, expected)
+                self.assertEqual(app._active_gmail_switch, expected in {'all', 'first'})
+                self.assertEqual(app.opt_switch_gmail.get(), gmail)
+                self.assertEqual(app.opt_switch_rok.get(), rok)
+
+    def test_active_gmail_only_run_disables_rok_skip_and_uses_scoped_progress(self):
+        app = self.make_app(True, True, switch_rok=True)
+        app.gmail_state_path = Path('state/gmail_rotation.json')
+        app._is_running = True
+        app._is_paused = False
+        app._active_farm_scope = 'first'
+        app._active_gmail_switch = True
+        app.log_warning = MagicMock()
+        with patch('rok_automation.ui.app.request_skip') as request:
+            app.request_account_skip('rok')
+            request.assert_not_called()
+            app.request_account_skip('gmail')
+            request.assert_called_once_with('gmail', Path('unused/skip_account.flag'))
+        self.assertEqual(app._displayed_gmail_state_path(), Path('state/gmail_rotation_first_character.json'))
 
     def test_checkbox_combinations_and_plan_without_any_dialog(self):
         for farm, switch, expected in ((False, False, None), (False, True, '--cycle-gmail-only'),

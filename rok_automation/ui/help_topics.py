@@ -33,9 +33,10 @@ HELP_TOPICS = (
         (
             (
                 "Start Automation (F5)",
-                "Starts the enabled routines. With Auto Farm Resources enabled, it farms the current "
-                "Gmail's starred RoK characters. Enable Switch Gmail Accounts to rotate through the "
-                "other signed-in Gmails too.",
+                "With Auto Farm Resources enabled, the two switching options set the scope. "
+                "Both on farms starred RoK characters across signed-in Gmails. Gmail switching alone "
+                "farms the first starred character in each Gmail. RoK switching alone farms the "
+                "starred characters in the current Gmail. Both off farms the active character once.",
             ),
             (
                 "Gmail-only cycle",
@@ -47,7 +48,7 @@ HELP_TOPICS = (
                 "Farm This Gmail Only / Farm This RoK Account Only",
                 "The Gmail button farms within the current Gmail, including its starred RoK characters. "
                 "The RoK button limits farming to the current character. Both buttons override "
-                "Switch Gmail Accounts. With farming off, either button runs enabled rewards and "
+                "the switching options for that run. With farming off, either button runs enabled rewards and "
                 "city tasks on the current character.",
             ),
             (

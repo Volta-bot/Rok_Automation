@@ -64,9 +64,14 @@ publishing a release. `ROKauto-worker.exe --help` exposes the existing CLI.
 # Farm all available characters and signed-in Gmail accounts
 python -m rok_automation --farm
 
-# Limit the run to the current Gmail or current RoK character
+# Farm starred characters in the current Gmail
 python -m rok_automation --farm --no-switch-gmail
+
+# Farm the first starred character in each signed-in Gmail
 python -m rok_automation --farm --current-rok-only
+
+# Farm the active character once
+python -m rok_automation --farm --no-switch-gmail --current-rok-only
 
 # Cycle signed-in Gmail accounts once without farming, then return to the start
 python -m rok_automation --cycle-gmail-only

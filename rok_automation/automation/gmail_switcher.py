@@ -45,6 +45,12 @@ DEFAULT_GMAIL_STATE_PATH = _STATE_DIR / "gmail_rotation.json"
 DEFAULT_SIGNED_IN_ACCOUNTS_PATH = _STATE_DIR / "signed_in_gmail_accounts.json"
 GMAIL_PROGRESS_UPDATED = "[GMAIL_PROGRESS_UPDATED]"
 
+
+def first_character_gmail_state_path(path: Path | None) -> Path | None:
+    """Return the progress file for farming one character per Gmail."""
+    return path.with_stem(f"{path.stem}_first_character") if path is not None else None
+
+
 _SWITCH_TIMEOUT = 120.0
 _LOGIN_UI_TIMEOUT = 60.0
 _STATE_CHANGE_TIMEOUT = 3.0

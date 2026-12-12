@@ -117,6 +117,51 @@ class AccountSwitcher:
         self.detector = detector
         self.log = log
 
+    def select_first_starred(self) -> str:
+        """Load the top starred character, or return to the game if already active."""
+        self._open_character_list()
+        traversal = AccountTraversal()
+        screenshot, frame, cards = self._read_visible_page(traversal)
+        if self._starred_accounts_header_bounds(frame) is None:
+            screenshot, frame, cards = self._scroll_all_the_way(
+                traversal, toward_list_end=False, until_check_gone=False,
+                initial=(screenshot, frame, cards),
+            )
+        screenshot, frame, cards, active_position = self._read_page_and_active_position(
+            traversal, initial=(screenshot, frame, cards),
+        )
+        header = self._starred_accounts_header_bounds(frame)
+        if header is None or not cards:
+            raise RuntimeError("Could not verify the first starred RoK character")
+
+        name, bounds = cards[0]
+        # A missed OCR read can leave the right card or the second row first
+        # in the result. Require a card in the top-left slot below the header.
+        row_offset = bounds[1] - (header[1] + header[3])
+        if bounds[0] >= frame.shape[1] / 2 or not 0 <= row_offset < header[3]:
+            raise RuntimeError("Could not verify the first starred RoK character")
+        if active_position == 0:
+            self._close_character_list(screenshot, frame)
+        else:
+            self._log(f"Selecting the first starred RoK character: {name}")
+            self._select_card_and_confirm_login(
+                traversal, target_index=0, card_offset=0, initial_screenshot=screenshot,
+                initial_bounds=bounds, expected_name=name,
+            )
+            self._wait_for_game(name)
+        return name
+
+    def _close_character_list(self, screenshot: Path, frame: Any) -> None:
+        from rok_automation.automation.gmail_switcher import GmailSwitcher
+
+        closer = GmailSwitcher(self.game, self.detector, log=self.log)
+        close_bounds = closer._find_game_menu_close(frame)
+        if close_bounds is None:
+            raise RuntimeError("Could not close the character list")
+        self.game.click(close_bounds, screenshot)
+        self.game.wait(_ACTION_RETRY_DELAY)
+        closer._close_lilith_ui(screenshot, None)
+
     def switch_to_next(self, traversal: AccountTraversal, *, on_initialized=None,
                        resume_target: int | None = None,
                        completed_index: int | None = None) -> str | None:
@@ -169,15 +214,7 @@ class AccountSwitcher:
                             max(0, total - page_size) + active_position if total is not None else None)
             if active_index == resume_target:
                 name = top_down_cards[active_position][0]
-                # Close the character list and the parent menus before farming.
-                from rok_automation.automation.gmail_switcher import GmailSwitcher
-                closer = GmailSwitcher(self.game, self.detector, log=self.log)
-                close_bounds = closer._find_game_menu_close(frame)
-                if close_bounds is None:
-                    raise RuntimeError("Could not close the character list while resuming")
-                self.game.click(close_bounds, screenshot)
-                self.game.wait(_ACTION_RETRY_DELAY)
-                closer._close_lilith_ui(screenshot, None)
+                self._close_character_list(screenshot, frame)
                 traversal.current_index = resume_target
                 return name
             if active_index != completed_index:

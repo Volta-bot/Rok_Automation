@@ -23,6 +23,7 @@ class TestLiveGmailProgress(unittest.TestCase):
             app = ROKAutomationApp.__new__(ROKAutomationApp)
             app._instance_index = 0
             app._is_running = True
+            app._active_farm_scope = "all"
             app.signed_in_accounts_rows = MagicMock()
             app.signed_in_accounts_rows.winfo_children.return_value = []
             app._resize_signed_in_accounts_scroll_region = MagicMock()

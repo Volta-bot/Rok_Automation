@@ -212,7 +212,7 @@ def main() -> int:
     parser.add_argument(
         "--current-rok-only",
         action="store_true",
-        help="farm the currently active RoK character only (do not switch characters)",
+        help="farm the first starred RoK character per Gmail, or the active one with --no-switch-gmail",
     )
     parser.add_argument(
         "--gmail-state",

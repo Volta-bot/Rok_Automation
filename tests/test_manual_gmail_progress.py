@@ -9,6 +9,7 @@ from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.context import FarmContext
 from rok_automation.automation.gmail_switcher import (
     GmailIdentity, GmailRotation, GmailSwitchResult, GmailSwitcher, _DropdownEntry,
+    first_character_gmail_state_path,
 )
 from rok_automation.ui.app import ROKAutomationApp
 
@@ -49,6 +50,12 @@ class TestManualProgress(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             app = ROKAutomationApp.__new__(ROKAutomationApp)
             app._is_running = False
+            app.opt_farm = MagicMock()
+            app.opt_farm.get.return_value = True
+            app.opt_switch_gmail = MagicMock()
+            app.opt_switch_gmail.get.return_value = True
+            app.opt_switch_rok = MagicMock()
+            app.opt_switch_rok.get.return_value = True
             app.gmail_state_path = Path(tmp) / "progress.json"
             app.refresh_signed_in_accounts = MagicMock()
             app.log_info = MagicMock()
@@ -60,6 +67,13 @@ class TestManualProgress(unittest.TestCase):
             self.assertEqual(app.refresh_signed_in_accounts.call_count, 2)
             app._is_running = True
             app._toggle_gmail_progress(identity)
+            self.assertFalse(GmailRotation.load(app.gmail_state_path).is_farmed(identity))
+
+            app._is_running = False
+            app.opt_switch_rok.get.return_value = False
+            app._toggle_gmail_progress(identity)
+            first_character_path = first_character_gmail_state_path(app.gmail_state_path)
+            self.assertTrue(GmailRotation.load(first_character_path).is_farmed(identity))
             self.assertFalse(GmailRotation.load(app.gmail_state_path).is_farmed(identity))
 
     def test_picker_selects_bottom_even_when_manually_marked(self):

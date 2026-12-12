@@ -30,6 +30,7 @@ from rok_automation.automation.gmail_switcher import (
     GmailAccountRegistry,
     GmailIdentity,
     GmailRotation,
+    first_character_gmail_state_path,
 )
 from rok_automation.runtime import data_root, worker_command
 from rok_automation.game.display import enable_dpi_awareness
@@ -205,6 +206,7 @@ class ROKAutomationApp:
         self.opt_farm = tk.BooleanVar(value=True)
         self.opt_alliance_resource = tk.BooleanVar(value=True)
         self.opt_switch_gmail = tk.BooleanVar(value=True)
+        self.opt_switch_rok = tk.BooleanVar(value=True)
         self.gmail_account_entry = tk.StringVar()
         # Which emulator family to drive.
         self.opt_emulator = tk.StringVar(value=_default_emulator_key())
@@ -656,6 +658,7 @@ class ROKAutomationApp:
             activebackground=ModernColors.BG_CARD,
             activeforeground=ModernColors.TEXT_PRIMARY,
             anchor="w",
+            command=self.refresh_signed_in_accounts,
         )
         cb_farm.pack(fill=tk.X, pady=1)
 
@@ -679,8 +682,19 @@ class ROKAutomationApp:
             activebackground=ModernColors.BG_CARD,
             activeforeground=ModernColors.TEXT_PRIMARY,
             anchor="w",
+            command=self.refresh_signed_in_accounts,
         )
         cb_switch_gmail.pack(fill=tk.X, pady=1)
+
+        tk.Checkbutton(
+            parent,
+            text="Switch RoK Accounts (Cycle starred characters within each Gmail)",
+            variable=self.opt_switch_rok,
+            font=("Segoe UI", 9), bg=ModernColors.BG_CARD, fg=ModernColors.TEXT_PRIMARY,
+            selectcolor=ModernColors.BG_DARK, activebackground=ModernColors.BG_CARD,
+            activeforeground=ModernColors.TEXT_PRIMARY, anchor="w",
+            command=self.refresh_signed_in_accounts,
+        ).pack(fill=tk.X, pady=1)
 
         self._build_signed_in_accounts_panel(parent)
 
@@ -772,7 +786,7 @@ class ROKAutomationApp:
         if not self._active_farm_scope:
             self.log_warning("Wait for the current diagnostic to finish before skipping an account.")
             return
-        if kind == "rok" and self._active_farm_scope == "rok":
+        if kind == "rok" and self._active_farm_scope in {"rok", "first"}:
             self.log_warning("RoK account switching is disabled for this run.")
             return
         if kind == "gmail" and not self._active_gmail_switch:
@@ -1023,6 +1037,9 @@ class ROKAutomationApp:
             return
         try:
             GmailRotation.reset_progress(self.gmail_state_path)
+            first_character_path = first_character_gmail_state_path(self.gmail_state_path)
+            if first_character_path is not None and first_character_path.exists():
+                GmailRotation.reset_progress(first_character_path)
         except OSError as exc:
             self.log_error(f"Could not reset Gmail run progress: {exc}")
             return
@@ -1034,7 +1051,7 @@ class ROKAutomationApp:
         if self._is_running:
             return
         try:
-            rotation = GmailRotation.load(self.gmail_state_path, include_completed=True)
+            rotation = GmailRotation.load(self._displayed_gmail_state_path(), include_completed=True)
             completed = not rotation.is_farmed(identity)
             rotation.set_manual_farmed(identity, completed)
         except OSError as exc:
@@ -1042,6 +1059,17 @@ class ROKAutomationApp:
             return
         self.refresh_signed_in_accounts()
         self.log_info(f"Marked {identity.label()} as {'farmed' if completed else 'pending'}.")
+
+    def _displayed_gmail_state_path(self) -> Path | None:
+        if self._is_running:
+            first_character = self._active_farm_scope == "first"
+        else:
+            first_character = (
+                self.opt_farm.get() and self.opt_switch_gmail.get() and not self.opt_switch_rok.get()
+            )
+        if first_character:
+            return first_character_gmail_state_path(self.gmail_state_path)
+        return self.gmail_state_path
 
     def refresh_signed_in_accounts(self) -> None:
         """Render saved accounts with their verification and run-progress state."""
@@ -1051,10 +1079,11 @@ class ROKAutomationApp:
         if self._instance_index is None:
             tk.Label(self.signed_in_accounts_rows, text="Select an instance to view accounts", bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_MUTED, anchor="w").pack(fill=tk.X, padx=3, pady=4)
             return
+        state_path = self._displayed_gmail_state_path()
         try:
             accounts = self.signed_in_accounts.load()
-            farmed = GmailRotation.farmed_from_path(self.gmail_state_path)
-            rotation = GmailRotation.load(self.gmail_state_path, include_completed=True)
+            farmed = GmailRotation.farmed_from_path(state_path)
+            rotation = GmailRotation.load(state_path, include_completed=True)
         except OSError as exc:
             self.log_error(f"Could not read Gmail account progress: {exc}")
             accounts, farmed = [], []
@@ -1099,14 +1128,17 @@ class ROKAutomationApp:
                 command=lambda identity=account.identity: self._toggle_gmail_progress(identity),
             ).pack(side=tk.LEFT)
             account_text = f"{position}. " + (account.identity.email or (f"UID {account.identity.uid}" if account.identity.uid else "unknown Gmail"))
-            progress = rotation.get_character_display_progress(account.identity) or {}
-            index = progress.get("current_index", progress.get("selected_index", progress.get("index")))
-            rok_position = index + 1 if isinstance(index, int) and index >= 0 else "?"
-            arrow = {1: "↓", -1: "↑"}.get(progress.get("direction"), "")
-            total = progress.get("total")
-            total_text = total if isinstance(total, int) and total > 0 else "?"
-            count = rotation.character_farmed_count(account.identity)
-            account_text += f" - position {rok_position}{arrow} - farmed {count}/{total_text}"
+            if state_path != self.gmail_state_path:
+                account_text += f" - first starred character - farmed {int(completed)}/1"
+            else:
+                progress = rotation.get_character_display_progress(account.identity) or {}
+                index = progress.get("current_index", progress.get("selected_index", progress.get("index")))
+                rok_position = index + 1 if isinstance(index, int) and index >= 0 else "?"
+                arrow = {1: "↓", -1: "↑"}.get(progress.get("direction"), "")
+                total = progress.get("total")
+                total_text = total if isinstance(total, int) and total > 0 else "?"
+                count = rotation.character_farmed_count(account.identity)
+                account_text += f" - position {rok_position}{arrow} - farmed {count}/{total_text}"
             tk.Label(
                 row,
                 text=account_text,
@@ -1816,12 +1848,21 @@ class ROKAutomationApp:
 
         # Check options
         farm_enabled = bool(self.opt_farm.get())
-        cycle_only = bool(not farm_enabled and scope == "all" and self.opt_switch_gmail.get())
+        switch_gmail = scope == "all" and self.opt_switch_gmail.get()
+        switch_rok = scope == "gmail" or (scope == "all" and self.opt_switch_rok.get())
+        cycle_only = not farm_enabled and switch_gmail
+        farm_scope, target = {
+            (True, True): ("all", "all starred RoK characters across signed-in Gmail accounts"),
+            (True, False): ("first", "the first starred RoK character in each signed-in Gmail"),
+            (False, True): ("gmail", "all starred RoK characters in the current Gmail"),
+            (False, False): ("rok", "the current RoK character"),
+        }[switch_gmail, switch_rok]
         city_tasks_enabled = bool(self.opt_collect_city_resources.get() or self.opt_auto_forge.get())
         options = {
             "Auto Farm Resources": farm_enabled,
             "Farm Alliance Resource Node": bool(self.opt_alliance_resource.get()),
-            "Switch Gmail Accounts": bool(self.opt_switch_gmail.get()),
+            "Switch Gmail Accounts": switch_gmail,
+            "Switch RoK Accounts": farm_enabled and switch_rok,
             "Daily Rewards": bool(self.opt_daily_reward.get()),
             "City Resources": bool(self.opt_collect_city_resources.get()),
             "Forge Material": bool(self.opt_auto_forge.get()),
@@ -1834,9 +1875,6 @@ class ROKAutomationApp:
         if cycle_only:
             self.log_info("Plan: cycle through signed-in Gmail accounts and return to the starting Gmail. No farming, character switching, rewards or city tasks will run.")
         elif farm_enabled:
-            target = ("the current RoK character" if scope == "rok" else
-                      "all RoK characters in the current Gmail" if scope == "gmail" or not self.opt_switch_gmail.get()
-                      else "all RoK characters across signed-in Gmail accounts")
             self.log_info(f"Plan: farm {target}, with enabled rewards and city tasks.")
         elif city_tasks_enabled or self.opt_daily_reward.get():
             self.log_info("Plan: run enabled rewards and city tasks on the current character. Farming is disabled.")
@@ -1855,11 +1893,6 @@ class ROKAutomationApp:
             self.log_info(
                 "Daily Rewards active: VIP points, free VIP chest, and Campaign golden chest will be claimed."
             )
-
-        if farm_enabled and scope == "gmail":
-            self.log_info("Farming all RoK accounts in the current Gmail only.")
-        elif farm_enabled and scope == "rok":
-            self.log_info("Farming the current RoK account only.")
 
         # Check other planned options and notify user in log
         planned_enabled = []
@@ -1907,9 +1940,9 @@ class ROKAutomationApp:
                 return
         if not farm_enabled and not cycle_only and self.opt_daily_reward.get():
             cmd.append("--daily-reward-only")
-        if scope in {"gmail", "rok"} or not self.opt_switch_gmail.get():
+        if farm_enabled and not switch_gmail:
             cmd.append("--no-switch-gmail")
-        if scope == "rok":
+        if farm_enabled and not switch_rok:
             cmd.append("--current-rok-only")
 
         try:
@@ -1918,8 +1951,8 @@ class ROKAutomationApp:
             self.log_error(f"Could not clear a previous skip request: {exc}")
             self._release_instance_lock()
             return
-        self._active_farm_scope = scope if farm_enabled else None
-        self._active_gmail_switch = bool((farm_enabled or cycle_only) and scope == "all" and self.opt_switch_gmail.get())
+        self._active_farm_scope = farm_scope if farm_enabled else None
+        self._active_gmail_switch = farm_enabled and switch_gmail
         self._run_start_index = len(self._session_targets)
         if farm_enabled and self.session_summary_path and self.session_summary_path.is_file():
             try:

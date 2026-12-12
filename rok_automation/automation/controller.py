@@ -26,6 +26,7 @@ from rok_automation.automation.gmail_switcher import (
     GmailRotation,
     GmailSwitcher,
     GMAIL_PROGRESS_UPDATED,
+    first_character_gmail_state_path,
 )
 from rok_automation.automation.session_summary import CharacterFailure, character_failure_lines
 from rok_automation.automation.states import FarmState
@@ -208,7 +209,11 @@ class FarmingController:
 
         rotation: GmailRotation | None = None
         if self.switch_gmail:
-            rotation = GmailRotation.load(self.gmail_state_path)
+            state_path = (
+                self.gmail_state_path if self.switch_rok_accounts
+                else first_character_gmail_state_path(self.gmail_state_path)
+            )
+            rotation = GmailRotation.load(state_path)
             if rotation.is_resumed:
                 self._log(
                     f"Resuming Gmail run started from {rotation.first.label()}; "
@@ -336,7 +341,7 @@ class FarmingController:
                         gmail_accounts=len(rotation.farmed),
                     )
                     try:
-                        GmailRotation.reset_progress(self.gmail_state_path)
+                        GmailRotation.reset_progress(rotation.path)
                     except OSError as exc:
                         self._log(f"[Warning] Run finished, but could not reset Gmail run progress: {exc}")
                     else:
@@ -386,7 +391,7 @@ class FarmingController:
         from rok_automation.game.skip import consume_skip
         kind = consume_skip()
         if kind == "rok" and not self.switch_rok_accounts:
-            self._log("Cannot skip a RoK account in current-account-only mode")
+            self._log("Cannot skip a RoK account when RoK switching is disabled")
         elif kind == "gmail" and not self.switch_gmail:
             self._log("Cannot skip Gmail when Gmail switching is disabled")
         elif kind:
@@ -442,7 +447,16 @@ class FarmingController:
 
         if not self.switch_rok_accounts:
             self.context = FarmContext()
-            context, skipped = self._run_account_with_skip()
+            expected_name = None
+            index = None
+            if self.switch_gmail:
+                expected_name = AccountSwitcher(
+                    self.game, self.detector, log=self._log,
+                ).select_first_starred()
+                index = 0
+            context, skipped = self._run_account_with_skip(
+                expected_account_name=expected_name, index=index,
+            )
             if skipped == "gmail":
                 return context, 0, context.armies_dispatched
             total_dispatched = context.armies_dispatched
@@ -458,7 +472,8 @@ class FarmingController:
                     "finishing the current RoK account"
                 )
                 context.last_error = None
-            self._log(f"Finished farming {context.account_name}; current RoK account only")
+            scope = "first starred RoK account in this Gmail" if self.switch_gmail else "current RoK account only"
+            self._log(f"Finished farming {context.account_name}; {scope}")
             return context, 1, total_dispatched
 
         traversal = AccountTraversal()
