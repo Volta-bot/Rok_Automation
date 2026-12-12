@@ -197,6 +197,10 @@ def main() -> int:
         help="buy the designated VIP blueprint chest on the current character and exit",
     )
     parser.add_argument(
+        "--sweep-civilizations", action="store_true",
+        help="log one character per civilization without farming",
+    )
+    parser.add_argument(
         "--test-forge-material", choices=("Leather", "Iron", "Wood", "Bone"),
         help="test forge production of the selected material on the current account",
     )
@@ -283,6 +287,11 @@ def main() -> int:
 
         result = VipShopRunner(game, ScreenDetector(), log=print).run()
         return 0 if result.completed and result.navigation_ready else 1
+
+    if args.sweep_civilizations:
+        from rok_automation.automation.civilization_sweep import sweep_civilizations
+
+        return 0 if sweep_civilizations(game, switch_gmail=not args.no_switch_gmail) else 1
 
     if args.check_stockpiles:
         return _run_stockpile_check(game)

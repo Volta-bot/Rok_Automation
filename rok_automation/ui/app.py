@@ -1314,6 +1314,7 @@ class ROKAutomationApp:
             ("🌾 City Resources", lambda: self._test_city_task(False)),
             ("🔨 Forge Material", lambda: self._test_city_task(True)),
             ("Test VIP Shop", self._test_vip_shop),
+            ("Sweep Civilizations", self._sweep_civilizations),
         )
         for text, command in city_tests:
             self._rounded_button(
@@ -1766,6 +1767,17 @@ class ROKAutomationApp:
         self._launch_utility_command(
             [*worker_command(), "--test-vip-shop", "--emulator", self.selected_emulator()],
         )
+
+    def _sweep_civilizations(self) -> None:
+        if self._is_running:
+            self.log_warning("Cannot sweep civilizations while automation is active.")
+            return
+        if not self._require_instance():
+            return
+        cmd = [*worker_command(), "--sweep-civilizations", "--emulator", self.selected_emulator()]
+        if not self.opt_switch_gmail.get():
+            cmd.append("--no-switch-gmail")
+        self._launch_utility_command(cmd)
 
     def _test_city_task(self, forge: bool) -> None:
         """Run one city action on the current account without changing options."""
