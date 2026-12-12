@@ -38,18 +38,19 @@ The worker SHALL locate the VIP Shop building by matching its appearance against
 
 ### Requirement: Buy the designated material chest offer
 
-The worker SHALL search the VIP Shop for the designated material chest offer with bounded scrolling and verify the offer and its price currency before initiating a purchase. It SHALL buy the full remaining stock of that offer and verify each purchase result before submitting another order.
+The worker SHALL search the VIP Shop for **Rương Mảnh Bản Vẽ Tự Chọn** with bounded downward scrolling. It SHALL use that offer's **20.000** food button and adjacent quick-buy menu to buy the full remaining stock and verify the result.
 
 #### Scenario: The target offer is already visible or revealed by scrolling
 
-- **WHEN** the verified shop shows the designated chest at entry or after a scroll
-- **THEN** the worker buys from that offer using the verified purchase controls until all remaining stock has been purchased
-- **AND** if a quantity selector is available, the worker selects the full remaining stock or the maximum allowed per order, whichever is smaller, and verifies the order before submitting
+- **WHEN** the verified shop shows the designated chest with its **20.000** price and corn icon at entry or after a scroll
+- **THEN** the worker taps that price button once and checks a fresh capture for the quick-buy menu next to the offer
+- **AND** if the offer remains in stock, the worker taps the quick-buy quantity that matches the remaining stock shown after the first tap, such as **x14** for **Tồn Kho: 14**
+- **AND** the worker verifies that the offer sold out before treating the purchase as complete
 
 #### Scenario: The offer is sold out
 
-- **WHEN** the worker verifies that the designated chest is sold out on arrival or after a purchase
-- **THEN** the worker ends the buying step and reports the outcome and any confirmed purchases
+- **WHEN** the designated card shows **Đã bán hết** in place of the **20.000** food button, either before buying or after a purchase
+- **THEN** the worker reports the outcome and any confirmed purchases and closes the VIP Shop
 
 #### Scenario: The game rejects an order
 
@@ -58,7 +59,7 @@ The worker SHALL search the VIP Shop for the designated material chest offer wit
 
 #### Scenario: The offer or purchase result is unclear
 
-- **WHEN** the worker reaches the scroll limit without finding the designated offer, cannot verify the offer or its purchase controls, or cannot tell whether a submitted purchase completed
+- **WHEN** the worker reaches the scroll limit without finding the designated offer, cannot verify the offer or its purchase controls, cannot identify a quick-buy quantity that matches the remaining stock, or cannot tell whether a submitted purchase completed
 - **THEN** the worker ends the attempt and reports the reason without submitting an unverified or duplicate purchase
 
 ### Requirement: Close the shop before account rotation

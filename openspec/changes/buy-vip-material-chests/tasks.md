@@ -2,13 +2,13 @@
 
 ## 1. Screenshots and building recognition
 
-- [ ] 1.1 Collect full 1280×720 Vietnamese MuMu captures of the visible building at the post-chores zoom, the building popup, the shop at entry, and the exact chest row. Verify the target offer's title, currency, price, and stock are readable, and collect the purchase dialog and result states that the shop actually shows.
+- [ ] 1.1 Use the supplied Germany building and popup-button crops, the shop entry, and the stocked, quick-buy, and sold-out chest captures as references. Verify matching and click placement on full 1280×720 Vietnamese MuMu frames of the City view, building popup, and shop showing the target card.
 - [ ] 1.2 Add civilization-specific building templates and popup and shop controls under `templates/city/`. Verify that supplied City captures identify the building and that an unmatched or ambiguous capture produces no building tap. Check the ordinary City view used when VIP buying is the only city action.
 
 ## 2. Shop and purchases
 
 - [ ] 2.1 Implement verified building and button navigation and bounded catalog scans through `GameInterface.drag`. Test an offer visible at entry, an offer reached after scrolling, and an absent offer with a definite stop.
-- [ ] 2.2 Implement offer verification and buy the full remaining stock using the quantity selector or repeated verified purchases. Test buying out a stocked offer, an already sold-out offer, similar offers or currency mismatches, and rejected or ambiguous orders that end the buying step.
+- [ ] 2.2 Verify the exact title and **20.000** food button on the same card. Test the single price tap, stock changing from 15 to 14, selection of **x14** beside **x5**, dynamic quantities, **Đã bán hết** before and after buying, rejection of lookalike offers, and an unreadable or mismatched quick-buy quantity.
 - [ ] 2.3 Implement popup cleanup, closing by the verified shop X, and navigation recovery. Test successful and early exits and verify an unresolved shop cannot hand off to account switching.
 
 ## 3. Farming and desktop integration
