@@ -18,7 +18,7 @@ from rok_automation.game.flags import vip_shop_enabled
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.vision import vip_shop as vision
 from rok_automation.vision.account_label import read_text_detections
-from rok_automation.vision.screen import ScreenDetection, ScreenState, TemplateHit
+from rok_automation.vision.screen import ScreenDetection, ScreenState, TemplateHit, cache_captured_frame
 
 
 def paste(frame, image, x, y):
@@ -260,6 +260,7 @@ class TestVipShop(unittest.TestCase):
         game.drag.side_effect = scroll
         with patch("rok_automation.automation.vip_shop.load_color_frame",
                    side_effect=lambda path: self.frames[path.name]), \
+             patch("rok_automation.automation.vip_shop.save_frame"), \
              patch("rok_automation.automation.vip_shop.locate_view_toggle",
                    return_value=(Path("city.png"), TemplateHit(1.0, (30, 600, 50, 50)))), \
              patch("rok_automation.automation.vip_shop.locate_unknown_menu_control", return_value=None):
@@ -351,6 +352,49 @@ class TestVipShop(unittest.TestCase):
         self.assertEqual(actions[:3], ["zoom", "building", "entry"])
         self.assertTrue(all(action == "close" for action in actions[3:]))
 
+    def test_each_failed_purchase_preserves_the_frame_before_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = Path(directory) / "emulator_native.png"
+            game = Mock()
+            game.screenshot.return_value = live
+            log = Mock()
+            runner = VipShopRunner(game, Mock(), log=log, character="Farm")
+
+            def fail_purchase(*, zoom_out):
+                cache_captured_frame(live, self.frames["quick"], memory_only=True)
+                runner._capture()
+                return False
+
+            def close_shop():
+                cache_captured_frame(live, self.frames["city"], memory_only=True)
+                runner._capture()
+                return True
+
+            with patch.object(runner, "_recover_navigation", return_value=True), \
+                 patch.object(runner, "_visit_shop", side_effect=fail_purchase), \
+                 patch.object(runner, "_close_shop", side_effect=close_shop):
+                for _ in range(2):
+                    self.assertEqual(runner.run(), VipShopResult(False, True))
+
+            saved_frames = list(Path(directory).glob("vip_shop_error_*.png"))
+            self.assertEqual(len(saved_frames), 2)
+            for saved in saved_frames:
+                np.testing.assert_array_equal(cv2.imread(str(saved)), self.frames["quick"])
+                log.assert_any_call(f"[VIP Shop] Saved failure screenshot for Farm to {saved.resolve()}")
+
+    def test_screenshot_write_failure_does_not_block_shop_exit(self):
+        game = Mock()
+        game.screenshot.return_value = Path("emulator_native.png")
+        log = Mock()
+        runner = VipShopRunner(game, Mock(), log=log)
+        with patch.object(runner, "_recover_navigation", return_value=True), \
+             patch.object(runner, "_visit_shop", return_value=False), \
+             patch.object(runner, "_close_shop", return_value=True) as close_shop, \
+             patch("rok_automation.automation.vip_shop.save_frame", side_effect=OSError("disk full")):
+            self.assertEqual(runner.run(), VipShopResult(False, True))
+        close_shop.assert_called_once_with()
+        log.assert_any_call("[VIP Shop] Could not save failure screenshot (disk full)")
+
 
 class TestVipShopEntryPoints(unittest.TestCase):
     def test_farming_shares_zoom_with_each_combination_of_chores(self):
@@ -431,6 +475,12 @@ class TestVipShopEntryPoints(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(RuntimeError, "exit before account rotation"):
                             controller.run()
+
+                if enabled and not city_reached:
+                    vip.return_value.save_failure_frame.assert_called_once_with()
+                    vip.return_value.run.assert_not_called()
+                else:
+                    vip.return_value.save_failure_frame.assert_not_called()
 
                 rows = json.loads(summary.read_text(encoding="utf-8"))["character_failures"]
                 if failed:

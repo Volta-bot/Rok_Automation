@@ -1048,16 +1048,28 @@ class FarmingController:
 
         from rok_automation.automation.daily_reward import DailyRewardClaimer
 
+        vip_shop = None
+        if buy_vip:
+            character = self.context.account_name or "current character"
+            gmail = self._current_gmail_for_progress
+            if gmail is not None:
+                character = f"{character} ({gmail.email or gmail.label()})"
+            vip_shop = VipShopRunner(self.game, self.detector, log=self._log, character=character)
+
         self._log("Returning to City View for city tasks")
         try:
             returned = DailyRewardClaimer(
                 self.game, self.detector, log=self._log,
             ).ensure_city_view(max_attempts=3)
-            if not returned:
-                self._log("Could not reach City View; skipping city tasks")
-                return
         except (OSError, RuntimeError, ValueError) as exc:
             self._log(f"Could not return to City View; skipping city tasks: {exc}")
+            returned = False
+        else:
+            if not returned:
+                self._log("Could not reach City View; skipping city tasks")
+        if not returned:
+            if vip_shop is not None:
+                vip_shop.save_failure_frame()
             return
 
         if buy_vip:
@@ -1068,8 +1080,8 @@ class FarmingController:
                 forge_material=forge_material,
                 zoom_out=not buy_vip,
             )
-        if buy_vip:
-            result = VipShopRunner(self.game, self.detector, log=self._log).run(zoom_out=False)
+        if vip_shop is not None:
+            result = vip_shop.run(zoom_out=False)
             if result.completed and on_success is not None:
                 on_success(BUY_VIP_MATERIAL_CHESTS)
             if not result.navigation_ready:
