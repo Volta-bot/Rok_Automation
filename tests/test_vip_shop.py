@@ -17,6 +17,7 @@ from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.flags import vip_shop_enabled
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.vision import vip_shop as vision
+from rok_automation.vision.account_label import read_text_detections
 from rok_automation.vision.screen import ScreenDetection, ScreenState, TemplateHit
 
 
@@ -130,6 +131,17 @@ class TestVipShop(unittest.TestCase):
         with patch.object(vision, "_read_line", return_value="60.000"):
             self.assertFalse(vision.verify_price(frame, shop, offer.price))
 
+    def test_boxed_ocr_still_works_after_vip_price_ocr(self):
+        frame = self.frames["stocked"]
+        shop = vision.find_shop(frame)
+        offer = vision.find_offer(frame, shop)
+        self.assertTrue(vision.verify_price(frame, shop, offer.price))
+
+        text_frame = np.full((90, 320, 3), 255, np.uint8)
+        cv2.putText(text_frame, "VIP Shop", (12, 62), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (10, 10, 10), 3)
+        detections = read_text_detections(text_frame, (0, 0, 320, 90), upscale=1)
+        self.assertEqual(" ".join(text for text, _, _ in detections), "VIP Shop")
+
     def test_live_panel_scale_still_recognizes_close_and_offer(self):
         frame = np.full_like(self.frames["shop"], 80)
         panel = self.frames["stocked"][16:703, 80:1182]
@@ -152,6 +164,16 @@ class TestVipShop(unittest.TestCase):
         with patch.object(vision, "_read_line", side_effect=["tồn kho: 7", "x7", "x5"]):
             self.assertEqual(vision.read_quick_buy(frame, shop, offer), (bounds, 7))
         with patch.object(vision, "_read_line", side_effect=["tồn kho: 7", "x14", "x5"]):
+            self.assertIsNone(vision.read_quick_buy(frame, shop, offer))
+
+    def test_quick_buy_checks_stock_digits_when_the_label_is_misread(self):
+        frame = cv2.resize(self.frames["quick"], None, fx=0.96, fy=0.96, interpolation=cv2.INTER_AREA)
+        shop = vision.find_shop(frame)
+        offer = vision.find_offer(frame, shop)
+        bounds, quantity = vision.read_quick_buy(frame, shop, offer)
+        self.assertEqual(quantity, 14)
+        self.assertGreater(bounds[0], 380)
+        with patch.object(vision, "_read_line", side_effect=["tồn ho: 7", "7", "x14", "x5"]):
             self.assertIsNone(vision.read_quick_buy(frame, shop, offer))
 
     def _run_shop(self, initial, *, after_scroll=None, after_price="quick", can_close=True,

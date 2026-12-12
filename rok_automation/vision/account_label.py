@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from threading import Lock
 from typing import Any
 
 import cv2
@@ -16,6 +17,7 @@ from rok_automation.logic.resource_selector import (
 )
 
 _OCR_ENGINE: Any | None = None
+_OCR_LOCK = Lock()
 
 
 def _get_ocr_engine() -> Any:
@@ -43,6 +45,12 @@ def _get_ocr_engine() -> Any:
             }
         )
     return _OCR_ENGINE
+
+
+def run_ocr(image: Any, *, detect_text: bool = True) -> Any:
+    """Select each OCR stage explicitly because RapidOCR retains its call options."""
+    with _OCR_LOCK:
+        return _get_ocr_engine()(image, use_det=detect_text, use_cls=detect_text, use_rec=True)
 
 
 @timed("ocr")
@@ -73,7 +81,7 @@ def read_text_region(
         fy=upscale,
         interpolation=cv2.INTER_CUBIC,
     )
-    result = _get_ocr_engine()(enlarged)
+    result = run_ocr(enlarged)
     return tuple(result.txts or ()) if result is not None else ()
 
 
@@ -103,17 +111,19 @@ def read_text_detections(
         fy=upscale,
         interpolation=cv2.INTER_CUBIC,
     )
-    result = _get_ocr_engine()(enlarged)
-    if result is None or result.txts is None or result.boxes is None:
+    result = run_ocr(enlarged)
+    texts = getattr(result, "txts", None)
+    boxes = getattr(result, "boxes", None)
+    if texts is None or boxes is None:
         return ()
 
     detections = []
     scores = (
         result.scores
         if result.scores is not None
-        else [0.0] * len(result.txts)
+        else [0.0] * len(texts)
     )
-    for text, box, score in zip(result.txts, result.boxes, scores):
+    for text, box, score in zip(texts, boxes, scores):
         x1 = left + int(float(box[:, 0].min()) / upscale)
         y1 = top + int(float(box[:, 1].min()) / upscale)
         x2 = left + int(float(box[:, 0].max()) / upscale)
@@ -181,15 +191,16 @@ def read_account_label(
         fy=1.7,
         interpolation=cv2.INTER_CUBIC,
     )
-    result = _get_ocr_engine()(enlarged)
-    if result is None or result.txts is None:
+    result = run_ocr(enlarged)
+    texts = getattr(result, "txts", None)
+    boxes = getattr(result, "boxes", None)
+    if texts is None or boxes is None:
         return None, None
 
     candidates: list[tuple[float, str, Resource]] = []
     fallback_candidates: list[tuple[float, str]] = []
-    boxes = result.boxes if result.boxes is not None else ()
     scores = result.scores if result.scores is not None else ()
-    for text, confidence, box in zip(result.txts, scores, boxes):
+    for text, confidence, box in zip(texts, scores, boxes):
         account_name = account_name_without_guild(text)
         if not account_name:
             continue

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import cv2
 
-from rok_automation.vision.account_label import _get_ocr_engine, read_text_region
+from rok_automation.vision.account_label import read_text_region, run_ocr
 from rok_automation.vision.screen import TemplateHit, _load_gray_template
 
 
@@ -199,7 +199,7 @@ def _read_line(frame, area: Bounds) -> str:
         return ""
     enlarged = cv2.resize(frame[y:y + h, x:x + w], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
     color = cv2.cvtColor(enlarged, cv2.COLOR_GRAY2BGR) if enlarged.ndim == 2 else enlarged
-    result = _get_ocr_engine()(color, use_det=False, use_cls=False, use_rec=True)
+    result = run_ocr(color, detect_text=False)
     if result.txts and result.scores and result.scores[0] >= 0.80:
         return result.txts[0].casefold().strip()
     return ""
@@ -218,6 +218,10 @@ def read_quick_buy(frame, shop: ShopLayout, offer: Offer) -> tuple[Bounds, int] 
         return None
     stock_text = _read_line(frame, _near(offer.title, shop.scale, 0, 43, 193, 32))
     stock = re.fullmatch(r"ton\s*kho\s*[:.]?\s*(\d+)", _unaccent(stock_text))
+    if stock is None:
+        # The counter stays legible when OCR misses letters in the stock label.
+        stock_digits = _read_line(frame, _near(offer.title, shop.scale, 124, 43, 46, 32))
+        stock = re.fullmatch(r"(\d+)", stock_digits)
     if stock is None or int(stock[1]) <= 0:
         return None
     quantity = int(stock[1])
