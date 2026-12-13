@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import textwrap
 from collections.abc import Callable, Iterator
@@ -27,6 +28,29 @@ _DEVICE_NAMES = re.compile(r'(?i)^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]
 _active: ContextVar[ErrorScreenshots | None] = ContextVar("error_screenshots", default=None)
 _run: ContextVar[_ErrorRun | None] = ContextVar("error_screenshot_run", default=None)
 RUN_STARTED_AT_ENV = "ROK_RUN_STARTED_AT"
+ERROR_PNG_DISABLED_FILENAME = "error_png.disabled"
+_ADDITIONAL_OPTION_ERRORS = frozenset({
+    "daily rewards", "vip rewards", "campaign rewards", "reward exit",
+    "city res", "city zoom", "forge", "vip shop", "alliance help",
+})
+
+
+def error_png_enabled(path: Path | None = None) -> bool:
+    if path is None:
+        state_dir = Path(os.environ.get("ROK_STATE_DIR") or (data_root() / "state"))
+        path = state_dir / ERROR_PNG_DISABLED_FILENAME
+    try:
+        return not path.is_file()
+    except OSError:
+        return False
+
+
+def set_error_png_enabled(enabled: bool, path: Path) -> None:
+    if enabled:
+        path.unlink(missing_ok=True)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch(exist_ok=True)
 
 
 def _filename_part(value: str, limit: int) -> str:
@@ -142,7 +166,7 @@ class ErrorScreenshots:
             self.position = str(index + 1)
         if isinstance(gmail, str) and gmail:
             self.gmail = gmail
-        if old == (self.account, self.position, self.gmail):
+        if old == (self.account, self.position, self.gmail) or not self._files or not error_png_enabled():
             return
         for i, (kind, path) in enumerate(self._files):
             try:
@@ -154,6 +178,8 @@ class ErrorScreenshots:
                 self.log(f"[Error] Could not update error PNG name ({exc})")
 
     def save(self, kind: str, screenshot: Path | None = None, *, reason: str | None = None) -> Path | None:
+        if kind not in _ADDITIONAL_OPTION_ERRORS or not error_png_enabled():
+            return None
         frame = None
         for source in (screenshot, getattr(self.game, "screenshot_path", None)):
             if isinstance(source, (Path, str)):

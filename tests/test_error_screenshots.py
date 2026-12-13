@@ -10,10 +10,13 @@ import numpy as np
 
 from rok_automation.__main__ import main
 from rok_automation.automation.city_tasks import CityTaskRunner
+from rok_automation.automation.vip_shop import VipShopResult
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.error_screenshots import (
-    RUN_STARTED_AT_ENV, ErrorScreenshots, error_screenshot_run, report_failure,
+    ERROR_PNG_DISABLED_FILENAME, RUN_STARTED_AT_ENV, ErrorScreenshots,
+    error_screenshot_run, report_failure, set_error_png_enabled,
 )
+from rok_automation.ui.app import ADDITIONAL_FARMING_OPTIONS, ROKAutomationApp
 from rok_automation.vision.screen import TemplateHit, cache_captured_frame
 
 
@@ -22,6 +25,8 @@ class TestErrorScreenshots(unittest.TestCase):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(directory)
         self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=self.root))
+        self.state = self.root / "state"
+        self.enterContext(patch.dict(os.environ, {"ROK_STATE_DIR": str(self.state)}))
         self.log = Mock()
         self.started_at = datetime(2026, 12, 12, 18, 19, 53)
         self.folder_name = "2026-12-12_18-19-53"
@@ -46,9 +51,9 @@ class TestErrorScreenshots(unittest.TestCase):
         with error_screenshot_run(self.started_at):
             for index in (0, 1):
                 instance = f"mumu-{index}"
-                path = report_failure(None, "connection", instance=instance, reason="ADB disconnected", log=self.log)
+                path = report_failure(None, "vip shop", instance=instance, reason="No frame available", log=self.log)
                 self.assertEqual(path.parent, self.root / "error" / instance / self.folder_name)
-                self.assertEqual(path.name, "connection - unknown account - unknown position - unknown Gmail.png")
+                self.assertEqual(path.name, "vip shop - unknown account - unknown position - unknown Gmail.png")
                 image = cv2.imread(str(path))
                 self.assertEqual(image.shape, (720, 1280, 3))
                 self.assertGreater(int(image.max()), int(image.min()))
@@ -64,7 +69,7 @@ class TestErrorScreenshots(unittest.TestCase):
                 clock.now.return_value = datetime(2026, 12, 13, 0, 1)
                 first = report_failure(None, "forge", instance="mumu-0", log=self.log)
                 with error_screenshot_run():
-                    second = report_failure(None, "farm", instance="mumu-0", log=self.log)
+                    second = report_failure(None, "city res", instance="mumu-0", log=self.log)
             clock.now.assert_called_once_with()
         self.assertEqual(first.parent.name, self.folder_name)
         self.assertEqual(first.parent, second.parent)
@@ -74,13 +79,48 @@ class TestErrorScreenshots(unittest.TestCase):
         self.assertEqual(later_run.parent.name, f"{self.folder_name} (2)")
 
     def test_worker_uses_the_start_time_passed_by_the_gui(self):
+        game = Mock(instance=EmulatorInstance(3, "Test"))
+
+        def fail_vip_purchase(runner):
+            runner.save_failure_frame()
+            return VipShopResult(False, True)
+
         with patch.dict(os.environ, {RUN_STARTED_AT_ENV: self.started_at.isoformat(), "ROK_GUI_WORKER": "1"}), \
-             patch("sys.argv", ["rok_automation", "--farm", "--emulator", "mumu", "--emulator-index", "3"]), \
-             patch("rok_automation.__main__.create_native_interface", side_effect=OSError("ADB unavailable")):
+             patch("sys.argv", ["rok_automation", "--test-vip-shop"]), \
+             patch("rok_automation.__main__._build_game", return_value=game), \
+             patch("rok_automation.automation.vip_shop.VipShopRunner.run", autospec=True, side_effect=fail_vip_purchase):
             self.assertEqual(main(), 1)
 
-        folder = self.root / "error" / "mumu-3" / self.folder_name
-        self.assertEqual(len(list(folder.glob("connection - *.png"))), 1)
+        folder = self.root / "error" / "emulator-3" / self.folder_name
+        self.assertEqual(len(list(folder.glob("vip shop - *.png"))), 1)
+
+    def test_core_errors_do_not_create_an_error_directory(self):
+        errors = ErrorScreenshots(None, self.log)
+        for kind in ("alliance res", "connection", "farm", "march", "gmail", "rok switch", "ui"):
+            with self.subTest(kind=kind):
+                self.assertIsNone(errors.save(kind))
+        self.assertFalse((self.root / "error").exists())
+
+    def test_controller_toggle_changes_what_the_running_worker_saves(self):
+        self.assertIn(("opt_error_png", "Save Error PNGs", True), ADDITIONAL_FARMING_OPTIONS)
+        flag = self.state / ERROR_PNG_DISABLED_FILENAME
+        controller = Mock(_instance_index=0)
+        controller._state_path.return_value = flag
+        controller.opt_error_png.get.return_value = False
+        with error_screenshot_run(self.started_at):
+            ROKAutomationApp._on_error_png_toggled(controller)
+            self.assertTrue(flag.is_file())
+            self.assertIsNone(report_failure(None, "forge", log=self.log))
+            self.assertFalse((self.root / "error").exists())
+
+            controller.opt_error_png.get.return_value = True
+            ROKAutomationApp._on_error_png_toggled(controller)
+            saved = report_failure(None, "forge", log=self.log)
+            self.assertTrue(saved.is_file())
+
+            set_error_png_enabled(False, flag)
+            self.assertIsNone(report_failure(None, "city res", log=self.log))
+            self.assertEqual(list(saved.parent.glob("*.png")), [saved])
 
     def test_city_and_forge_failures_keep_their_own_frames(self):
         live = self.root / "emulator_native.png"

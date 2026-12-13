@@ -45,17 +45,22 @@ The worker SHALL record failed enabled daily reward, city resource, and forge ac
 
 ### Requirement: Report timings and failure evidence
 
-The worker SHALL record per-character elapsed time and measured operation timings, and attempt to save the latest available frame when farming fails.
+The worker SHALL record per-character elapsed time and measured operation timings. When **Save Error PNGs** is enabled, it SHALL save failure evidence for Additional Automation Options.
 
 #### Scenario: OCR runs inside detection
 
 - **WHEN** both detection and nested OCR are timed
 - **THEN** the component timing for detection excludes the time assigned to OCR
 
-#### Scenario: Farming fails with a saved frame available
+#### Scenario: An additional automation action fails
 
-- **WHEN** an account exits with a farming error and its capture can be read
-- **THEN** the worker attempts to export `farming_error.png` beside the session capture
+- **WHEN** a failure occurs in an additional automation action and **Save Error PNGs** is enabled
+- **THEN** the worker saves the latest available frame, or a diagnostic image when it has no frame, under `error/<instance>/<run-start>/`
+
+#### Scenario: Error PNGs are disabled
+
+- **WHEN** **Save Error PNGs** is disabled for an instance
+- **THEN** the worker reports failures in the log without exporting an error PNG
 
 ### Requirement: Publish complete JSON saves
 
