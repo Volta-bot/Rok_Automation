@@ -378,6 +378,7 @@ class TestVipShop(unittest.TestCase):
                  patch.object(runner, "_visit_shop", side_effect=fail_purchase), \
                  patch.object(runner, "_close_shop", side_effect=close_shop), \
                  patch("rok_automation.game.error_screenshots.data_root", return_value=Path(directory)), \
+                 patch("rok_automation.game.error_screenshots.error_png_enabled", return_value=True), \
                  errors.activate():
                 for _ in range(2):
                     self.assertEqual(runner.run(), VipShopResult(False, True))
@@ -400,6 +401,7 @@ class TestVipShop(unittest.TestCase):
         with patch.object(runner, "_recover_navigation", return_value=True), \
              patch.object(runner, "_visit_shop", return_value=False), \
              patch.object(runner, "_close_shop", return_value=True) as close_shop, \
+             patch("rok_automation.game.error_screenshots.error_png_enabled", return_value=True), \
              patch("rok_automation.game.error_screenshots._write_unique", side_effect=OSError("disk full")):
             self.assertEqual(runner.run(), VipShopResult(False, True))
         close_shop.assert_called_once_with()

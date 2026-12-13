@@ -1,5 +1,6 @@
 import os
 import tempfile
+import tkinter as tk
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -13,10 +14,10 @@ from rok_automation.automation.city_tasks import CityTaskRunner
 from rok_automation.automation.vip_shop import VipShopResult
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.error_screenshots import (
-    ERROR_PNG_DISABLED_FILENAME, RUN_STARTED_AT_ENV, ErrorScreenshots,
+    ERROR_PNG_FLAG_FILENAME, RUN_STARTED_AT_ENV, ErrorScreenshots,
     error_screenshot_run, report_failure, set_error_png_enabled,
 )
-from rok_automation.ui.app import ADDITIONAL_FARMING_OPTIONS, ROKAutomationApp
+from rok_automation.ui.app import ADDITIONAL_FARMING_OPTIONS, ROKAutomationApp, create_farming_options
 from rok_automation.vision.screen import TemplateHit, cache_captured_frame
 
 
@@ -26,12 +27,14 @@ class TestErrorScreenshots(unittest.TestCase):
         self.root = Path(directory)
         self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=self.root))
         self.state = self.root / "state"
+        self.flag = self.state / ERROR_PNG_FLAG_FILENAME
         self.enterContext(patch.dict(os.environ, {"ROK_STATE_DIR": str(self.state)}))
         self.log = Mock()
         self.started_at = datetime(2026, 12, 12, 18, 19, 53)
         self.folder_name = "2026-12-12_18-19-53"
 
     def test_updates_unknown_identity_and_preserves_original_frame(self):
+        set_error_png_enabled(True, self.flag)
         game = Mock(instance=EmulatorInstance(2, "Test"), screenshot_path=self.root / "live.png")
         frame = np.full((8, 10, 3), 88, dtype=np.uint8)
         cache_captured_frame(game.screenshot_path, frame, memory_only=True)
@@ -48,6 +51,7 @@ class TestErrorScreenshots(unittest.TestCase):
         np.testing.assert_array_equal(decoded, frame)
 
     def test_separates_instances_when_no_game_frame_exists(self):
+        set_error_png_enabled(True, self.flag)
         with error_screenshot_run(self.started_at):
             for index in (0, 1):
                 instance = f"mumu-{index}"
@@ -59,6 +63,7 @@ class TestErrorScreenshots(unittest.TestCase):
                 self.assertGreater(int(image.max()), int(image.min()))
 
     def test_run_folders_are_lazy_and_unique_even_with_the_same_start_time(self):
+        set_error_png_enabled(True, self.flag)
         with error_screenshot_run(self.started_at):
             pass
         self.assertFalse((self.root / "error").exists())
@@ -79,6 +84,7 @@ class TestErrorScreenshots(unittest.TestCase):
         self.assertEqual(later_run.parent.name, f"{self.folder_name} (2)")
 
     def test_worker_uses_the_start_time_passed_by_the_gui(self):
+        set_error_png_enabled(True, self.flag)
         game = Mock(instance=EmulatorInstance(3, "Test"))
 
         def fail_vip_purchase(runner):
@@ -95,6 +101,7 @@ class TestErrorScreenshots(unittest.TestCase):
         self.assertEqual(len(list(folder.glob("vip shop - *.png"))), 1)
 
     def test_core_errors_do_not_create_an_error_directory(self):
+        set_error_png_enabled(True, self.flag)
         errors = ErrorScreenshots(None, self.log)
         for kind in ("alliance res", "connection", "farm", "march", "gmail", "rok switch", "ui"):
             with self.subTest(kind=kind):
@@ -102,27 +109,30 @@ class TestErrorScreenshots(unittest.TestCase):
         self.assertFalse((self.root / "error").exists())
 
     def test_controller_toggle_changes_what_the_running_worker_saves(self):
-        self.assertIn(("opt_error_png", "Save Error PNGs", True), ADDITIONAL_FARMING_OPTIONS)
-        flag = self.state / ERROR_PNG_DISABLED_FILENAME
+        options = create_farming_options(tk.Tcl())
+        self.assertFalse(options["opt_error_png"].get())
+        self.assertNotIn("opt_error_png", {name for name, _, _ in ADDITIONAL_FARMING_OPTIONS})
         controller = Mock(_instance_index=0)
-        controller._state_path.return_value = flag
-        controller.opt_error_png.get.return_value = False
+        controller._state_path.return_value = self.flag
+        controller.opt_error_png = options["opt_error_png"]
         with error_screenshot_run(self.started_at):
-            ROKAutomationApp._on_error_png_toggled(controller)
-            self.assertTrue(flag.is_file())
             self.assertIsNone(report_failure(None, "forge", log=self.log))
             self.assertFalse((self.root / "error").exists())
 
-            controller.opt_error_png.get.return_value = True
+            controller.opt_error_png.set(True)
             ROKAutomationApp._on_error_png_toggled(controller)
+            self.assertTrue(self.flag.is_file())
             saved = report_failure(None, "forge", log=self.log)
             self.assertTrue(saved.is_file())
 
-            set_error_png_enabled(False, flag)
+            controller.opt_error_png.set(False)
+            ROKAutomationApp._on_error_png_toggled(controller)
+            self.assertFalse(self.flag.exists())
             self.assertIsNone(report_failure(None, "city res", log=self.log))
             self.assertEqual(list(saved.parent.glob("*.png")), [saved])
 
     def test_city_and_forge_failures_keep_their_own_frames(self):
+        set_error_png_enabled(True, self.flag)
         live = self.root / "emulator_native.png"
         game = Mock(instance=EmulatorInstance(0, "Test"), screenshot_path=live)
         detector = Mock()

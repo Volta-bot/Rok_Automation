@@ -37,7 +37,7 @@ from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, split_log
 from rok_automation.game.emulators import families, get_family, select_family
 from rok_automation.game.error_screenshots import (
-    ERROR_PNG_DISABLED_FILENAME,
+    ERROR_PNG_FLAG_FILENAME,
     RUN_STARTED_AT_ENV,
     error_png_enabled,
     error_run_start_time,
@@ -72,10 +72,9 @@ from rok_automation.ui.rounded import round_corners
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
 FORGE_MATERIALS = ("Leather", "Iron", "Wood", "Bone")
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
-_ERROR_PNG_LABEL = "Save Error PNGs"
+ERROR_PNG_LABEL = "Save Error PNGs"
 ADDITIONAL_FARMING_OPTIONS = (
     ("opt_vip_shop", _VIP_SHOP_LABEL, False),
-    ("opt_error_png", _ERROR_PNG_LABEL, True),
 )
 
 
@@ -88,10 +87,12 @@ def _load_forge_preference() -> str:
 
 
 def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
-    return {
+    options: dict[str, tk.Variable] = {
         name: tk.BooleanVar(parent, value=default)
         for name, _, default in ADDITIONAL_FARMING_OPTIONS
     }
+    options["opt_error_png"] = tk.BooleanVar(parent, value=False)
+    return options
 
 
 def hide_console_window() -> None:
@@ -996,7 +997,7 @@ class ROKAutomationApp:
             return
         self._instance_index = instance.index
         self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
-        self.opt_error_png.set(error_png_enabled(self._state_path(ERROR_PNG_DISABLED_FILENAME)))
+        self.opt_error_png.set(error_png_enabled(self._state_path(ERROR_PNG_FLAG_FILENAME)))
         self.gmail_state_path = self._base_gmail_state_path if instance.index == 0 else self._state_path("gmail_rotation.json")
         self.session_summary_path = self._base_summary_path if instance.index == 0 else self._state_path("session_summary.json")
         self.daily_reward_flag_path = self._base_daily_path if instance.index == 0 else self._state_path("daily_reward.flag")
@@ -1328,19 +1329,6 @@ class ROKAutomationApp:
             )
             tag.pack(side=tk.LEFT, padx=4)
 
-        tk.Checkbutton(
-            parent,
-            text=_ERROR_PNG_LABEL,
-            variable=self.opt_error_png,
-            font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_PRIMARY,
-            selectcolor=ModernColors.BG_DARK,
-            activebackground=ModernColors.BG_CARD,
-            activeforeground=ModernColors.TEXT_PRIMARY,
-            command=self._on_error_png_toggled,
-        ).pack(anchor="w", pady=(4, 0))
-
         # Temporary Quick Action Buttons (for testing upcoming modules)
         action_lbl = tk.Label(
             parent,
@@ -1465,6 +1453,19 @@ class ROKAutomationApp:
             activeforeground=ModernColors.TEXT_PRIMARY,
         )
         cb_scroll.pack(side=tk.RIGHT, padx=(4, 6))
+
+        tk.Checkbutton(
+            header_bar,
+            text=ERROR_PNG_LABEL,
+            variable=self.opt_error_png,
+            font=("Segoe UI", 9),
+            bg=ModernColors.BG_DARK,
+            fg=ModernColors.TEXT_SECONDARY,
+            selectcolor=ModernColors.BG_CARD,
+            activebackground=ModernColors.BG_DARK,
+            activeforeground=ModernColors.TEXT_PRIMARY,
+            command=self._on_error_png_toggled,
+        ).pack(side=tk.RIGHT, padx=(4, 6))
 
         # Console Text Box with Scrollbar
         console_container = self._rounded_panel(
@@ -1730,7 +1731,7 @@ class ROKAutomationApp:
     def _on_error_png_toggled(self) -> None:
         if self._instance_index is None:
             return
-        flag = self._state_path(ERROR_PNG_DISABLED_FILENAME)
+        flag = self._state_path(ERROR_PNG_FLAG_FILENAME)
         try:
             set_error_png_enabled(self.opt_error_png.get(), flag)
         except OSError as exc:
@@ -2086,7 +2087,7 @@ class ROKAutomationApp:
             return
         cmd.extend(["--emulator-index", str(self._instance_index)])
         try:
-            set_error_png_enabled(self.opt_error_png.get(), self._state_path(ERROR_PNG_DISABLED_FILENAME))
+            set_error_png_enabled(self.opt_error_png.get(), self._state_path(ERROR_PNG_FLAG_FILENAME))
             clear_paused(self._state_path("pause.flag"))
             process = self._spawn_process(cmd)
         except Exception as exc:

@@ -45,7 +45,7 @@ The worker SHALL record failed enabled daily reward, city resource, and forge ac
 
 ### Requirement: Report timings and failure evidence
 
-The worker SHALL record per-character elapsed time and measured operation timings. When **Save Error PNGs** is enabled, it SHALL save failure evidence for Additional Automation Options.
+The worker SHALL record per-character elapsed time and measured operation timings. **Save Error PNGs** SHALL default to off. When enabled, the worker SHALL save failure evidence for Additional Automation Options.
 
 #### Scenario: OCR runs inside detection
 

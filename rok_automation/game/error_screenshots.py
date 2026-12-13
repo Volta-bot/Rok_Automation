@@ -28,7 +28,7 @@ _DEVICE_NAMES = re.compile(r'(?i)^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]
 _active: ContextVar[ErrorScreenshots | None] = ContextVar("error_screenshots", default=None)
 _run: ContextVar[_ErrorRun | None] = ContextVar("error_screenshot_run", default=None)
 RUN_STARTED_AT_ENV = "ROK_RUN_STARTED_AT"
-ERROR_PNG_DISABLED_FILENAME = "error_png.disabled"
+ERROR_PNG_FLAG_FILENAME = "error_png.flag"
 _ADDITIONAL_OPTION_ERRORS = frozenset({
     "daily rewards", "vip rewards", "campaign rewards", "reward exit",
     "city res", "city zoom", "forge", "vip shop", "alliance help",
@@ -38,19 +38,19 @@ _ADDITIONAL_OPTION_ERRORS = frozenset({
 def error_png_enabled(path: Path | None = None) -> bool:
     if path is None:
         state_dir = Path(os.environ.get("ROK_STATE_DIR") or (data_root() / "state"))
-        path = state_dir / ERROR_PNG_DISABLED_FILENAME
+        path = state_dir / ERROR_PNG_FLAG_FILENAME
     try:
-        return not path.is_file()
+        return path.is_file()
     except OSError:
         return False
 
 
 def set_error_png_enabled(enabled: bool, path: Path) -> None:
     if enabled:
-        path.unlink(missing_ok=True)
-    else:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(exist_ok=True)
+    else:
+        path.unlink(missing_ok=True)
 
 
 def _filename_part(value: str, limit: int) -> str:
