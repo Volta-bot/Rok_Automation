@@ -56,11 +56,13 @@ class AllianceResourceTests(unittest.TestCase):
 
     def test_alliance_tag_must_match_current_account_not_chat_or_other_city(self):
         runner = self.runner()
-        runner.words = [('[CHAT]Other', (180, 650, 200, 20), .99),
-                        ('[WRONG]Other', (520, 400, 200, 20), .99),
-                        ('[93DE]Vàng 6 mỏLM', (540, 420, 200, 20), .95)]
-        self.assertEqual(runner._tag('Vàng 6 mỏLM'), '93DE')
-        self.assertIsNone(runner._tag('unreadable'))
+        for x in (193, 540, 989):
+            with self.subTest(city_x=x):
+                runner.words = [('[CHAT]Vàng 6 mỏLM', (180, 650, 200, 20), .99),
+                                ('[WRONG]Other', (520, 400, 200, 20), .99),
+                                ('[93DE]Vàng 6 mỏLM', (x, 300, 200, 20), .95)]
+                self.assertEqual(runner._tag('Vàng 6 mỏLM'), '93DE')
+                self.assertIsNone(runner._tag('unreadable'))
 
     def test_card_resources_are_associated_with_their_coordinates(self):
         runner = self.runner()

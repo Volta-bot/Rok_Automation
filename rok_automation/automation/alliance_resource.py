@@ -455,10 +455,10 @@ class AllianceResourceFarmer:
     def _tag(self, account_name):
         # Read the current city's tag, never one from chat or another city.
         candidates = []
-        for text, bounds, score in self.words:
-            x, y, w, h = bounds
-            fh, fw = self.frame.shape[:2]
-            if not (0.25 < (x + w / 2) / fw < 0.75 and 0.3 < (y + h / 2) / fh < 0.7):
+        frame_height = self.frame.shape[0]
+        for text, (_, y, _, height), score in self.words:
+            # The map can be panned horizontally. Keep the vertical band to exclude chat and HUD text.
+            if not 0.30 < (y + height / 2) / frame_height < 0.70:
                 continue
             match = re.search(r"\[([^\[\]]{1,12})\]", text)
             name = normalized(text.split("]", 1)[-1])
