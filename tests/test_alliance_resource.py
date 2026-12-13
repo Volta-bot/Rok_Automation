@@ -129,6 +129,53 @@ class AllianceResourceTests(unittest.TestCase):
             restored._press_text.assert_not_called()
             self.assertEqual(json.loads(path.read_text())['93DE']['remaining'], 49000000)
 
+    def test_unreadable_tag_checks_current_node_without_sharing_alliance_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'alliance_nodes.json'
+            self.runner(path)._save('93DE', {'coordinates': [12, 34], 'remaining': 49000000, 'building': False})
+            original_cache = path.read_bytes()
+            for remaining, building, expected in ((MIN_REMAINING + 1, False, 1),
+                                                  (MIN_REMAINING, False, 0),
+                                                  (MIN_REMAINING + 1, True, 0)):
+                with self.subTest(remaining=remaining, building=building):
+                    runner = self.runner(path)
+                    self.setup_flow(runner, remaining=remaining, building=building)
+                    runner._tag.return_value = None
+                    self.assertEqual(runner.run('name'), expected)
+                    runner._node.assert_called_once_with(None)
+                    self.assertEqual(runner._click.call_count, expected)
+                    self.assertEqual(path.read_bytes(), original_cache)
+
+    def test_zero_nodes_with_unreadable_tag_skips_without_saving(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'alliance_nodes.json'
+            runner = self.runner(path)
+            self.setup_flow(runner)
+            runner._tag.return_value = None
+            runner.words = [('Trung Tâm Tài Nguyên Liên Minh', (162, 28, 348, 31), .99),
+                            ('0/4', (920, 29, 42, 31), .99)]
+            self.assertEqual(runner.run('name'), 0)
+            self.assertFalse(path.exists())
+            runner._click.assert_not_called()
+            runner._node.assert_not_called()
+
+    def test_unavailable_node_is_shared_for_the_run_and_rechecked_after_restart(self):
+        for remaining, building in ((MIN_REMAINING, False), (MIN_REMAINING + 1, True)):
+            with self.subTest(remaining=remaining, building=building), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'alliance_nodes.json'
+                first = self.runner(path)
+                self.setup_flow(first, remaining=remaining, building=building)
+                with patch('rok_automation.automation.alliance_resource.time.time', return_value=1000):
+                    self.assertEqual(first.run('first character'), 0)
+
+                later = self.runner(path)
+                self.setup_flow(later)
+                with patch('rok_automation.automation.alliance_resource.time.time', return_value=1300):
+                    self.assertEqual(later.run('second character'), 0)
+                    later._node.assert_not_called()
+                    with patch('rok_automation.automation.alliance_resource._ALLIANCE_CHECK_SESSION', 'next worker'):
+                        self.assertEqual(later.run('second character'), 1)
+
     def test_zero_node_counter_is_associated_with_resource_center_header(self):
         runner = self.runner()
         runner.words = [('Tòa nhà lãnh thổ', (100, 200, 300, 30), .99),

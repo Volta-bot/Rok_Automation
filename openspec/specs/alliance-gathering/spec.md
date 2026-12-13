@@ -8,7 +8,7 @@ Optionally send one gathering march to an eligible alliance resource center befo
 
 ### Requirement: Gate alliance gathering by character and march count
 
-The farming worker SHALL attempt alliance gathering only when enabled and a confirmed World Map reports zero of five marches in use. The worker SHALL match an alliance tag to the current governor before using alliance data.
+The farming worker SHALL attempt alliance gathering only when enabled and a confirmed World Map reports zero of five marches in use. The worker SHALL match an alliance tag to the current governor before reading or updating the alliance cache.
 
 #### Scenario: A march is already out
 
@@ -18,7 +18,7 @@ The farming worker SHALL attempt alliance gathering only when enabled and a conf
 #### Scenario: The current alliance tag cannot be read
 
 - **WHEN** the worker cannot match a visible alliance tag to the current governor
-- **THEN** alliance gathering is skipped
+- **THEN** the worker checks the current governor's Alliance Resource Center and attempts the march if the node meets the usual eligibility checks
 
 ### Requirement: Check node eligibility and cache unavailable results
 
@@ -26,12 +26,12 @@ The worker SHALL require readable coordinates and more than 50 million remaining
 
 #### Scenario: A recently checked node is unavailable
 
-- **WHEN** the verified alliance has a cached result less than two minutes old showing construction or at most 50 million remaining
+- **WHEN** the verified alliance has a cached result showing construction or at most 50 million remaining and the result is from this worker run or less than two minutes old
 - **THEN** the worker skips another node lookup for that character
 
 #### Scenario: The resource center shows zero nodes
 
-- **WHEN** the resource-center counter shows `0/4`
+- **WHEN** the resource-center counter shows `0/4` for a verified alliance tag
 - **THEN** the worker records the empty result for that alliance and skips node lookup for matching characters during the same worker run
 
 #### Scenario: A previously eligible node is cached

@@ -58,6 +58,7 @@ class AllianceResourceFarmer:
         self.log = lambda message: log(format_log(message, "Alliance"))
         self.state_path = state_path
         self.march_attempted = False
+        self.current_alliance_tag = None
         self._words = None
         self.button_positions = STATIC_BUTTON_POSITIONS
         self.nodes = {}
@@ -445,7 +446,7 @@ class AllianceResourceFarmer:
         return match.bounds
 
     def _save(self, tag, node):
-        self.nodes[tag] = dict(node, checked_at=time.time())
+        self.nodes[tag] = dict(node, checked_at=time.time(), checked_session=_ALLIANCE_CHECK_SESSION)
         if self.state_path:
             try:
                 write_json(self.state_path, self.nodes)
@@ -501,6 +502,8 @@ class AllianceResourceFarmer:
 
     def run(self, account_name):
         """Return 1 only for a confirmed march; never retry the march button."""
+        self.march_attempted = False
+        self.current_alliance_tag = None
         self.log(f"Starting alliance resource check for {account_name}; reading current alliance tag")
         try:
             result = self._run(account_name)
@@ -509,10 +512,12 @@ class AllianceResourceFarmer:
             return result or 0
         except _AllianceHasNoNode:
             tag = self.current_alliance_tag
-            self._save(tag, {'node_count': 0, 'available': False, 'coordinates': None,
-                             'remaining': 0, 'building': False,
-                             'checked_session': _ALLIANCE_CHECK_SESSION})
-            self.log(f"Alliance [{tag}] resource center shows 0/4: no node; skipping all matching accounts this run")
+            if tag is None:
+                self.log("Current alliance resource center shows 0/4: no node; skipping this account")
+            else:
+                self._save(tag, {'node_count': 0, 'available': False, 'coordinates': None,
+                                 'remaining': 0, 'building': False})
+                self.log(f"Alliance [{tag}] resource center shows 0/4: no node; skipping all matching accounts this run")
             return 0
         except (OSError, RuntimeError, ValueError, cv2.error) as exc:
             self.log(f"Alliance node skipped: {exc}")
@@ -534,22 +539,31 @@ class AllianceResourceFarmer:
     def _run(self, account_name):
         self._capture()
         tag = self._tag(account_name)
-        if not tag:
-            self.log("Alliance node skipped: current account's alliance tag is unreadable")
-            return 0
-        self.log(f"Current account belongs to alliance [{tag}]")
         self.current_alliance_tag = tag
-        cached = self.nodes.get(tag, {})
-        if isinstance(cached, dict) and cached:
-            if cached.get('node_count') == 0 and cached.get('checked_session') == _ALLIANCE_CHECK_SESSION:
-                self.log(f"Alliance [{tag}] has no resource node (0/4); skipping this account")
-                return None
-            self.log(f"Remembered alliance [{tag}] node: {cached.get('coordinates')}, remaining {cached.get('remaining')}")
-            if cached.get('node_count') != 0 and time.time() - cached.get("checked_at", 0) < 120 and (
-                cached.get("building") or isinstance(cached.get("remaining"), int) and cached["remaining"] <= MIN_REMAINING
+        alliance_label = f"Alliance [{tag}]" if tag else "Current alliance"
+        if tag:
+            self.log(f"Current account belongs to alliance [{tag}]")
+        else:
+            self.log("Alliance tag unreadable; checking the current account's Alliance Resource Center directly")
+
+        cached = self.nodes.get(tag) if tag else None
+        if not isinstance(cached, dict):
+            cached = {}
+        if cached:
+            checked_this_run = cached.get("checked_session") == _ALLIANCE_CHECK_SESSION
+            checked_at = cached.get("checked_at")
+            recently_checked = isinstance(checked_at, (int, float)) and time.time() - checked_at < 120
+            remaining = cached.get("remaining")
+            if cached.get("node_count") == 0:
+                if checked_this_run:
+                    self.log(f"{alliance_label} has no resource node (0/4); skipping this account")
+                    return None
+            elif (checked_this_run or recently_checked) and (
+                cached.get("building") or isinstance(remaining, int) and remaining <= MIN_REMAINING
             ):
-                self.log("Alliance node skipped: recently checked node is unavailable")
+                self.log(f"{alliance_label} node is under construction or at/below 50 million; skipping this account")
                 return None
+            self.log(f"Remembered alliance [{tag}] node: {cached.get('coordinates')}, remaining {remaining}")
 
         def menu_toggle():
             h, w = self.frame.shape[:2]
@@ -566,14 +580,15 @@ class AllianceResourceFarmer:
         self._press_once("nhan", area=(.65, .1, .9, .27), already_done=lambda: not self._claim_ready())
         self._press_once("trung tam tai nguyen", already_done=self._resource_cards_visible)
         self._check_resource_center_count()
-        node, bounds = self._find_alliance_node(cached.get("coordinates") if isinstance(cached, dict) else None)
+        node, _ = self._find_alliance_node(cached.get("coordinates"))
         if not node:
             self.log("Alliance node skipped: remaining resources or node coordinates unreadable")
             return 0
-        self._save(tag, node)
-        self.log(f"Alliance [{tag}] node {node['coordinates']}: remaining {node['remaining']}, under construction: {node['building']}")
+        if tag:
+            self._save(tag, node)
+        self.log(f"{alliance_label} node {node['coordinates']}: remaining {node['remaining']}, under construction: {node['building']}")
         if node["building"] or node["remaining"] is None or node["remaining"] <= MIN_REMAINING:
-            self.log(f"Alliance [{tag}] node unavailable or at/below 50 million; continuing normal farming")
+            self.log(f"{alliance_label} node unavailable or at/below 50 million; continuing normal farming")
             return None
         self.log("Opening alliance node coordinates")
         if not self._verified_action("open alliance node coordinates", lambda: self._node(node['coordinates'])[1], self._world_visible):
@@ -604,7 +619,7 @@ class AllianceResourceFarmer:
         for attempt in range(ACTION_ATTEMPTS):
             self._capture()
             if self._world_visible():
-                self.log(f"Sent one alliance gathering march for [{tag}]")
+                self.log(f"Sent one gathering march to {alliance_label}")
                 return 1
             self.log(f"Checking march result: {attempt + 1}/{ACTION_ATTEMPTS}; not sending another march")
             self.game.wait(.3)
