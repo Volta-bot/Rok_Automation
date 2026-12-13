@@ -170,7 +170,7 @@ class AllianceResourceTests(unittest.TestCase):
 
                 later = self.runner(path)
                 self.setup_flow(later)
-                with patch('rok_automation.automation.alliance_resource.time.time', return_value=1300):
+                with patch('rok_automation.automation.alliance_resource.time.time', return_value=1001):
                     self.assertEqual(later.run('second character'), 0)
                     later._node.assert_not_called()
                     with patch('rok_automation.automation.alliance_resource._ALLIANCE_CHECK_SESSION', 'next worker'):
@@ -188,7 +188,7 @@ class AllianceResourceTests(unittest.TestCase):
         runner.words.pop()
         self.assertIsNone(runner._resource_center_count())
 
-    def test_zero_nodes_saved_by_alliance_and_reused_after_two_minutes(self):
+    def test_zero_nodes_saved_by_alliance_and_rechecked_in_a_new_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'alliance_nodes.json'
             runner = self.runner(path)
@@ -216,6 +216,11 @@ class AllianceResourceTests(unittest.TestCase):
             other._tag.return_value = 'OTHER'
             other.run('different alliance character')
             other._press_text.assert_called()
+
+            with patch('rok_automation.automation.alliance_resource._ALLIANCE_CHECK_SESSION', 'next worker'):
+                restarted = self.runner(path)
+                self.setup_flow(restarted)
+                self.assertEqual(restarted.run('first character'), 1)
 
     def test_node_search_stops_at_zero_counter_without_scroll_retries(self):
         from rok_automation.automation.alliance_resource import _AllianceHasNoNode

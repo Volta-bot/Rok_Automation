@@ -550,19 +550,14 @@ class AllianceResourceFarmer:
         if not isinstance(cached, dict):
             cached = {}
         if cached:
-            checked_this_run = cached.get("checked_session") == _ALLIANCE_CHECK_SESSION
-            checked_at = cached.get("checked_at")
-            recently_checked = isinstance(checked_at, (int, float)) and time.time() - checked_at < 120
             remaining = cached.get("remaining")
-            if cached.get("node_count") == 0:
-                if checked_this_run:
+            if cached.get("checked_session") == _ALLIANCE_CHECK_SESSION:
+                if cached.get("node_count") == 0:
                     self.log(f"{alliance_label} has no resource node (0/4); skipping this account")
                     return None
-            elif (checked_this_run or recently_checked) and (
-                cached.get("building") or isinstance(remaining, int) and remaining <= MIN_REMAINING
-            ):
-                self.log(f"{alliance_label} node is under construction or at/below 50 million; skipping this account")
-                return None
+                if cached.get("building") or isinstance(remaining, int) and remaining <= MIN_REMAINING:
+                    self.log(f"{alliance_label} node is under construction or at/below 50 million; skipping this account")
+                    return None
             self.log(f"Remembered alliance [{tag}] node: {cached.get('coordinates')}, remaining {remaining}")
 
         def menu_toggle():

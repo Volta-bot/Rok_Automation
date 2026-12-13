@@ -24,10 +24,15 @@ The farming worker SHALL attempt alliance gathering only when enabled and a conf
 
 The worker SHALL require readable coordinates and more than 50 million remaining resources on a node whose card shows it is available and out of construction.
 
-#### Scenario: A recently checked node is unavailable
+#### Scenario: The node was found unavailable in this run
 
-- **WHEN** the verified alliance has a cached result showing construction or at most 50 million remaining and the result is from this worker run or less than two minutes old
+- **WHEN** the verified alliance has a result from this worker run showing construction or at most 50 million remaining
 - **THEN** the worker skips another node lookup for that character
+
+#### Scenario: A new worker starts
+
+- **WHEN** the first eligible character in an alliance is reached in a new worker run
+- **THEN** the worker checks the node's current status, even if the previous worker found it unavailable
 
 #### Scenario: The resource center shows zero nodes
 
