@@ -6,14 +6,16 @@ ROKauto is a Windows desktop automation tool for **Rise of Kingdoms** on **MuMu 
 
 - **State-driven farming:** Detects the current screen, navigates between the city, map, search, resource node and troop screens, and recovers from missed actions or unexpected dialogs. It reads the march counter and fills available slots, up to five armies.
 - **Menu rescans:** When an expected screen is missing, allow an initial scan plus at least five fresh rescans before giving up, even if capture/OCR has exhausted the timeout. This applies to farming, daily rewards, account/Gmail navigation, alliance navigation and forge menus. Rescans do not mean repeating a click. Recognized accidental mailboxes are closed before retrying the interrupted resource search.
+- **MuMu ads:** Startup and automation close recognized MuMu ads by matching the **Remove Ads** label and tapping the adjacent **X**. The worker captures the screen again before continuing.
 - **Resource selection:** Recognizes Vietnamese and English resource keywords in governor names. Without a keyword it selects the lowest readable top-bar stockpile; if none are readable, it uses a weighted random choice favoring gold.
 - **Node search:** Searches levels 8 down to 5, falls back to other resources, avoids green incoming routes and duplicate coordinates, and remembers recently farmed nodes across cycles for 30 minutes. Run summaries estimate yields from dispatched resource types and levels.
 - **Character and Gmail rotation:** Traverses starred characters and switches through signed-in Gmail accounts. Rotation progress is saved and can be resumed after interruption. A successfully completed full Gmail run automatically resets its run and character progress for the next run; stopped or failed runs retain their progress. The GUI can maintain a signed-in account list, mark accounts complete, remove entries and reset run progress.
 - **Daily rewards:** Optionally claims available VIP points, the free VIP chest and the campaign chest, handling already-claimed rewards and common dialogs.
 - **City tasks:** The GUI can collect visible ready Food, Wood, Stone and Gold icons after a small zoom out. It can also claim a ready forge output and select Leather, Iron, Wood or Bone for production, whether or not an output was ready. Enabled city tasks run after farming each account, or immediately on the current account when farming is disabled.
+- **Alliance Help:** Enable the checkbox in **Additional Automation Options** to tap the handshake once after farming returns to City, before resource collection or forging. The **Alliance Help** test action checks the current City or World Map view while idle, even with the checkbox off, and skips the tap if the icon is absent.
 - **Background operation:** Screenshots use MuMu's native renderer when available, checked against an ADB screenshot at startup; capture falls back to ADB if necessary. Taps use MuMu's local ADB connection, so the host mouse is not moved and the emulator can be covered. Captures are normalized to 1280×720, with corresponding coordinate mapping for input. Capture latency is measured to scale timeouts, and ADB input retries after reconnection.
 - **Farming capture and recognition:** Uses the capture, search-result waiting and troop-dispatch flow from checkpoint `39fbf4e`. Every capture writes a canonical PNG and every new army reads a fresh screen. Search levels are read from the active resource slider and verified after each adjustment.
-- **Control center:** Start, pause and stop a run, choose the account scope and optional tasks, view logs and resource totals, and run screenshot, screen-detection and stockpile diagnostics. Alliance help/technology and troop training are marked as planned, not implemented.
+- **Control center:** Start, pause and stop a run, choose the account scope and optional tasks, view logs and resource totals, and run screenshot, screen-detection and stockpile diagnostics. Troop training is marked as planned.
 
 ## Requirements and setup
 
@@ -30,6 +32,12 @@ python -m pip install -e .
 Start MuMu and open the game, then launch `run_gui.vbs` or `run_gui.bat`. Select a MuMu instance in the GUI before running a task. Instance names are read from MuMu; Refresh rediscovers instances. Each instance has its own saved account list and progress. The previous list and progress remain with instance #0. Open another GUI window to run a different instance; an instance can only have one active GUI worker at a time. Accounts are added manually or learned during rotation, not automatically read from Android on selection. `run.bat` offers a menu for the GUI or CLI farming.
 
 Click **Help** at the far left below the title, or press **F1**, to open the in-app guide. It covers setup, run controls, account rotation, optional tasks, diagnostics, and less obvious actions such as the Gmail-only cycle and the idle Skip tests.
+
+### Master Controller
+
+Double-click `run_master.bat` to start several instances from one window. All discovered MuMu instances are checked initially. Uncheck any you want to skip, set the farming options, then click **Start**. The master opens the selected emulators as needed, waits for Android, opens Rise of Kingdoms, and starts automation in a separate Single Controller for each instance.
+
+Each Single Controller has its own controls, account list, and console. You can close the master while its Single Controllers keep running. When Rise of Kingdoms is installed in both editions, startup opens the Vietnamese Gamota edition.
 
 ## Portable Windows release
 
@@ -90,6 +98,7 @@ python -m rok_automation --city-tasks-only
 python -m rok_automation --screenshot artifacts/mumu.png
 python -m rok_automation --detect-screen
 python -m rok_automation --check-stockpiles
+python -m rok_automation --test-alliance-help
 
 # Select a MuMu instance or specify an ADB client/device
 python -m rok_automation --farm --emulator-index 0

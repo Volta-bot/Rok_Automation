@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from rok_automation.automation.account_switcher import AccountSwitcher, AccountTraversal
-from rok_automation.vision.screen import ScreenState
+from rok_automation.vision.screen import ScreenDetection, ScreenState
 
 
 class AccountLoginRecoveryTests(unittest.TestCase):
@@ -83,7 +83,21 @@ class AccountLoginRecoveryTests(unittest.TestCase):
             self.switcher._wait_for_game('target')
         self.assertEqual(self.game.click.call_count, 2)
         self.game.click.assert_called_with(self.yes_bounds, 'frame')
-        self.switcher.detector.detect.assert_called_once()
+
+    def test_load_wait_leaves_loading_frames_untouched_until_city_appears(self):
+        self.switcher.detector.detect.side_effect = [
+            ScreenDetection(ScreenState.LOADING, 0.97, 'loading logo'),
+            ScreenDetection(ScreenState.LOADING, 0.97, 'loading logo'),
+            ScreenDetection(ScreenState.CITY, 0.99, 'city build button'),
+        ]
+        with patch.object(self.switcher, '_find_login_confirmation_yes', return_value=None) as check_yes, \
+             patch.object(self.switcher, '_find_dialog_confirmation', return_value=None), \
+             patch.object(self.switcher, '_character_list_is_open', return_value=False):
+            self.switcher._wait_for_game('target')
+        self.assertEqual(self.switcher._capture.call_count, 3)
+        self.assertEqual(self.game.wait.call_count, 2)
+        check_yes.assert_called_once()
+        self.game.click.assert_not_called()
 
 
 if __name__ == '__main__':

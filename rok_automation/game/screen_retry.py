@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 
 MIN_SCREEN_RESCANS = 5
 MIN_SCREEN_SCANS = 1 + MIN_SCREEN_RESCANS
+ACCOUNT_LOAD_TIMEOUT = 180.0
 
 
 def screen_scan_attempts(deadline: float, *, clock: Callable[[], float]) -> Iterator[int]:

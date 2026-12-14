@@ -12,7 +12,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from rok_automation.game.screen_retry import screen_scan_attempts
+from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT, screen_scan_attempts
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import back_out_of_unknown_menu, close_mailbox
@@ -26,7 +26,6 @@ from rok_automation.vision.screen import (
 
 
 _OPEN_MENU_TIMEOUT = 15.0
-_ACCOUNT_LOAD_TIMEOUT = 180.0
 _MAX_SCROLLS = 32
 _MAX_ACTION_ATTEMPTS = 5
 _ACTION_RETRY_DELAY = 0.20
@@ -164,12 +163,14 @@ class AccountSwitcher:
 
     def switch_to_next(self, traversal: AccountTraversal, *, on_initialized=None,
                        resume_target: int | None = None,
-                       completed_index: int | None = None) -> str | None:
+                       completed_index: int | None = None,
+                       observe_only: bool = False) -> str | None:
         """Continue from an endpoint, or start a middle run at its closest end.
 
         The first account proceeds downward and the last proceeds upward.
         A middle account is already farmed before initialization, so jump to
         the nearest end (top on a tie) and skip it during the remaining pass.
+        With observe_only, locate the active character and leave the list open.
         """
 
         self._open_character_list()
@@ -320,6 +321,9 @@ class AccountSwitcher:
             initial_index = (traversal.skipped_index if traversal.skipped_index is not None
                              else traversal.current_index)
             on_initialized(initial_index, traversal.total_accounts, traversal.direction)
+
+        if observe_only:
+            return None
 
         if target_index is None:
             self._log(
@@ -658,6 +662,12 @@ class AccountSwitcher:
         Checks from the deepest modal back to the base map/city screen so an
         open modal always takes priority over background UI.
         """
+
+        loading = self.detector.detect(
+            screenshot, read_account=False, candidate_states={ScreenState.LOADING},
+        )
+        if loading.state is ScreenState.LOADING:
+            return "loading", None, loading.confidence
 
         login_yes = self._find_login_confirmation_yes(frame)
         if login_yes is not None:
@@ -1378,12 +1388,26 @@ class AccountSwitcher:
         )
 
     def _wait_for_game(self, expected_name: str) -> None:
-        deadline = time.monotonic() + _ACCOUNT_LOAD_TIMEOUT
+        deadline = time.monotonic() + ACCOUNT_LOAD_TIMEOUT
         next_progress_log = time.monotonic() + 15.0
         reported_character_list = False
         confirmations = 0
         for _scan in screen_scan_attempts(deadline, clock=time.monotonic):
+            if time.monotonic() >= next_progress_log:
+                self._log(f"Still waiting for {expected_name} to load")
+                next_progress_log = time.monotonic() + 15.0
             screenshot, frame = self._capture()
+            detection = self.detector.detect(
+                screenshot,
+                read_account=False,
+                candidate_states={
+                    ScreenState.CITY, ScreenState.WORLD_MAP, ScreenState.MAILBOX, ScreenState.LOADING,
+                },
+            )
+            if detection.state is ScreenState.LOADING:
+                self.game.wait(max(0.20, self.game.timing.poll_interval))
+                continue
+
             login_yes = self._find_login_confirmation_yes(frame)
             if login_yes is not None:
                 confirmations += 1
@@ -1415,20 +1439,12 @@ class AccountSwitcher:
                 self.game.wait(max(0.20, self.game.timing.poll_interval))
                 continue
 
-            detection = self.detector.detect(
-                screenshot,
-                read_account=False,
-                candidate_states={ScreenState.CITY, ScreenState.WORLD_MAP, ScreenState.MAILBOX},
-            )
             if detection.state is ScreenState.MAILBOX:
                 self._dismiss_mailbox(screenshot)
                 continue
             if detection.state in {ScreenState.CITY, ScreenState.WORLD_MAP}:
                 self._log(f"RoK {detection.state.value} loaded for {expected_name}")
                 return
-            if time.monotonic() >= next_progress_log:
-                self._log(f"Still waiting for {expected_name} to load")
-                next_progress_log = time.monotonic() + 15.0
             self.game.wait(max(0.20, self.game.timing.poll_interval))
         raise RuntimeError(
             f"Timed out waiting for {expected_name!r} to load; "

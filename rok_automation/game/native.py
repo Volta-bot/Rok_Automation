@@ -21,6 +21,7 @@ from rok_automation.game.emulators import (
 )
 from rok_automation.game.frame import normalize_capture
 from rok_automation.game.interface import TimingConfig
+from rok_automation.game.mumu_ads import capture_without_mumu_ad
 from rok_automation.vision.screen import cache_captured_frame
 from rok_automation.performance import timed
 from rok_automation.runtime import data_root
@@ -96,6 +97,8 @@ def _matching_displays(native_frame, adb_frame) -> bool:
 class NativeInterface(AdbInput):
     """Capture frames and send input over ADB."""
 
+    dismiss_mumu_ads = False
+
     def __init__(
         self,
         *,
@@ -163,12 +166,14 @@ class NativeInterface(AdbInput):
 
         was_native = isinstance(self.source, FallbackFrameSource) and self.source.primary is not None
         started = time.perf_counter()
-        frame = self._capture_with_recovery()
+        normalized = (
+            capture_without_mumu_ad(self._capture_normalized, self.tap, self.wait, self.log)
+            if self.dismiss_mumu_ads else self._capture_normalized()
+        )
         if was_native and self.source.primary is None:
             self.timing = replace(self.timing, capture_latency=time.perf_counter() - started)
             if self.log is not None:
                 self.log(f"Screen timeouts scaled {self.timeout_scale:.1f}x for ADB capture")
-        normalized = normalize_capture(frame)
         destination = self.screenshot_path.expanduser()
         destination.parent.mkdir(parents=True, exist_ok=True)
         resolved = destination.resolve()
@@ -176,6 +181,9 @@ class NativeInterface(AdbInput):
             raise OSError(f"Could not save screenshot: {resolved}")
         cache_captured_frame(resolved, normalized)
         return resolved
+
+    def _capture_normalized(self):
+        return normalize_capture(self._capture_with_recovery())
 
 
 def create_native_interface(

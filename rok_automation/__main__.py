@@ -210,6 +210,10 @@ def main() -> int:
         help="buy the designated VIP blueprint chest on the current character and exit",
     )
     parser.add_argument(
+        "--test-alliance-help", action="store_true",
+        help="tap the Alliance Help handshake once if visible in the current City or World Map view",
+    )
+    parser.add_argument(
         "--test-forge-material", choices=("Leather", "Iron", "Wood", "Bone"),
         help="test forge production of the selected material on the current account",
     )
@@ -311,6 +315,18 @@ def _run_worker(args) -> int:
 
 
 def _run_game_command(game, args) -> int:
+    if args.test_alliance_help:
+        from rok_automation.automation.alliance_help import run_alliance_help
+
+        try:
+            game.dismiss_mumu_ads = True
+            run_alliance_help(game, ScreenDetector(), log=print, allow_world_map=True)
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"[Error] Alliance Help test stopped: {exc}")
+            report_failure(game, "alliance help", reason=str(exc))
+            return 1
+        return 0
+
     if args.test_vip_shop:
         from rok_automation.automation.vip_shop import VipShopRunner
 
@@ -413,6 +429,7 @@ def _run_game_command(game, args) -> int:
                 else:
                     print("Armies already marching: not recognized")
 
+    game.dismiss_mumu_ads = True
     if args.cycle_gmail_only:
         from rok_automation.automation.gmail_cycle import cycle_gmail_accounts
         try:

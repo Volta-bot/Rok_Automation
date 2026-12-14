@@ -1,4 +1,4 @@
-"""Discover MuMu Player instances and their local ADB ports."""
+"""Discover and launch MuMu Player instances."""
 
 from __future__ import annotations
 
@@ -43,7 +43,10 @@ _ADB_LOCATIONS = (
 )
 
 
-@register
+class MuMuInitializationError(EmulatorError):
+    """MuMuManager could not initialize its emulator API."""
+
+
 class MuMuFamily(EmulatorFamily):
     """MuMu Player 12."""
 
@@ -96,6 +99,32 @@ class MuMuFamily(EmulatorFamily):
                     return candidate.parent
         raise EmulatorError("Could not find MuMuManager.exe.")
 
+    def launch_instance(self, index: int) -> None:
+        """Ask MuMuManager to open a specific emulator."""
+        manager = self.manager_path() / "MuMuManager.exe"
+        try:
+            result = run_hidden(
+                [str(manager), "control", "-v", str(index), "launch"],
+                cwd=manager.parent,
+                capture_output=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise EmulatorError(f"Could not start MuMu #{index}: {exc}") from exc
+        output = result.stdout.decode("utf-8", "replace").strip()
+        try:
+            status = json.loads(output)
+        except ValueError:
+            status = None
+        if isinstance(status, dict) and status.get("errcode"):
+            error = str(status.get("errmsg") or status["errcode"])
+        elif result.returncode:
+            error = result.stderr.decode("utf-8", "replace").strip() or output or str(result.returncode)
+        else:
+            return
+        error_type = MuMuInitializationError if "nemu-api init failed" in error.casefold() else EmulatorError
+        raise error_type(f"Could not start MuMu #{index}: {error}")
+
     def adb_port(self, index: int) -> int | None:
         """Ask MuMuManager which ADB port an instance listens on."""
 
@@ -132,11 +161,13 @@ class MuMuFamily(EmulatorFamily):
                     continue
                 try:
                     data = json.loads(config.read_text(encoding="utf-8-sig"))
-                    port = int(data["vm"]["nat"]["port_forward"]["adb"]["host_port"])
-                    if not 1024 < port < 65536:
-                        continue
-                except (OSError, ValueError, TypeError, KeyError):
+                except (OSError, ValueError):
                     continue
+                try:
+                    port = int(data["vm"]["nat"]["port_forward"]["adb"]["host_port"])
+                except (ValueError, TypeError, KeyError):
+                    port = 0
+                has_port = 1024 < port < 65536
                 index = int(match.group(1))
                 name = f"MuMu Player {index}"
                 try:
@@ -147,7 +178,8 @@ class MuMuFamily(EmulatorFamily):
                     pass
                 instances.append(EmulatorInstance(
                     index=index, name=name,
-                    running=self._port_is_open(port), details={"adb_port": str(port)},
+                    running=has_port and self._port_is_open(port),
+                    details={"adb_port": str(port)} if has_port else {},
                 ))
         if instances:
             return sorted(instances, key=lambda item: item.index)
@@ -230,3 +262,6 @@ class MuMuFamily(EmulatorFamily):
         if root is None:
             raise EmulatorError("Could not determine the MuMu installation folder")
         return MuMuFrameSource(root, library, instance.index)
+
+
+mumu = register(MuMuFamily())

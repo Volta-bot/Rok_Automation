@@ -47,6 +47,7 @@ _PINNED_COORDINATES: dict[tuple[int, int, str], tuple[int, int, int, int]] = {}
 # Countdown timer pattern (e.g. "09:23:34" or "10:38") indicating collected rewards.
 _TIMER_REGEX = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 _MENU_SETTLE_DELAY = 0.45
+_CITY_VIEW_SETTLE_DELAY = 1.0
 _VIP_CHEST_CLAIM_DELAY = 2.0
 _CAMPAIGN_CHEST_CLAIM_DELAY = 1.0
 _CAMPAIGN_SCREENS = frozenset({ScreenState.CHIEN_DICH, ScreenState.CHINH_PHAT})
@@ -301,8 +302,16 @@ class DailyRewardClaimer:
                 if toggle is not None:
                     template, hit = toggle
                     self._log(f"Returning to City with {template.stem} (match={hit.confidence:.3f})")
-                    self._click(hit.bounds, screenshot)
+                    self._click(hit.bounds, screenshot, settle_delay=_CITY_VIEW_SETTLE_DELAY)
                     presses += 1
+                    if self._wait_for_condition(
+                        lambda path, _frame, _size: self.detector.detect(
+                            path, read_account=False, resource_details=frozenset(),
+                        ).state is ScreenState.CITY,
+                        timeout=1.5,
+                    ):
+                        self._log(f"City view confirmed after {presses} navigation press(es).")
+                        return True
                 else:
                     self._log("World Map detected; waiting for a fortress or map button...")
                     self.game.wait(1.0)

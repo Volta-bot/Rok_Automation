@@ -1,11 +1,22 @@
-"""Per-character failures for the farming session summary."""
+"""Saved farming totals and character failures shared by the worker and UI."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Iterator
 
 from rok_automation.automation.gmail_switcher import GmailIdentity
+from rok_automation.logic.resource_selector import Resource, SearchTarget
+
+
+SESSION_SUMMARY_PATH_ENV = "ROK_SESSION_SUMMARY_PATH"
+DEFAULT_SESSION_SUMMARY_PATH = Path(
+    os.environ.get(SESSION_SUMMARY_PATH_ENV)
+    or Path(os.environ.get("ROK_STATE_DIR", "state")) / "session_summary.json"
+)
 
 
 @dataclass
@@ -22,6 +33,63 @@ class CharacterFailure:
             "index": self.index,
             "actions": self.actions,
         }
+
+
+@dataclass
+class SessionSummary:
+    targets: list[SearchTarget] = field(default_factory=list)
+    character_failures: list[CharacterFailure] = field(default_factory=list)
+    status: str | None = None
+    completed_target_count: int = 0
+
+    @property
+    def current_run_targets(self) -> list[SearchTarget]:
+        return self.targets[self.completed_target_count:]
+
+    @property
+    def current_run_failures(self) -> list[CharacterFailure]:
+        return [] if self.status == "complete" else self.character_failures
+
+    @classmethod
+    def load(cls, path: Path | None) -> SessionSummary:
+        if path is None:
+            return cls()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return cls()
+        try:
+            targets = [
+                SearchTarget(Resource(entry["resource"]), entry["level"])
+                for entry in data.get("targets", [])
+            ]
+            failures = [
+                CharacterFailure(
+                    name=entry["name"],
+                    gmail=GmailIdentity.from_dict(entry.get("gmail")),
+                    index=entry.get("index"),
+                    actions=entry["actions"],
+                )
+                for entry in data.get("character_failures", [])
+            ]
+            status = data.get("status")
+            # Older reports may include a prefix of marches from completed runs.
+            completed_target_count = (
+                len(targets) if status == "complete" else data.get("completed_target_count", 0)
+            )
+            if type(completed_target_count) is not int or not 0 <= completed_target_count <= len(targets):
+                raise ValueError("Invalid completed target count")
+            if any(type(target.level) is not int for target in targets) or any(
+                not isinstance(failure.name, str)
+                or (failure.index is not None and type(failure.index) is not int)
+                or not isinstance(failure.actions, list)
+                or not all(isinstance(action, str) for action in failure.actions)
+                for failure in failures
+            ):
+                raise ValueError("Invalid target or character failure")
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid farming summary in {path}") from exc
+        return cls(targets, failures, status, completed_target_count)
 
 
 def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:

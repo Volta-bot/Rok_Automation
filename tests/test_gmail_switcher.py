@@ -63,7 +63,7 @@ class TestGmailLoginSettle(unittest.TestCase):
             ("character_list", None, 1.0),
             ("governor_profile", (2, 2, 20, 20), 1.0),
             ("login_confirmation", yes, 0.95),
-            ("map_or_city", None, 1.0),
+            ("loading", None, 0.97),
         ])
         switcher.rok_menus._wait_for_game = MagicMock()
         switcher._close_lilith_ui = MagicMock()
@@ -212,6 +212,32 @@ class TestRedesignedUserCenter(unittest.TestCase):
             switcher._close_lilith_ui(Path("center.png"),
                                       _LilithScreen(state="user_center", user_center_close=back))
         self.assertEqual(game.clicks, [back, (1200, 10, 35, 35), (1200, 10, 35, 35)])
+
+    def test_observing_gmail_can_open_characters_directly_from_settings(self):
+        game = DummyGame()
+        game.timing = MagicMock()
+        game.timing.scaled = lambda seconds: seconds
+        switcher = GmailSwitcher(game, MagicMock(), log=lambda _: None)
+        identity = GmailIdentity(email="example@gmail.com")
+        popup_close = (900, 260, 32, 32)
+        center_close = (24, 10, 38, 40)
+        characters = (750, 350, 80, 80)
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        popup = _LilithScreen(state="dropdown_open", popup_close=popup_close)
+        center = _LilithScreen(state="user_center", current=identity, user_center_close=center_close)
+        settings_state = ("settings_menu", characters, 1.0)
+        with patch.object(switcher, "_capture", return_value=(Path("screen.png"), frame)), \
+             patch.object(switcher, "_read_lilith_screen", side_effect=[popup, center, None]), \
+             patch.object(switcher, "_read_user_center", return_value=center), \
+             patch.object(switcher.rok_menus, "_capture", return_value=(Path("screen.png"), frame)), \
+             patch.object(switcher.rok_menus, "_detect_menu_state", side_effect=[
+                 settings_state, settings_state, ("character_list", None, 1.0),
+             ]), \
+             patch.object(switcher.rok_menus, "_wait_for_menu_state_change"):
+            result = switcher.switch_to_next(GmailRotation(), observe_only=True, keep_settings_open=True)
+            self.assertEqual(result.identity, identity)
+            self.assertEqual(switcher.rok_menus._open_character_list(), "character_list")
+        self.assertEqual(game.clicks, [popup_close, center_close, characters])
 
     def test_close_retries_and_stops_if_menu_does_not_close(self):
         game = DummyGame()

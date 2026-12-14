@@ -23,6 +23,22 @@ VIP_SHOP_FLAG_FILENAME = "vip_shop.flag"
 DEFAULT_VIP_SHOP_FLAG_PATH = _STATE_DIR / VIP_SHOP_FLAG_FILENAME
 DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
 DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
+DEFAULT_ALLIANCE_HELP_FLAG_PATH = _STATE_DIR / "alliance_help.flag"
+
+
+def alliance_help_enabled(path: Path = DEFAULT_ALLIANCE_HELP_FLAG_PATH) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def set_alliance_help(enabled: bool, path: Path = DEFAULT_ALLIANCE_HELP_FLAG_PATH) -> None:
+    if enabled:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("enabled", encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
 
 
 def alliance_resource_enabled(path: Path | None = DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH) -> bool:

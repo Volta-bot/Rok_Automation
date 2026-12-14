@@ -1,0 +1,118 @@
+"""Exercise the desktop handoff with the real Single Controller and mocked I/O."""
+
+import tempfile
+import time
+import tkinter as tk
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from rok_automation.game.emulators import EmulatorError, EmulatorInstance
+from rok_automation.ui.app import ROKAutomationApp
+from rok_automation.ui.master import MasterController
+
+
+class TestMasterController(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+            self.root.withdraw()
+        except tk.TclError:
+            self.skipTest("Tkinter display not available")
+        self.state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.instances = [EmulatorInstance(index, f"Farm {index}") for index in (0, 1, 9, 12)]
+        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances):
+            self.master = MasterController(self.root)
+            self._wait_until(lambda: not self.master.refreshing)
+        self.addCleanup(self._close_windows)
+
+    def _close_windows(self):
+        for controller in list(self.master.controllers.values()):
+            controller._current_process = None
+            controller.on_close()
+        if not self.master.closed:
+            self.master.close()
+        else:
+            self.root.update_idletasks()
+
+    def _wait_until(self, condition):
+        deadline = time.monotonic() + 4
+        while not condition() and time.monotonic() < deadline:
+            self.root.update()
+            time.sleep(0.01)
+        self.assertTrue(condition())
+
+    def _create_single(self, window, **options):
+        return ROKAutomationApp(
+            window,
+            session_summary_path=self.state / "session_summary.json",
+            daily_reward_flag_path=self.state / "daily_reward.flag",
+            gmail_state_path=self.state / "gmail_rotation.json",
+            signed_in_accounts_path=self.state / "signed_in_gmail_accounts.json",
+            **options,
+        )
+
+    def test_launches_selected_instances_and_copies_options_before_start(self):
+        self.assertEqual(list(self.master.rows), [0, 1, 9, 12])
+        self.assertTrue(all(row.selected.get() for row in self.master.rows.values()))
+        self.master.rows[1].selected.set(False)
+        self.master.options["opt_switch_gmail"].set(False)
+        self.master.options["opt_daily_reward"].set(True)
+        self.master.options["opt_auto_forge"].set(True)
+        self.master.options["opt_forge_material"].set("Iron")
+
+        def prepare(family, instance, report):
+            if instance.index == 9:
+                raise EmulatorError("Rise of Kingdoms was not found on this emulator.")
+            return f"127.0.0.1:{16384 + instance.index}"
+
+        with patch("rok_automation.ui.master.ROKAutomationApp", side_effect=self._create_single), \
+             patch("rok_automation.ui.master.prepare_rok_instance", side_effect=prepare) as prep, \
+             patch.object(ROKAutomationApp, "_spawn_process", return_value=MagicMock()) as spawn, \
+             patch.object(ROKAutomationApp, "_run_subprocess_worker"):
+            self.master.start()
+            self.master.options["opt_forge_material"].set("Wood")
+            self.master.start()
+            self._wait_until(lambda: not self.master.pending)
+
+        self.assertEqual({call.args[1].index for call in prep.call_args_list}, {0, 9, 12})
+        self.assertEqual(prep.call_count, 3)
+        self.assertEqual(sorted(call.args[0][-1] for call in spawn.call_args_list), ["0", "12"])
+        self.assertTrue(all("--no-switch-gmail" in call.args[0] for call in spawn.call_args_list))
+        for index in (0, 12):
+            controller = self.master.controllers[index]
+            self.assertEqual(controller._instance_index, index)
+            self.assertEqual(str(controller.instance_selector.cget("state")), "disabled")
+            self.assertEqual(controller.opt_forge_material.get(), "Iron")
+            self.assertTrue(controller.opt_daily_reward.get())
+            self.assertEqual(controller._state_path("forge_material.txt").read_text(), "iron")
+            self.assertIn(f"127.0.0.1:{16384 + index}", controller.emulator_status_badge.cget("text"))
+        self.assertIn("was not found", self.master.rows[9].status.cget("text"))
+        self.assertIsNone(self.master.controllers[9]._instance_lock)
+
+        self.master.close()
+        self.assertEqual(self.root.state(), "withdrawn")
+        self.assertTrue(self.master.controllers[0].root.winfo_exists())
+
+    def test_refresh_preserves_selection_and_checks_new_instances(self):
+        self.master.rows[1].selected.set(False)
+        added = EmulatorInstance(42, "New farm")
+        self.master._finish_refresh([*self.instances, added])
+        self.assertFalse(self.master.rows[1].selected.get())
+        self.assertTrue(self.master.rows[42].selected.get())
+
+    def test_busy_instance_is_not_booted_or_relaunched(self):
+        for index, row in self.master.rows.items():
+            row.selected.set(index == 0)
+        other_window = tk.Toplevel(self.root)
+        other_window.withdraw()
+        other = self._create_single(other_window, bound_instance=self.instances[0])
+        self.assertTrue(other._acquire_instance_lock())
+        try:
+            with patch("rok_automation.ui.master.ROKAutomationApp", side_effect=self._create_single), \
+                 patch("rok_automation.ui.master.prepare_rok_instance") as prepare:
+                self.master.start()
+            prepare.assert_not_called()
+            self.assertIn("Instance busy", self.master.rows[0].status.cget("text"))
+        finally:
+            other.on_close()

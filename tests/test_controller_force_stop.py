@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from rok_automation.automation.controller import FarmingController
+from rok_automation.automation.session_summary import CharacterFailure, SessionSummary
 from rok_automation.automation.states import FarmState
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 
@@ -24,6 +25,7 @@ class TestControllerForceStop(unittest.TestCase):
             detector=self.mock_detector,
             switch_gmail=False,
             gmail_state_path=Path(self.tmp_dir.name) / "gmail_rotation.json",
+            signed_in_accounts_path=Path(self.tmp_dir.name) / "signed_in_gmail_accounts.json",
             session_summary_path=self.summary_path,
         )
 
@@ -70,19 +72,20 @@ class TestControllerForceStop(unittest.TestCase):
         """Verify run() catches KeyboardInterrupt, saves state, and outputs summary."""
         logged_lines: list[str] = []
         self.controller.log = logged_lines.append
-        self.controller.session_targets = [
-            SearchTarget(resource=Resource.STONE, level=6),
-        ]
+
+        def dispatch_then_interrupt():
+            self.controller.session_targets.append(SearchTarget(Resource.STONE, 6))
+            raise KeyboardInterrupt
 
         with patch("rok_automation.automation.controller.GmailSwitcher"), patch.object(
             self.controller,
             "_farm_linked_characters",
-            side_effect=KeyboardInterrupt,
+            side_effect=dispatch_then_interrupt,
         ):
             context = self.controller.run()
 
         self.assertEqual(context.last_error, "Force stopped by user")
-        self.assertEqual(context.armies_dispatched, 0)
+        self.assertEqual(context.armies_dispatched, 1)
         self.assertEqual(len(context.dispatched_targets), 1)
 
         # Check session file was saved with stopped status
@@ -94,6 +97,55 @@ class TestControllerForceStop(unittest.TestCase):
         full_log = "\n".join(logged_lines)
         self.assertIn("TOTAL RESOURCES FARMED BEFORE FORCE STOP", full_log)
 
+    def test_new_worker_reports_marches_and_failures_saved_before_stop(self) -> None:
+        def check_interim_save(_delay):
+            saved = SessionSummary.load(self.summary_path)
+            self.assertEqual(saved.targets, [SearchTarget(Resource.FOOD, 6)])
+            self.assertEqual(saved.character_failures[0].actions, ["Collect Daily Rewards"])
+            # The checkpoint must already exist while the character is still running.
+            raise SystemExit
+
+        first = self.controller
+        first.switch_rok_accounts = False
+        food = SearchTarget(Resource.FOOD, 6)
+        self.summary_path.parent.mkdir()
+        self.summary_path.write_text(json.dumps({
+            "status": "running",
+            "completed_target_count": 1,
+            "targets": [
+                {"resource": "Stone", "level": 6},
+                {"resource": "Food", "level": 6},
+            ],
+        }), encoding="utf-8")
+        self.mock_game.wait.side_effect = check_interim_save
+        with patch.object(first, "_should_claim_daily_rewards", return_value=True), patch(
+            "rok_automation.automation.daily_reward.DailyRewardClaimer.claim_all", return_value=False,
+        ), self.assertRaises(SystemExit):
+            first.run()
+
+        lines = []
+        next_worker = FarmingController(
+            self.mock_game, detector=self.mock_detector, log=lines.append,
+            switch_gmail=False, switch_rok_accounts=False,
+            session_summary_path=self.summary_path,
+        )
+        gold = SearchTarget(Resource.GOLD, 8)
+
+        def dispatch_on_resume():
+            self.assertEqual(next_worker.session_targets, [food])
+            next_worker.session_targets.append(gold)
+            return next_worker.context, 1, 1
+
+        with patch.object(next_worker, "_farm_linked_characters", side_effect=dispatch_on_resume):
+            result = next_worker.run()
+
+        saved = SessionSummary.load(self.summary_path)
+        self.assertEqual(saved.targets, [food, gold])
+        self.assertEqual(result.dispatched_targets, [gold])
+        self.assertTrue(any("1,785,000" in line and "across 2 armies" in line for line in lines))
+        self.assertTrue(any("Failed to Collect Daily Rewards" in line for line in lines))
+        self.assertEqual(saved.character_failures[0].actions, ["Collect Daily Rewards"])
+
     def test_run_persists_error_status_after_an_exception(self) -> None:
         with patch("rok_automation.automation.controller.GmailSwitcher"), patch.object(
             self.controller, "_farm_linked_characters", side_effect=RuntimeError("capture failed"),
@@ -102,6 +154,61 @@ class TestControllerForceStop(unittest.TestCase):
                 self.controller.run()
         data = json.loads(self.summary_path.read_text(encoding="utf-8"))
         self.assertEqual(data["status"], "error")
+
+    def test_force_stop_counts_only_marches_since_the_last_completed_run(self) -> None:
+        food = SearchTarget(Resource.FOOD, 6)
+        gold = SearchTarget(Resource.GOLD, 8)
+        previous_targets = [food] * 728
+        self.controller.session_targets = previous_targets
+        self.controller._save_session_summary(status="complete")
+        prior_report = SessionSummary.load(self.summary_path)
+        self.assertEqual(prior_report.targets, previous_targets)
+        self.assertEqual(prior_report.current_run_targets, [])
+        lines: list[str] = []
+        self.controller.log = lines.append
+
+        def dispatch_then_interrupt():
+            self.controller.session_targets.append(gold)
+            raise KeyboardInterrupt
+
+        with patch("rok_automation.automation.controller.GmailSwitcher"), patch.object(
+            self.controller, "_farm_linked_characters", side_effect=dispatch_then_interrupt,
+        ):
+            context = self.controller.run()
+
+        saved = SessionSummary.load(self.summary_path)
+        self.assertEqual(saved.targets, [gold])
+        self.assertEqual(saved.current_run_targets, [gold])
+        self.assertEqual(context.armies_dispatched, 1)
+        self.assertEqual(context.dispatched_targets, [gold])
+        report = json.loads(self.summary_path.read_text(encoding="utf-8"))
+        self.assertEqual(report["armies_dispatched"], 1)
+        self.assertEqual(report["grand_total"], 525_000)
+        self.assertTrue(any("525,000" in line and "across 1 armies" in line
+                            for line in lines if "GRAND TOTAL" in line))
+
+    def test_new_run_with_forge_off_does_not_repeat_a_completed_runs_failure(self) -> None:
+        self.controller._character_failures = [
+            CharacterFailure("Farm", None, 4, ["Auto Forge Material"]),
+        ]
+        self.controller._save_session_summary(status="complete")
+        lines = []
+        self.controller.log = lines.append
+        self.controller.switch_rok_accounts = False
+
+        def farm_with_forge_off():
+            self.controller._run_enabled_city_tasks()
+            return self.controller.context, 1, 0
+
+        with patch.object(self.controller, "_farm_linked_characters", side_effect=farm_with_forge_off), \
+             patch("rok_automation.automation.controller.city_resources_enabled", return_value=False), \
+             patch("rok_automation.automation.controller.forge_material_to_produce", return_value=None), \
+             patch.object(self.controller, "_run_city_tasks_from_current_screen") as city_tasks:
+            self.controller.run()
+
+        city_tasks.assert_not_called()
+        self.assertFalse(any("RoK character action failures" in line for line in lines))
+        self.assertEqual(SessionSummary.load(self.summary_path).character_failures, [])
 
 
 if __name__ == "__main__":

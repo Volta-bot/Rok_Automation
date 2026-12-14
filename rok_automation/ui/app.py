@@ -7,7 +7,6 @@ output in an integrated console.
 
 from __future__ import annotations
 
-import json
 import os
 import queue
 import re
@@ -22,7 +21,6 @@ from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 from typing import Any
 
-from rok_automation.automation.controller import DEFAULT_SESSION_SUMMARY_PATH
 from rok_automation.automation.gmail_switcher import (
     GMAIL_PROGRESS_UPDATED,
     DEFAULT_GMAIL_STATE_PATH,
@@ -32,10 +30,16 @@ from rok_automation.automation.gmail_switcher import (
     GmailRotation,
     first_character_gmail_state_path,
 )
+from rok_automation.automation.session_summary import (
+    DEFAULT_SESSION_SUMMARY_PATH,
+    SESSION_SUMMARY_PATH_ENV,
+    SessionSummary,
+    character_failure_lines,
+)
 from rok_automation.runtime import data_root, worker_command
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, split_log
-from rok_automation.game.emulators import families, get_family, select_family
+from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
 from rok_automation.game.error_screenshots import (
     ERROR_PNG_FLAG_FILENAME,
     RUN_STARTED_AT_ENV,
@@ -48,6 +52,7 @@ from rok_automation.game.error_screenshots import (
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     VIP_SHOP_FLAG_FILENAME,
+    set_alliance_help,
     set_city_resources,
     set_daily_rewards,
     set_forge_material,
@@ -63,7 +68,6 @@ from rok_automation.logic.resource_selector import (
     SearchTarget,
     calculate_farmed_resources,
     format_resource_amount,
-    resource_node_yield,
 )
 from rok_automation.ui.help_topics import HELP_TOPICS
 from rok_automation.ui.rounded import round_corners
@@ -73,9 +77,23 @@ FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
 FORGE_MATERIALS = ("Leather", "Iron", "Wood", "Bone")
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
 ERROR_PNG_LABEL = "Save Error PNGs"
-ADDITIONAL_FARMING_OPTIONS = (
-    ("opt_vip_shop", _VIP_SHOP_LABEL, False),
+CORE_FARMING_OPTIONS = (
+    ("opt_farm", "Auto Farm Resources", True),
+    ("opt_alliance_resource", "Farm Alliance Resource Node", True),
+    ("opt_switch_gmail", "Switch Gmail Accounts", True),
+    ("opt_switch_rok", "Switch RoK Accounts", True),
 )
+ADDITIONAL_FARMING_OPTIONS = (
+    ("opt_daily_reward", "Collect Daily Rewards", False),
+    ("opt_collect_city_resources", "Collect City Resources", False),
+    ("opt_auto_forge", "Auto Forge Material", False),
+    ("opt_vip_shop", _VIP_SHOP_LABEL, False),
+    ("opt_alliance", "Alliance Help", False),
+    ("opt_train_troops", "Auto Train Troops", False),
+)
+FARMING_OPTION_LABELS = {
+    name: label for name, label, _ in (*CORE_FARMING_OPTIONS, *ADDITIONAL_FARMING_OPTIONS)
+}
 
 
 def _load_forge_preference() -> str:
@@ -89,8 +107,9 @@ def _load_forge_preference() -> str:
 def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
     options: dict[str, tk.Variable] = {
         name: tk.BooleanVar(parent, value=default)
-        for name, _, default in ADDITIONAL_FARMING_OPTIONS
+        for name, _, default in (*CORE_FARMING_OPTIONS, *ADDITIONAL_FARMING_OPTIONS)
     }
+    options["opt_forge_material"] = tk.StringVar(parent, value=_load_forge_preference())
     options["opt_error_png"] = tk.BooleanVar(parent, value=False)
     return options
 
@@ -178,12 +197,14 @@ class ROKAutomationApp:
 
     def __init__(
         self,
-        root: tk.Tk,
+        root: tk.Tk | tk.Toplevel,
         session_summary_path: Path | None = DEFAULT_SESSION_SUMMARY_PATH,
         display_scale: float = 1.0,
         daily_reward_flag_path: Path | None = DEFAULT_DAILY_REWARD_FLAG_PATH,
         gmail_state_path: Path | None = DEFAULT_GMAIL_STATE_PATH,
         signed_in_accounts_path: Path | None = DEFAULT_SIGNED_IN_ACCOUNTS_PATH,
+        *,
+        bound_instance: EmulatorInstance | None = None,
     ) -> None:
         hide_console_window()
         self.root = root
@@ -196,6 +217,7 @@ class ROKAutomationApp:
         self._base_accounts_path = signed_in_accounts_path
         self._base_summary_path = session_summary_path
         self._base_daily_path = daily_reward_flag_path
+        self._bound_instance = bound_instance
         self._instance_index = None
         self._instances = {}
         self._instance_lock = None
@@ -222,34 +244,20 @@ class ROKAutomationApp:
         self._active_gmail_switch = False
         self._active_account_tasks_only = False
         self._session_targets: list[SearchTarget] = []
-        self._run_start_index = 0
-        self._run_summary_enabled = False
 
         # Options state
-        self.opt_farm = tk.BooleanVar(value=True)
-        self.opt_alliance_resource = tk.BooleanVar(value=True)
-        self.opt_switch_gmail = tk.BooleanVar(value=True)
-        self.opt_switch_rok = tk.BooleanVar(value=True)
-        self.gmail_account_entry = tk.StringVar()
-        # Which emulator family to drive.
-        self.opt_emulator = tk.StringVar(value=_default_emulator_key())
-        self.instance_choice = tk.StringVar(value="Select instance")
-
-        # Additional automation options.
-        self.opt_daily_reward = tk.BooleanVar(value=False)
-        self.opt_collect_city_resources = tk.BooleanVar(value=False)
-        self.opt_auto_forge = tk.BooleanVar(value=False)
         self.farming_options = create_farming_options(root)
         for option, variable in self.farming_options.items():
             setattr(self, option, variable)
-        self.opt_forge_material = tk.StringVar(value=_load_forge_preference())
-        self.opt_alliance = tk.BooleanVar(value=False)
-        self.opt_train_troops = tk.BooleanVar(value=False)
+        self.gmail_account_entry = tk.StringVar(root)
+        # Which emulator family to drive.
+        self.opt_emulator = tk.StringVar(root, value="mumu" if bound_instance else _default_emulator_key())
+        self.instance_choice = tk.StringVar(root, value="Select instance")
 
         # Console controls
-        self.opt_autoscroll = tk.BooleanVar(value=True)
+        self.opt_autoscroll = tk.BooleanVar(root, value=True)
 
-        self._setup_styles()
+        self.setup_styles(root)
         self._build_ui()
         self._poll_output_queue()
 
@@ -259,13 +267,22 @@ class ROKAutomationApp:
         self.root.bind("<F1>", self.open_help)
 
         # Check emulator status initially
-        self.root.after(200, self._refresh_instances)
+        if bound_instance is None:
+            self.root.after(200, self._refresh_instances)
+        else:
+            label = f"{bound_instance.name} (#{bound_instance.index})"
+            self.instance_selector.config(values=(label,), state="disabled")
+            self.combo_emulator.config(state="disabled")
+            self.instance_choice.set(label)
+            self._bind_instance(bound_instance)
 
-    def _setup_styles(self) -> None:
+    @staticmethod
+    def setup_styles(root: tk.Misc) -> None:
         """Configure ttk styles with a clean dark theme."""
-        style = ttk.Style(self.root)
+        style = ttk.Style(root)
         try:
-            style.theme_use("clam")
+            if style.theme_use() != "clam":
+                style.theme_use("clam")
         except tk.TclError:
             pass
 
@@ -414,7 +431,7 @@ class ROKAutomationApp:
         status_box = tk.Frame(controls_row, bg=ModernColors.BG_DARK)
         status_box.pack(side=tk.RIGHT)
 
-        self.emulator_display = tk.StringVar(value=_emulator_label(self.opt_emulator.get()))
+        self.emulator_display = tk.StringVar(self.root, value=_emulator_label(self.opt_emulator.get()))
         self.combo_emulator = ttk.Combobox(
             status_box,
             textvariable=self.emulator_display,
@@ -674,7 +691,7 @@ class ROKAutomationApp:
 
         cb_farm = tk.Checkbutton(
             parent,
-            text="Auto Farm Resources (Find nodes Lv8→Lv5 & dispatch 5 armies)",
+            text=f"{FARMING_OPTION_LABELS['opt_farm']} (Find nodes Lv8→Lv5 & dispatch 5 armies)",
             variable=self.opt_farm,
             font=("Segoe UI", 9),
             bg=ModernColors.BG_CARD,
@@ -688,7 +705,7 @@ class ROKAutomationApp:
         cb_farm.pack(fill=tk.X, pady=1)
 
         tk.Checkbutton(
-            parent, text="Farm Alliance Resource Node (1 march using preset #1)",
+            parent, text=f"{FARMING_OPTION_LABELS['opt_alliance_resource']} (1 march using preset #1)",
             variable=self.opt_alliance_resource, font=("Segoe UI", 9),
             bg=ModernColors.BG_CARD, fg=ModernColors.TEXT_PRIMARY,
             selectcolor=ModernColors.BG_DARK, activebackground=ModernColors.BG_CARD,
@@ -698,7 +715,7 @@ class ROKAutomationApp:
 
         cb_switch_gmail = tk.Checkbutton(
             parent,
-            text="Switch Gmail Accounts (Rotate across all signed-in Gmails)",
+            text=f"{FARMING_OPTION_LABELS['opt_switch_gmail']} (Rotate across all signed-in Gmails)",
             variable=self.opt_switch_gmail,
             font=("Segoe UI", 9),
             bg=ModernColors.BG_CARD,
@@ -713,7 +730,7 @@ class ROKAutomationApp:
 
         tk.Checkbutton(
             parent,
-            text="Switch RoK Accounts (Cycle starred characters within each Gmail)",
+            text=f"{FARMING_OPTION_LABELS['opt_switch_rok']} (Cycle starred characters within each Gmail)",
             variable=self.opt_switch_rok,
             font=("Segoe UI", 9), bg=ModernColors.BG_CARD, fg=ModernColors.TEXT_PRIMARY,
             selectcolor=ModernColors.BG_DARK, activebackground=ModernColors.BG_CARD,
@@ -906,7 +923,9 @@ class ROKAutomationApp:
             padx=6,
             pady=2,
         )
-        self.btn_reset_gmail_progress.pack(side=tk.LEFT, padx=(5, 0), fill=tk.Y)
+        self.btn_reset_gmail_progress.pack(
+            side=tk.RIGHT, before=self.entry_gmail_account, padx=(5, 0), fill=tk.Y,
+        )
 
         list_box = tk.Frame(self.signed_in_accounts_details, bg=ModernColors.BG_CARD_LIGHT)
         list_box.pack(fill=tk.X)
@@ -975,6 +994,9 @@ class ROKAutomationApp:
         return directory / name
 
     def _refresh_instances(self) -> None:
+        if self._bound_instance is not None:
+            self.check_emulator_connection()
+            return
         try:
             instances = get_family(self.selected_emulator()).discover()
             self._instances = {f"{item.name} (#{item.index})": item for item in instances}
@@ -993,8 +1015,12 @@ class ROKAutomationApp:
 
     def _select_instance(self, _event: object = None) -> None:
         instance = self._instances.get(self.instance_choice.get())
-        if instance is None or self._is_running:
+        if instance is None or self._is_running or self._bound_instance is not None:
             return
+        self._bind_instance(instance)
+        self.check_emulator_connection()
+
+    def _bind_instance(self, instance: EmulatorInstance) -> None:
         self._instance_index = instance.index
         self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
         self.opt_error_png.set(error_png_enabled(self._state_path(ERROR_PNG_FLAG_FILENAME)))
@@ -1002,9 +1028,11 @@ class ROKAutomationApp:
         self.session_summary_path = self._base_summary_path if instance.index == 0 else self._state_path("session_summary.json")
         self.daily_reward_flag_path = self._base_daily_path if instance.index == 0 else self._state_path("daily_reward.flag")
         self.signed_in_accounts = GmailAccountRegistry(self._base_accounts_path if instance.index == 0 else self._state_path("signed_in_gmail_accounts.json"))
+        saved = self._read_saved_farming_summary()
+        self._session_targets = saved.current_run_targets if saved else []
+        self._update_farmed_badge()
         self.root.title(f"ROKauto — {instance.name} (#{instance.index})")
         self.refresh_signed_in_accounts()
-        self.check_emulator_connection()
 
     def _require_instance(self) -> bool:
         if self._instance_index is None:
@@ -1054,23 +1082,32 @@ class ROKAutomationApp:
             self.log_info(f"Removed {identity.label()} from the signed-in list.")
 
     def reset_gmail_run_progress(self) -> None:
-        """Clear saved Gmail completion status while retaining the account list."""
+        """Clear Gmail progress and the saved farming report."""
 
         if not self._require_instance():
             return
         if self._is_running:
             self.log_warning("Stop the automation before resetting Gmail progress.")
             return
+        if not self._acquire_instance_lock():
+            return
         try:
             GmailRotation.reset_progress(self.gmail_state_path)
             first_character_path = first_character_gmail_state_path(self.gmail_state_path)
             if first_character_path is not None and first_character_path.exists():
                 GmailRotation.reset_progress(first_character_path)
+            if self.session_summary_path is not None:
+                self.session_summary_path.unlink(missing_ok=True)
         except OSError as exc:
             self.log_error(f"Could not reset Gmail run progress: {exc}")
             return
+        finally:
+            self._release_instance_lock()
+        self._session_targets.clear()
+        self._update_farmed_badge()
         self.refresh_signed_in_accounts()
         self.log_info("Gmail run progress reset. All signed-in accounts are pending.")
+        self.log_info("Farming totals and character action failures cleared.")
 
     def _toggle_gmail_progress(self, identity: GmailIdentity) -> None:
         """Toggle the saved completion mark while automation is stopped."""
@@ -1248,19 +1285,19 @@ class ROKAutomationApp:
 
         optional_features = [
             (
-                "Collect Daily Rewards",
+                FARMING_OPTION_LABELS["opt_daily_reward"],
                 self.opt_daily_reward,
                 "Claim daily login gifts, quest rewards, and daily VIP points & free chest",
                 True,
             ),
             (
-                "Collect City Resources",
+                FARMING_OPTION_LABELS["opt_collect_city_resources"],
                 self.opt_collect_city_resources,
                 "Collect one ready icon for Food, Wood, Stone, and Gold after a small zoom out",
                 True,
             ),
             (
-                "Auto Forge Material",
+                FARMING_OPTION_LABELS["opt_auto_forge"],
                 self.opt_auto_forge,
                 "Produce the selected forge material",
                 True,
@@ -1272,13 +1309,13 @@ class ROKAutomationApp:
                 True,
             ),
             (
-                "Alliance Help & Tech",
+                FARMING_OPTION_LABELS["opt_alliance"],
                 self.opt_alliance,
-                "Auto-click alliance help hand and donate to recommended technology",
-                False,
+                "Tap the handshake once after farming and returning to City",
+                True,
             ),
             (
-                "Auto Train Troops",
+                FARMING_OPTION_LABELS["opt_train_troops"],
                 self.opt_train_troops,
                 "Queue troop training in Infantry, Cavalry, Archery, and Siege camps",
                 False,
@@ -1710,13 +1747,16 @@ class ROKAutomationApp:
             if self._connection_retry_id is None:
                 self._connection_retry_id = self.root.after(5000, self._retry_emulator_connection)
             return False
+        self.show_connected(device)
+        return True
+
+    def show_connected(self, device: str) -> None:
         self._cancel_connection_retry()
         self.emulator_status_badge.config(
             text=f"Emulator: Connected ({device})",
             fg=ModernColors.ACCENT_GREEN,
             bg="#064e3b",
         )
-        return True
 
     def _on_alliance_resource_toggled(self) -> None:
         if self._instance_index is None:
@@ -1750,6 +1790,14 @@ class ROKAutomationApp:
                 self.log_error(f"Could not update {_VIP_SHOP_LABEL}: {exc}")
                 return
             self.log_info(f"VIP Shop buying {state_str.lower()} for this instance.")
+            return
+        if title == "Alliance Help":
+            try:
+                set_alliance_help(bool(var.get()), self._state_path("alliance_help.flag"))
+            except OSError as exc:
+                self.log_error(f"Could not update Alliance Help: {exc}")
+                return
+            self.log_info(f"Alliance Help {state_str.lower()}. Applies on the next post-farming return to City.")
             return
         if title == "Collect Daily Rewards":
             # The automation runs in its own process, so the option is
@@ -1867,7 +1915,15 @@ class ROKAutomationApp:
         self._launch_utility_command(cmd)
 
     def trigger_planned_feature_test(self, feature_name: str) -> None:
-        """Handler for the temporary buttons to test/preview planned actions."""
+        """Run a test action or preview a planned action."""
+        if feature_name == "Alliance Help":
+            if self._is_running:
+                self.log_warning("Cannot run test while automation is active.")
+                return
+            cmd = [*worker_command(), "--test-alliance-help", "--emulator", self.selected_emulator()]
+            self.log_info("Testing Alliance Help on the current view.")
+            self._launch_utility_command(cmd)
+            return
         if "daily reward" in feature_name.lower():
             if self._is_running:
                 self.log_warning("Cannot run test while automation is active.")
@@ -1904,7 +1960,7 @@ class ROKAutomationApp:
         daily_rewards = bool(self.opt_daily_reward.get())
         city_tasks_enabled = (
             self.opt_collect_city_resources.get() or self.opt_auto_forge.get()
-            or self.opt_vip_shop.get()
+            or self.opt_vip_shop.get() or self.opt_alliance.get()
         )
         account_actions = farm_enabled or alliance_enabled or daily_rewards or city_tasks_enabled
         switch_gmail = scope == "all" and self.opt_switch_gmail.get()
@@ -1924,7 +1980,7 @@ class ROKAutomationApp:
             "Daily Rewards": daily_rewards,
             "City Resources": bool(self.opt_collect_city_resources.get()),
             "Forge Material": bool(self.opt_auto_forge.get()),
-            "Alliance Help & Tech (planned)": bool(self.opt_alliance.get()),
+            "Alliance Help": bool(self.opt_alliance.get()),
             "Auto Train Troops (planned)": bool(self.opt_train_troops.get()),
         }
         for name, enabled in options.items():
@@ -1948,8 +2004,6 @@ class ROKAutomationApp:
 
         # Check other planned options and notify user in log
         planned_enabled = []
-        if self.opt_alliance.get():
-            planned_enabled.append("Alliance Help & Tech")
         if self.opt_train_troops.get():
             planned_enabled.append("Auto Train Troops")
 
@@ -1979,6 +2033,7 @@ class ROKAutomationApp:
                 set_daily_rewards(daily_rewards, self.daily_reward_flag_path)
                 set_city_resources(bool(self.opt_collect_city_resources.get()), self._state_path("city_resources.flag"))
                 set_alliance_resource(alliance_enabled, self._state_path("alliance_resource.flag"))
+                set_alliance_help(bool(self.opt_alliance.get()), self._state_path("alliance_help.flag"))
                 set_vip_shop(bool(self.opt_vip_shop.get()), self._state_path(VIP_SHOP_FLAG_FILENAME))
                 set_forge_material(
                     self.opt_forge_material.get()
@@ -2004,15 +2059,11 @@ class ROKAutomationApp:
         self._active_farm_scope = farm_scope if account_actions else None
         self._active_gmail_switch = account_actions and switch_gmail
         self._active_account_tasks_only = account_actions and not farm_enabled
-        self._run_start_index = len(self._session_targets)
-        if farm_enabled and self.session_summary_path and self.session_summary_path.is_file():
-            try:
-                self.session_summary_path.unlink()
-            except OSError:
-                pass
-        self._run_summary_enabled = bool(
-            farm_enabled and self.session_summary_path and not self.session_summary_path.is_file()
-        )
+        if farm_enabled:
+            saved = self._read_saved_farming_summary()
+            if saved is not None:
+                self._session_targets = saved.current_run_targets
+                self._update_farmed_badge()
         self.log_info(f"Starting automation with command: {' '.join(cmd)}")
         self._start_worker(cmd)
 
@@ -2030,6 +2081,8 @@ class ROKAutomationApp:
         env["ROK_STATE_DIR"] = str(self._state_path(".").resolve())
         env["ROK_GUI_WORKER"] = "1"
         env[RUN_STARTED_AT_ENV] = error_run_start_time().isoformat()
+        if self.session_summary_path is not None:
+            env[SESSION_SUMMARY_PATH_ENV] = str(self.session_summary_path.resolve())
 
         creationflags = 0
         if sys.platform == "win32":
@@ -2179,7 +2232,7 @@ class ROKAutomationApp:
     def _poll_output_queue(self) -> None:
         """Drain lines from background worker queue into the console."""
         self._drain_output_queue()
-        self.root.after(50, self._poll_output_queue)
+        self._output_poll_id = self.root.after(50, self._poll_output_queue)
 
     def _drain_output_queue(self) -> None:
         """Process queued worker output without scheduling another poll."""
@@ -2188,6 +2241,8 @@ class ROKAutomationApp:
                 line = self._output_queue.get_nowait()
                 if line is None:
                     # Sentinel received: process finished
+                    if self._active_farm_scope is not None and not self._active_account_tasks_only:
+                        self._sync_farmed_badge(self._read_saved_farming_summary())
                     self._release_instance_lock()
                     self._set_running_state(False)
                     self.refresh_signed_in_accounts()
@@ -2211,16 +2266,7 @@ class ROKAutomationApp:
                                 resource=Resource(res_name), level=lvl
                             )
                             self._session_targets.append(target)
-                            totals = calculate_farmed_resources(
-                                self._session_targets
-                            )
-                            grand_total = sum(totals.values())
-                            self.lbl_session_farmed.config(
-                                text=(
-                                    f"Farmed: {format_resource_amount(grand_total)} "
-                                    f"({len(self._session_targets)} armies)"
-                                )
-                            )
+                            self._update_farmed_badge()
                         except Exception:
                             pass
         except queue.Empty:
@@ -2274,6 +2320,8 @@ class ROKAutomationApp:
             self._is_paused = False
 
         self._terminate_process(proc)
+        if proc is not None and proc.poll() is None:
+            return
         if self._worker_thread is not None:
             self._worker_thread.join(timeout=2)
         self._drain_output_queue()
@@ -2281,7 +2329,7 @@ class ROKAutomationApp:
         self.log_info("Automation stopped.")
         self._set_running_state(False)
 
-        if not self._active_account_tasks_only:
+        if self._active_farm_scope is not None and not self._active_account_tasks_only:
             self._display_farmed_resources_summary(stopped_early=True)
 
     def _terminate_process(self, proc: subprocess.Popen[str] | None) -> None:
@@ -2334,34 +2382,43 @@ class ROKAutomationApp:
         except Exception:
             self.log_error("The automation process could not be terminated.")
 
+    def _read_saved_farming_summary(self) -> SessionSummary | None:
+        if self.session_summary_path is None:
+            return None
+        try:
+            return SessionSummary.load(self.session_summary_path)
+        except (OSError, ValueError) as exc:
+            self.log_warning(f"Could not read the saved farming report: {exc}")
+            return None
+
+    def _update_farmed_badge(self, *, stopped_early: bool = False) -> None:
+        text = ""
+        if self._session_targets:
+            total = sum(calculate_farmed_resources(self._session_targets).values())
+            suffix = " [Stopped]" if stopped_early else ""
+            text = f"Farmed: {format_resource_amount(total)} ({len(self._session_targets)} armies){suffix}"
+        self.lbl_session_farmed.config(text=text)
+
+    def _sync_farmed_badge(self, saved: SessionSummary | None, *, stopped_early: bool = False) -> None:
+        if saved is not None:
+            current_targets = saved.current_run_targets
+            if saved.status == "complete" or len(current_targets) >= len(self._session_targets):
+                self._session_targets = current_targets
+        self._update_farmed_badge(stopped_early=stopped_early)
+
     def _display_farmed_resources_summary(self, *, stopped_early: bool = True) -> None:
-        """Display full breakdown of all resources farmed up to this moment."""
-        targets = list(self._session_targets)
+        """Show the saved report after a forced stop."""
+        saved = self._read_saved_farming_summary()
+        self._sync_farmed_badge(saved, stopped_early=stopped_early)
+        if self._session_targets:
+            self._log_farmed_resources_summary(self._session_targets, stopped_early=stopped_early)
+        else:
+            self.log_info("Force stop completed. No resource nodes were gathered before stopping.")
+        if saved is not None:
+            for line in character_failure_lines(saved.current_run_failures):
+                self.log(line)
 
-        # Check if disk session_summary.json has recorded targets
-        if self._run_summary_enabled and self.session_summary_path and self.session_summary_path.is_file():
-            try:
-                data = json.loads(
-                    self.session_summary_path.read_text(encoding="utf-8")
-                )
-                disk_targets = [
-                    SearchTarget(resource=Resource(t["resource"]), level=t["level"])
-                    for t in data.get("targets", [])
-                    if "resource" in t and "level" in t
-                ]
-                run_start = self._run_start_index
-                if len(disk_targets) > len(targets) - run_start:
-                    targets = targets[:run_start] + disk_targets
-                    self._session_targets = list(targets)
-            except Exception:
-                pass
-
-        if not targets:
-            self.log_info(
-                "Force stop completed: No resource nodes were gathered before stopping."
-            )
-            return
-
+    def _log_farmed_resources_summary(self, targets: list[SearchTarget], *, stopped_early: bool) -> None:
         totals = calculate_farmed_resources(targets)
         grand_total = sum(totals.values())
         army_counts = {
@@ -2408,14 +2465,10 @@ class ROKAutomationApp:
             )
         self.log_raw("=" * 66 + "\n\n", tag="warning")
 
-        self.lbl_session_farmed.config(
-            text=f"Farmed: {format_resource_amount(grand_total)} ({len(targets)} armies) [Stopped]"
-        )
-
     def _set_running_state(self, is_running: bool) -> None:
         """Toggle UI controls based on active running state."""
         self._is_running = is_running
-        self.instance_selector.config(state="disabled" if is_running else "readonly")
+        self.instance_selector.config(state="disabled" if is_running or self._bound_instance else "readonly")
         if is_running:
             self.btn_start.config(state=tk.DISABLED, bg=ModernColors.BG_CARD_LIGHT)
             self.btn_farm_current_gmail.config(state=tk.DISABLED)
@@ -2452,16 +2505,17 @@ class ROKAutomationApp:
     def on_close(self) -> None:
         """Handle application close event."""
         if self._is_running and self._current_process is not None:
-            if messagebox.askyesno(
+            if not messagebox.askyesno(
                 "Exit ROKauto",
                 "Automation is currently active. Do you want to stop it and exit?",
+                parent=self.root,
             ):
-                self.stop_automation()
-                self._cancel_connection_retry()
-                self.root.destroy()
-        else:
-            self._cancel_connection_retry()
-            self.root.destroy()
+                return
+            self.stop_automation()
+        self._cancel_connection_retry()
+        self.root.after_cancel(self._output_poll_id)
+        self._release_instance_lock()
+        self.root.destroy()
 
 
 def launch_gui(hide_console: bool = True) -> int:

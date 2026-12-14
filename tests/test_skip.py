@@ -57,7 +57,8 @@ class SkipTests(unittest.TestCase):
             current = GmailIdentity(email='a@example.com')
             next_gmail = GmailIdentity(email='b@example.com')
             switcher = MagicMock()
-            def switch(rotation, *, observe_only=False):
+            def switch(rotation, *, observe_only=False, keep_settings_open=False):
+                self.assertFalse(keep_settings_open)
                 if observe_only:
                     return GmailSwitchResult(identity=current, run_complete=False)
                 self.assertTrue(rotation.is_farmed(current))
@@ -97,6 +98,7 @@ class SkipTests(unittest.TestCase):
                 run_skip_test(MagicMock(), 'rok', path)
                 run_skip_test(MagicMock(), 'rok', path)
             gmail_switcher.switch_to_next.assert_called_once()
+            self.assertTrue(gmail_switcher.switch_to_next.call_args.kwargs['keep_settings_open'])
             self.assertTrue(GmailRotation.load(path).current.matches(current))
             self.assertEqual(GmailRotation.load(path).get_character_progress(current)['index'], 2)
 

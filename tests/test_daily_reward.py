@@ -342,6 +342,33 @@ class TestDailyReward(unittest.TestCase):
                 with patch.object(claimer, "_capture", return_value=(screenshot, frame, (1280, 720))):
                     self.assertTrue(claimer.ensure_city_view())
                 self.assertEqual(game.clicks, [expected.bounds])
+                self.assertEqual(game.waits, [1.0])
+
+    def test_world_to_city_observes_the_animation_before_retrying(self) -> None:
+        screenshot = Path("frame.png")
+        capture = (screenshot, np.zeros((720, 1280, 3), dtype=np.uint8), (1280, 720))
+        world = ScreenDetection(ScreenState.WORLD_MAP, 0.95, "search")
+        city = ScreenDetection(ScreenState.CITY, 0.95, "build")
+        toggle = TemplateHit(0.95, (10, 600, 90, 90))
+        for stale_scans, expected_clicks in ((5, 1), (7, 2)):
+            with self.subTest(stale_scans=stale_scans):
+                game = MagicMock()
+                detector = MagicMock(spec=ScreenDetector)
+                detector.detect.side_effect = [world] * (stale_scans + 1) + [city]
+                detector.locate_template.side_effect = lambda _, template, **kwargs: (
+                    toggle if template.name == "world_city_button.png" else None
+                )
+                claimer = DailyRewardClaimer(game, detector, log=lambda _: None)
+                game.capture.return_value = capture
+                with patch.object(claimer, "_capture", game.capture), \
+                     patch("rok_automation.automation.daily_reward.time.monotonic", side_effect=count()):
+                    self.assertTrue(claimer.ensure_city_view())
+                self.assertEqual(game.click.call_count, expected_clicks)
+                for index, action in enumerate(game.method_calls):
+                    if action == call.click(toggle.bounds, screenshot):
+                        self.assertEqual(game.method_calls[index + 1:index + 3], [
+                            call.wait(1.0), call.capture(),
+                        ])
 
     def test_vip_taps_both_pairs_before_rescanning_and_resumes_from_either_popup(self) -> None:
         size = (1280, 720)
@@ -618,7 +645,8 @@ class TestDailyReward(unittest.TestCase):
                         account_name="TestAcc",
                     ),
                 ]
-                with patch.object(controller, "_press_and_wait", return_value=None) as press:
+                with patch.object(controller, "_press_and_wait", return_value=None) as press, \
+                     patch.object(controller, "_save_session_summary"):
                     context = controller._run_one_account()
                     mock_claim.assert_called_once()
                     self.assertEqual(events[:3], ["claimed rewards", ("wait", 0.60), "capture"])

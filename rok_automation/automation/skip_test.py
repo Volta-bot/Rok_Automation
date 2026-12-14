@@ -17,7 +17,9 @@ def run_skip_test(game, kind: str, state_path: Path) -> None:
     # A Gmail skip always rechecks before marking an account as complete.
     current = rotation.current if kind == "rok" else None
     if current is None:
-        current = switcher.switch_to_next(rotation, observe_only=True).identity
+        current = switcher.switch_to_next(
+            rotation, observe_only=True, keep_settings_open=kind == "rok",
+        ).identity
         if current is None:
             raise RuntimeError("Could not identify the current Gmail account")
         rotation.current = current

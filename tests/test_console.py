@@ -43,7 +43,7 @@ class ConsoleTests(unittest.TestCase):
                      patch.object(switcher, "_read_lilith_screen", return_value=screen), \
                      patch.object(switcher, "_read_user_center", return_value=center), \
                      patch.object(switcher, "_register_current") as register, \
-                     patch.object(switcher, "_close_lilith_ui", side_effect=lambda *a: events.append("closed")):
+                     patch.object(switcher, "_close_lilith_ui", side_effect=lambda *a, **kw: events.append("closed")):
                     result = switcher.switch_to_next(GmailRotation(), observe_only=True)
                 self.assertEqual(result.identity, identity)
                 self.assertEqual(events, ["[Gmail] Signed in as farm@example.com (UID 123)", "closed"])

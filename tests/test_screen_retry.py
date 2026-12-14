@@ -2,13 +2,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import cv2
 import numpy as np
 
 from rok_automation.game.screen_retry import screen_scan_attempts
 from rok_automation.game.interface import TimingConfig
 from rok_automation.automation.controller import FarmingController, FarmingError
 from rok_automation.automation.daily_reward import DailyRewardClaimer
-from rok_automation.vision.screen import ScreenDetection, ScreenState
+from rok_automation.vision.screen import (
+    ScreenDetection, ScreenDetector, ScreenState, cache_captured_frame, load_color_frame,
+)
 
 
 class ScreenRetryTests(unittest.TestCase):
@@ -50,6 +53,39 @@ class ScreenRetryTests(unittest.TestCase):
             with self.assertRaises(FarmingError):
                 controller._wait_for_states({ScreenState.RESOURCE_SEARCH})
         self.assertEqual(game.screenshot.call_count, 6)
+
+    def test_farming_waits_for_city_when_loading_logo_covers_the_hud(self):
+        city = Path(__file__).parent / "fixtures" / "forge_bone_stacked.png"
+        logo = cv2.imread(str(city.parents[2] / "templates/navigation/loading_logo.png"))
+        frame = load_color_frame(city).copy()
+        frame[20:212, 332:948] = cv2.resize(logo, (616, 192))
+        loading = Path("loading.png")
+        cache_captured_frame(loading, frame, memory_only=True)
+
+        game = MagicMock(timing=TimingConfig())
+        detector = ScreenDetector()
+        controller = FarmingController(game, detector=detector, log=lambda _: None)
+        elapsed = 0.0
+
+        def wait(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        game.wait.side_effect = wait
+        game.screenshot.side_effect = lambda: loading if elapsed < 8 else city
+        with patch("rok_automation.automation.controller.time.monotonic", side_effect=lambda: elapsed), \
+             patch.object(controller, "_wait_for_dispatch_change", return_value=(
+                 Path("world.png"), ScreenDetection(ScreenState.WORLD_MAP, 0.99, "search button"),
+             )):
+            _, detection = controller._open_world_map_directly()
+
+        self.assertIs(detection.state, ScreenState.WORLD_MAP)
+        self.assertGreaterEqual(elapsed, 8)
+        self.assertEqual(game.click.call_count, 1)
+        self.assertEqual(game.click.call_args.args[1], city)
+        self.assertIs(detector.detect(
+            loading, read_account=False, candidate_states={ScreenState.CITY},
+        ).state, ScreenState.UNKNOWN)
 
     def test_failed_campaign_menu_does_not_proceed_to_next_step(self):
         claimer = DailyRewardClaimer(MagicMock(), detector=MagicMock(), log=lambda _: None)

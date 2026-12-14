@@ -5,10 +5,38 @@ from unittest.mock import MagicMock, patch
 
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.context import FarmContext
-from rok_automation.automation.gmail_switcher import GmailIdentity, GmailRotation, GMAIL_PROGRESS_UPDATED
+from rok_automation.automation.gmail_switcher import (
+    GMAIL_PROGRESS_UPDATED, GmailIdentity, GmailRotation, GmailSwitchResult,
+)
 
 
 class CharacterProgressTests(unittest.TestCase):
+    def test_startup_keeps_settings_open_for_saved_character_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            identity = GmailIdentity(email="saved@gmail.com")
+            rotation = GmailRotation(path=root / "progress.json")
+            rotation.set_character_progress(identity, 0, 2, 1)
+            rotation.save()
+            controller = FarmingController(
+                MagicMock(), detector=MagicMock(), gmail_state_path=rotation.path,
+                signed_in_accounts_path=root / "accounts.json",
+                session_summary_path=root / "summary.json", log=lambda _: None,
+            )
+
+            def switch(rotation, *, observe_only=False, keep_settings_open=None):
+                if observe_only:
+                    self.assertTrue(keep_settings_open(identity))
+                    self.assertFalse(keep_settings_open(GmailIdentity(email="fresh@gmail.com")))
+                return GmailSwitchResult(identity=identity, run_complete=not observe_only)
+
+            with patch("rok_automation.automation.controller.GmailSwitcher") as gmail, \
+                 patch("rok_automation.automation.controller.AccountSwitcher") as characters:
+                gmail.return_value.switch_to_next.side_effect = switch
+                characters.return_value.switch_to_next.return_value = None
+                controller.run()
+            self.assertEqual(characters.return_value.switch_to_next.call_args.kwargs["resume_target"], 1)
+
     def test_completed_resume_goes_back_to_gmail_rotation_without_farming_menu(self):
         with tempfile.TemporaryDirectory() as tmp:
             identity = GmailIdentity(email='a@gmail.com')

@@ -141,18 +141,17 @@ class TestROKAutomationApp(unittest.TestCase):
             cls.root.destroy()
 
     def setUp(self) -> None:
-        # The daily-reward flag must never be written to the real state
-        # file by a test.
-        self.flag_path = Path(tempfile.gettempdir()) / "rokauto_test_daily.flag"
-        try:
-            self.flag_path.unlink()
-        except FileNotFoundError:
-            pass
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        state = Path(directory.name)
+        self.flag_path = state / "daily_reward.flag"
         self.app = ROKAutomationApp(
             self.root,
             session_summary_path=None,
             display_scale=display_scale(),
             daily_reward_flag_path=self.flag_path,
+            gmail_state_path=state / "gmail_rotation.json",
+            signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
         )
 
     def tearDown(self) -> None:
@@ -366,6 +365,31 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(len(self.app._session_targets), 2)
         self.assertIn("2 armies", self.app.lbl_session_farmed.cget("text"))
 
+    def test_farmed_badge_clears_on_completion_with_report_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "summary.json"
+            self.app.session_summary_path = path
+            self.app._active_farm_scope = "all"
+            self.app._output_queue.put("Army 1/5 dispatched to Food Lv6")
+            self.app._drain_output_queue()
+            self.assertIn("1,260,000", self.app.lbl_session_farmed.cget("text"))
+
+            path.write_text(json.dumps({
+                "status": "complete",
+                "targets": [{"resource": "Food", "level": 6}],
+            }), encoding="utf-8")
+            self.app._output_queue.put(None)
+            with patch.object(self.app, "check_emulator_connection"):
+                self.app._drain_output_queue()
+
+            self.assertEqual(self.app.lbl_session_farmed.cget("text"), "")
+            self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))["targets"]), 1)
+
+    def test_reset_gmail_progress_button_stays_at_right_edge(self) -> None:
+        button = self.app.btn_reset_gmail_progress
+        self.assertEqual(button.pack_info()["side"], "right")
+        self.assertIs(button.master.pack_slaves()[0], button)
+
     def test_city_tasks_run_without_farming(self) -> None:
         self.app._instance_index = 0
         self.app.opt_farm.set(False)
@@ -393,26 +417,121 @@ class TestROKAutomationApp(unittest.TestCase):
         forge_command = launch.call_args_list[1].args[0]
         self.assertEqual(forge_command[-2:], ["--test-forge-material", "Iron"])
 
-    def test_stop_summary_merges_current_run_disk_progress(self) -> None:
+    def test_alliance_help_option_is_written_for_the_selected_instance(self) -> None:
+        self.app._instance_index = 1
+        self.app.opt_alliance.set(True)
+        flag = self.app._base_accounts_path.parent / "instances" / "1" / "alliance_help.flag"
+        with patch.object(self.app, "_start_worker") as start:
+            self.app.start_automation(scope="rok")
+        self.assertIn("--farm", start.call_args.args[0])
+        self.assertTrue(flag.is_file())
+        self.assertFalse(flag.parents[2].joinpath(flag.name).exists())
+
+        self.app._set_running_state(True)
+        self.app.opt_alliance.set(False)
+        self.app._on_planned_option_toggled("Alliance Help", self.app.opt_alliance)
+        self.assertFalse(flag.exists())
+
+    def test_alliance_help_test_uses_selected_index_with_option_off(self) -> None:
+        self.app._instance_index = 1
+        with patch.object(self.app, "_spawn_process") as spawn, \
+             patch.object(self.app, "_run_subprocess_worker"):
+            self.app.trigger_planned_feature_test("Alliance Help")
+        command = spawn.call_args.args[0]
+        self.assertIn("--test-alliance-help", command)
+        self.assertEqual(command[-2:], ["--emulator-index", "1"])
+        self.assertNotIn("--farm", command)
+        self.assertFalse(self.app.opt_alliance.get())
+        self.assertFalse(self.app._state_path("alliance_help.flag").exists())
+
+    def test_alliance_help_test_respects_busy_and_instance_lock(self) -> None:
+        self.app._instance_index = 1
+        with patch.object(self.app, "_spawn_process") as spawn, \
+             patch.object(self.app, "_acquire_instance_lock", return_value=False) as lock:
+            self.app._set_running_state(True)
+            self.app.trigger_planned_feature_test("Alliance Help")
+            lock.assert_not_called()
+            self.app._set_running_state(False)
+            self.app.trigger_planned_feature_test("Alliance Help")
+            lock.assert_called_once_with()
+        spawn.assert_not_called()
+
+    def test_stop_reports_saved_marches_and_failures_without_double_counting(self) -> None:
         from rok_automation.logic.resource_selector import Resource, SearchTarget
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "summary.json"
-            path.write_text(json.dumps({"targets": [
-                {"resource": "Gold", "level": 8},
-                {"resource": "Wood", "level": 6},
-            ]}), encoding="utf-8")
+            path.write_text(json.dumps({
+                "status": "running",
+                "completed_target_count": 1,
+                "targets": [
+                    {"resource": "Food", "level": 6},
+                    {"resource": "Gold", "level": 8},
+                    {"resource": "Wood", "level": 6},
+                ],
+                "character_failures": [{
+                    "name": "Farm",
+                    "gmail": {"email": "farm@example.com"},
+                    "index": 1,
+                    "actions": ["Auto Forge Material", "Collect City Resources"],
+                }],
+            }), encoding="utf-8")
             self.app.session_summary_path = path
-            self.app._run_summary_enabled = True
-            self.app._run_start_index = 1
             self.app._session_targets = [
-                SearchTarget(resource=Resource.FOOD, level=6),
                 SearchTarget(resource=Resource.GOLD, level=8),
             ]
             self.app._display_farmed_resources_summary()
             self.assertEqual([target.resource for target in self.app._session_targets],
-                             [Resource.FOOD, Resource.GOLD, Resource.WOOD])
-            self.assertIn("3 armies", self.app.lbl_session_farmed.cget("text"))
+                              [Resource.GOLD, Resource.WOOD])
+            self.assertIn("2 armies", self.app.lbl_session_farmed.cget("text"))
+            self.assertIn("gathered across 2 armies", self.app.txt_console.get("1.0", tk.END))
+            self.assertIn(
+                "Farm - farm@example.com - position 2 - Failed to Auto Forge Material, Collect City Resources",
+                self.app.txt_console.get("1.0", tk.END),
+            )
+
+    def test_stop_does_not_show_marches_or_failures_from_a_completed_run(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "summary.json"
+            path.write_text(json.dumps({
+                "status": "complete",
+                "targets": [{"resource": "Food", "level": 6}],
+                "character_failures": [{"name": "Farm", "actions": ["Auto Forge Material"]}],
+            }), encoding="utf-8")
+            self.app.session_summary_path = path
+            self.app._display_farmed_resources_summary()
+
+        console = self.app.txt_console.get("1.0", tk.END)
+        self.assertIn("No resource nodes were gathered", console)
+        self.assertNotIn("GRAND TOTAL", console)
+        self.assertNotIn("RoK character action failures", console)
+
+    def test_gmail_reset_clears_saved_report_and_badge(self) -> None:
+        from rok_automation.automation.gmail_switcher import GmailIdentity, GmailRotation
+        from rok_automation.logic.resource_selector import Resource, SearchTarget
+
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            self.app._instance_index = 0
+            self.app._base_accounts_path = state / "accounts.json"
+            self.app.gmail_state_path = state / "gmail_rotation.json"
+            self.app.session_summary_path = state / "session_summary.json"
+            rotation = GmailRotation(path=self.app.gmail_state_path)
+            identity = GmailIdentity(email="farm@example.com")
+            rotation.mark_farmed(identity)
+            self.app.session_summary_path.write_text(json.dumps({
+                "targets": [{"resource": "Food", "level": 6}],
+                "character_failures": [{"name": "Farm", "actions": ["Collect Daily Rewards"]}],
+            }), encoding="utf-8")
+            self.app._session_targets = [SearchTarget(Resource.FOOD, 6)]
+            self.app._update_farmed_badge()
+
+            self.app.reset_gmail_run_progress()
+
+            self.assertFalse(self.app.session_summary_path.exists())
+            self.assertFalse(GmailRotation.load(self.app.gmail_state_path).is_farmed(identity))
+            self.assertEqual(self.app._session_targets, [])
+            self.assertEqual(self.app.lbl_session_farmed.cget("text"), "")
 
     def test_get_python_cli_executable(self) -> None:
         """Verify _get_python_cli_executable returns python.exe."""

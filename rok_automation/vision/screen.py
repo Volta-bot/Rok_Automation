@@ -25,6 +25,7 @@ from rok_automation.vision.green_route import detect_green_incoming_route
 
 class ScreenState(str, Enum):
     UNKNOWN = "unknown"
+    LOADING = "loading"
     MAILBOX = "mailbox"
     CHAT = "chat"
     CITY = "city"
@@ -53,7 +54,7 @@ _HUD_STATES = (ScreenState.MAILBOX, ScreenState.CITY, ScreenState.WORLD_MAP)
 VIP_REWARD_POPUPS = frozenset({ScreenState.VIP_METAL_CHEST_REWARD, ScreenState.VIP_WOODEN_CHEST_REWARD})
 _VIP_REWARD_GUARDED_STATES = VIP_REWARD_POPUPS | {ScreenState.VIP, ScreenState.CITY}
 FARMING_SCREEN_STATES = frozenset((
-    *_DISPATCH_BUTTONS, *_HUD_STATES, ScreenState.CHAT,
+    *_DISPATCH_BUTTONS, *_HUD_STATES, ScreenState.CHAT, ScreenState.LOADING,
     ScreenState.MARCH_QUEUE_FULL,
 )) | VIP_REWARD_POPUPS
 _SCREEN_STATES = FARMING_SCREEN_STATES | _REWARD_MENUS
@@ -120,6 +121,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _NAVIGATION = _PROJECT_ROOT / "templates/navigation"
 _SEARCH = _PROJECT_ROOT / "templates/search"
 _GATHERING = _PROJECT_ROOT / "templates/gathering"
+_LOADING_LOGO_TEMPLATE = _NAVIGATION / "loading_logo.png"
 _CHAT_CLOSE_TEMPLATE = _NAVIGATION / "chat_close_chevron.png"
 _ALLIANCE_GATHER_TEMPLATE = _PROJECT_ROOT / "templates/gathering/gather_button_alliance.png"
 _CAMPAIGN_CARD_TEMPLATE = _PROJECT_ROOT / "templates/daily_reward/chinh_phat_card.png"
@@ -213,6 +215,7 @@ _TEMPLATE_ROIS: dict[str, tuple[float, float, float, float]] = {
     "vip_close_x.png": (0.78, 0.00, 0.96, 0.22),
     "menu_dots.png": (0.88, 0.85, 1.00, 1.00),
     "menu_dots_glyph.png": (0.92, 0.89, 0.997, 0.985),
+    "alliance_help_handshake.png": (0.75, 0.80, 0.96, 1.00),
     "chien_dich.png": (0.50, 0.82, 0.65, 1.00),
     "chien_dich_swords.png": (0.53, 0.89, 0.60, 0.981),
     "menu_shield.png": (0.68, 0.88, 0.78, 1.00),
@@ -471,6 +474,12 @@ class ScreenDetector:
         expected_states: tuple[ScreenState, ...],
         context_key: Any,
     ) -> ScreenDetection:
+        loading_score = self._match_loading_logo(frame)
+        if loading_score >= 0.85:
+            if ScreenState.LOADING in candidates:
+                return ScreenDetection(ScreenState.LOADING, loading_score, "RoK loading logo")
+            return ScreenDetection(ScreenState.UNKNOWN, 0.0, "RoK loading logo")
+
         if candidates & {ScreenState.MARCH_QUEUE_FULL, ScreenState.WORLD_MAP}:
             queue_header = self._match_march_queue_header(frame)
             if queue_header >= 0.82:
@@ -552,6 +561,17 @@ class ScreenDetector:
             key=lambda hit: hit.confidence,
             default=ScreenDetection(ScreenState.UNKNOWN, 0.0, "no screen matched"),
         )
+
+    @classmethod
+    def _match_loading_logo(cls, frame: Any) -> float:
+        # The logo stays fixed while the artwork and progress bar can change.
+        height, width = frame.shape[:2]
+        logo_area = frame[:round(height * .32), round(width * .24):round(width * .76)]
+        if logo_area.size == 0:
+            return 0.0
+        sample = cv2.resize(logo_area, (166, 58), interpolation=cv2.INTER_AREA)
+        score, _ = cls._match_at_scale(sample, _load_gray_template(_LOADING_LOGO_TEMPLATE), 100)
+        return score
 
     @classmethod
     def _match_march_queue_header(cls, frame: Any) -> float:

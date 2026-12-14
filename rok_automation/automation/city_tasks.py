@@ -20,6 +20,8 @@ from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHi
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _CITY_TEMPLATES = _PROJECT_ROOT / "templates" / "city"
+COLLECT_CITY_RESOURCES = "Collect City Resources"
+AUTO_FORGE_MATERIAL = "Auto Forge Material"
 
 _RESOURCE_TEMPLATES = {
     resource: tuple(_CITY_TEMPLATES / f"resource_{resource.lower()}_{suffix}.png"
@@ -36,8 +38,9 @@ _MATERIAL_TEMPLATES = {
     "bone": _CITY_TEMPLATES / "material_bone.png",
 }
 
-# Try the roof, then slightly deeper and shallower points on the building.
-_FORGE_TAP_OFFSETS = (1.0, 1.4, 0.65)
+# Ready material icons sit higher above the building's tappable area.
+_IDLE_FORGE_TAP_OFFSETS = (1.0, 1.4, 0.65)
+_READY_FORGE_TAP_OFFSETS = (1.4, 1.0, 0.65)
 _MENU_WAIT_SECONDS = 1.0
 # Fractions of the canonical frame that avoid the top bar, side controls and
 # bottom chat overlay while retaining the visible city buildings.
@@ -81,6 +84,7 @@ class CityTaskRunner:
         collect_resources: bool,
         forge_material: str | None,
         zoom_out: bool = True,
+        on_success: Callable[[str], None] | None = None,
     ) -> None:
         """Collect each visible resource type and optionally refill the forge.
 
@@ -123,9 +127,14 @@ class CityTaskRunner:
                     collected = len(remaining_resources) < len(_RESOURCE_TEMPLATES)
                     if not scan_completed or not collected:
                         self._report_failure("city res")
+                    if collected and on_success is not None:
+                        on_success(COLLECT_CITY_RESOURCES)
             if material:
                 pending.remove("forge")
-                if not self._claim_and_start_forge(material):
+                if self._claim_and_start_forge(material):
+                    if on_success is not None:
+                        on_success(AUTO_FORGE_MATERIAL)
+                else:
                     self._log("Forge task could not be started; skipped")
 
             if remaining_resources:
@@ -291,7 +300,7 @@ class CityTaskRunner:
         if screenshot is None:
             return None
         taps = 0
-        for attempt in range(1, len(_FORGE_TAP_OFFSETS) + 1):
+        for attempt in range(1, len(_IDLE_FORGE_TAP_OFFSETS) + 1):
             if attempt > 1:
                 self.game.wait(0.35)
                 screenshot, _ = self._capture_without_interruptions(expect_city=True)
@@ -313,7 +322,8 @@ class CityTaskRunner:
             frame_height, frame_width = frame.shape[:2]
             click_x = round(x + width / 2)
             target_height = height if kind == "idle" else max(width, height)
-            click_y = round(y + target_height * (1 + _FORGE_TAP_OFFSETS[taps]))
+            offsets = _IDLE_FORGE_TAP_OFFSETS if kind == "idle" else _READY_FORGE_TAP_OFFSETS
+            click_y = round(y + target_height * (1 + offsets[taps]))
             if not (0 <= click_x < frame_width and 0 <= click_y < frame_height):
                 self._log(f"Forge attempt {attempt}: target is outside the city view")
                 continue
@@ -321,19 +331,25 @@ class CityTaskRunner:
             forge_bounds = (click_x, click_y, 1, 1)
             self.game.click(forge_bounds, screenshot)
             taps += 1
+            button = None
             if kind != "idle":
-                # The game needs time to clear a claimed reward before selecting the building.
-                self.game.wait(0.25)
+                self.game.wait(_MENU_WAIT_SECONDS)
                 screenshot, interrupted = self._capture_without_interruptions()
                 if screenshot is None:
                     return None
                 if interrupted:
                     continue
-                self.game.click(forge_bounds, screenshot)
-            self.game.wait(_MENU_WAIT_SECONDS)
-            screenshot, button = self._wait_for_menu_control(
-                _FORGE_MATERIALS_BUTTON_TEMPLATE, context_key="forge-materials-button",
-            )
+                # The first tap can open the forge if the output has already cleared.
+                button = self._locate_menu_control(
+                    screenshot, _FORGE_MATERIALS_BUTTON_TEMPLATE, "forge-materials-button",
+                )
+                if button is None:
+                    self.game.click(forge_bounds, screenshot)
+            if button is None:
+                self.game.wait(_MENU_WAIT_SECONDS)
+                screenshot, button = self._wait_for_menu_control(
+                    _FORGE_MATERIALS_BUTTON_TEMPLATE, context_key="forge-materials-button",
+                )
             if button is not None:
                 self._log("Opened forge building")
                 return screenshot, button
@@ -380,13 +396,16 @@ class CityTaskRunner:
             screenshot, _ = self._capture_without_interruptions()
             if screenshot is None:
                 return None, None
-            hit = self.detector.locate_template(
-                screenshot, template, confidence_threshold=0.64, context_key=context_key,
-            )
+            hit = self._locate_menu_control(screenshot, template, context_key)
             if hit is not None:
                 return screenshot, hit
             self.game.wait(0.25)
         return screenshot, None
+
+    def _locate_menu_control(self, screenshot: Path, template: Path, context_key: str) -> TemplateHit | None:
+        return self.detector.locate_template(
+            screenshot, template, confidence_threshold=0.64, context_key=context_key,
+        )
 
     def _dismiss_material_menu(self) -> None:
         """Close the material dialog when choosing a card leaves it open."""

@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import numpy as np
 
@@ -100,8 +100,9 @@ class TestCityTasks(unittest.TestCase):
         card = TemplateHit(0.9, (800, 200, 60, 60))
         hits = [icon if name == kind else None
                 for name in ("idle", "leather", "iron", "wood", "bone")]
+        after_claim = [None] if kind in ("leather", "iron", "wood", "bone") else []
         detector.locate_template.side_effect = (
-            hits[:1] + ([None] * 6 if button_missing else [button])
+            hits[:1] + after_claim + ([None] * 6 if button_missing else [button])
             + ([None] * 7 if card_missing else [card])
         )
         runner = CityTaskRunner(game, detector, log=lambda _: None)
@@ -116,14 +117,27 @@ class TestCityTasks(unittest.TestCase):
                      patch.object(runner, "_dismiss_material_menu") as dismiss:
                     self.assertTrue(runner._claim_and_start_forge("leather"))
                 self.assertEqual(game.click.call_count, 8)
-                self.assertEqual(game.click.call_args_list[0].args, ((520, 280, 1, 1), "frame-0.png"))
-                self.assertEqual(game.click.call_args_list[1].args, ((520, 280, 1, 1), "frame-1.png"))
+                self.assertEqual(game.method_calls[:5], [
+                    call.screenshot(), call.click((520, 296, 1, 1), "frame-0.png"),
+                    call.wait(1.0), call.screenshot(), call.click((520, 296, 1, 1), "frame-1.png"),
+                ])
                 self.assertEqual(game.click.call_args_list[2].args[0], button.bounds)
                 self.assertTrue(all(call.args[0] == card.bounds for call in game.click.call_args_list[3:]))
                 self.assertEqual(sum(call.args == (0.08,) for call in game.wait.call_args_list), 4)
                 templates = [call.args[1].name for call in runner._locate_forge_material.call_args_list]
                 self.assertEqual(templates, ["material_leather.png", "material_iron.png", "material_wood.png", "material_bone.png"])
                 dismiss.assert_called_once()
+
+    def test_ready_marker_that_opens_forge_on_first_tap_skips_second_building_tap(self):
+        runner, game, detector, button, card = self._forge_runner("bone")
+        detector.locate_template.side_effect = [None, button, card]
+        with patch("rok_automation.automation.city_tasks.load_gray_frame", return_value=np.zeros((720, 1280))), \
+             patch.object(runner, "_dismiss_material_menu"):
+            self.assertTrue(runner._claim_and_start_forge("leather"))
+        self.assertEqual(game.click.call_count, 7)
+        self.assertEqual(game.click.call_args_list[:2], [
+            call((520, 296, 1, 1), "frame-0.png"), call(button.bounds, "frame-1.png"),
+        ])
 
     def test_idle_forge_opens_once_before_material_selection(self):
         runner, game, detector, button, card = self._forge_runner()
@@ -248,7 +262,7 @@ class TestCityTasks(unittest.TestCase):
             self.assertFalse(runner._claim_and_start_forge("bone"))
         self.assertEqual(game.click.call_count, 2)
         for call in game.click.call_args_list:
-            self.assertEqual(call.args[0], (169, 286, 1, 1))
+            self.assertEqual(call.args[0], (169, 295, 1, 1))
 
     def test_all_materials_match_small_synthetic_overhead_bubbles(self):
         import cv2

@@ -112,9 +112,9 @@ HELP_TOPICS = (
             ),
             (
                 "Reset Gmail Run Progress",
-                "While idle, reset the saved Gmail and character progress to start a fresh rotation. "
-                "The account list stays saved. A successfully completed full Gmail farming run "
-                "resets rotation progress automatically.",
+                "While idle, reset Gmail and character progress and clear the saved farming totals "
+                "and character action failures. The account list stays saved. A full Gmail farming "
+                "run automatically resets rotation progress and keeps the farming report.",
             ),
             (
                 "Skip RoK account / Skip Gmail account",
@@ -145,6 +145,13 @@ HELP_TOPICS = (
                 "when the checkbox is off. Changes during a run apply from the next character.",
             ),
             (
+                "Alliance Help",
+                "Enable Alliance Help to tap the handshake once after farming returns to City, "
+                "before collecting resources or using the forge. To test it immediately, click "
+                "Alliance Help under Test Actions while idle. It checks the current City or World "
+                "Map view and taps only if the handshake is visible, even with the checkbox off.",
+            ),
+            (
                 "Buy VIP Material Chests",
                 "After farming and any enabled city or forge work, buys the remaining "
                 "blue-tier Rương Mảnh Bản Vẽ Tự Chọn stock and closes the VIP Shop. "
@@ -160,8 +167,8 @@ HELP_TOPICS = (
             ),
             (
                 "Planned options",
-                "Alliance Help & Tech and Auto Train Troops are placeholders. Their test buttons "
-                "write a simulated action to the console.",
+                "Auto Train Troops is a placeholder. Its test button writes a simulated action "
+                "to the console.",
             ),
         ),
     ),

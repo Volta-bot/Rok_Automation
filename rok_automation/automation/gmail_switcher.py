@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import cv2
 import numpy as np
@@ -630,14 +630,32 @@ class GmailSwitcher:
     # Public entry point
     # ------------------------------------------------------------------ #
 
-    def switch_to_next(self, rotation: GmailRotation, *, record_only: bool = False,
-                       observe_only: bool = False, visit_only: bool = False) -> GmailSwitchResult:
+    def switch_to_next(
+        self,
+        rotation: GmailRotation,
+        *,
+        record_only: bool = False,
+        observe_only: bool = False,
+        visit_only: bool = False,
+        keep_settings_open: bool | Callable[[GmailIdentity], bool] = False,
+    ) -> GmailSwitchResult:
         """Record the current Gmail as farmed and log into the next one.
 
         Returns ``run_complete=True`` when every Gmail has been farmed: either
         the bottom account is the run's first Gmail (we switch back to it so
         the next run starts from the same place) or only one Gmail exists.
+        When only reading the current Gmail, keep_settings_open can leave RoK
+        settings open for the next action. A callable can decide from the identity.
         """
+
+        def finish_read(
+            screenshot: Path, lilith: _LilithScreen, identity: GmailIdentity,
+        ) -> GmailSwitchResult:
+            keep_open = (
+                keep_settings_open(identity) if callable(keep_settings_open) else keep_settings_open
+            )
+            self._close_lilith_ui(screenshot, lilith, keep_settings_open=keep_open)
+            return GmailSwitchResult(identity=identity, run_complete=False)
 
         deadline = time.monotonic() + _SWITCH_TIMEOUT
         clicks = {
@@ -742,8 +760,7 @@ class GmailSwitcher:
                     if not observe_only:
                         self._record_rotation_current(rotation, current, visit_only=visit_only)
                     if record_only or observe_only:
-                        self._close_lilith_ui(screenshot, lilith)
-                        return GmailSwitchResult(identity=current, run_complete=False)
+                        return finish_read(screenshot, lilith, current)
                 else:
                     identity_reads += 1
                     if identity_reads >= _MAX_IDENTITY_READS:
@@ -774,8 +791,7 @@ class GmailSwitcher:
                     if not observe_only:
                         self._record_rotation_current(rotation, current, visit_only=visit_only)
                     if record_only or observe_only:
-                        self._close_lilith_ui(screenshot, lilith)
-                        return GmailSwitchResult(identity=current, run_complete=False)
+                        return finish_read(screenshot, lilith, current)
 
                 self._record_verified(current)
                 if lilith.switch_link is None:
@@ -1092,7 +1108,7 @@ class GmailSwitcher:
                 if state == "mailbox":
                     self.rok_menus._dismiss_mailbox(screenshot)
                     continue
-                if state == "map_or_city":
+                if state in {"map_or_city", "loading"}:
                     break
                 if state == "login_confirmation" and bounds is not None:
                     extra_clicks += 1
@@ -1160,8 +1176,14 @@ class GmailSwitcher:
         self._log(f"Gmail {target.label()} accepted; waiting for RoK to load")
         self.rok_menus._wait_for_game(target.email or target.label())
 
-    def _close_lilith_ui(self, screenshot: Path, lilith: _LilithScreen | None) -> None:
-        """Close account center, settings and profile before returning to play."""
+    def _close_lilith_ui(
+        self,
+        screenshot: Path,
+        lilith: _LilithScreen | None,
+        *,
+        keep_settings_open: bool = False,
+    ) -> None:
+        """Close the account overlay, optionally continuing back to city or map."""
 
         deadline = time.monotonic() + self.game.timing.scaled(30.0)
         clicks = {"popup": 0, "user_center": 0, "settings_menu": 0, "governor_profile": 0}
@@ -1181,7 +1203,7 @@ class GmailSwitcher:
                     key, bounds = None, None
             else:
                 last_state, _, _ = self.rok_menus._detect_menu_state(screenshot, frame)
-                if last_state == "map_or_city":
+                if last_state == "map_or_city" or (keep_settings_open and last_state == "settings_menu"):
                     return
                 if self.rok_menus._recover_menu_interruption(screenshot, last_state):
                     key, bounds = None, None
@@ -1199,7 +1221,8 @@ class GmailSwitcher:
             screenshot, frame = self._capture()
             lilith = self._read_lilith_screen(frame)
 
-        raise RuntimeError(f"Could not return to the city or map; last screen: {last_state}")
+        destination = "settings, city or map" if keep_settings_open else "the city or map"
+        raise RuntimeError(f"Could not return to {destination}; last screen: {last_state}")
 
     @staticmethod
     def _find_game_menu_close(frame: Any) -> Box | None:

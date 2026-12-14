@@ -23,10 +23,17 @@ class AutoResetProgressTests(unittest.TestCase):
                 rotation.mark_farmed(first)
                 rotation.set_character_progress(current, 0, 2, 1)
                 logs = []
+                summary_path = root / 'summary.json'
+                saved_report = {
+                    'targets': [{'resource': 'Food', 'level': 6, 'yield': 1_260_000}],
+                    'character_failures': [{'name': 'Farm', 'gmail': first.to_dict(),
+                                            'index': 0, 'actions': ['Collect City Resources']}],
+                }
+                summary_path.write_text(json.dumps(saved_report), encoding='utf-8')
                 controller = FarmingController(MagicMock(), detector=MagicMock(), log=logs.append,
                     switch_gmail=outcome != 'limited',
                     gmail_state_path=path, signed_in_accounts_path=root / 'accounts.json',
-                    session_summary_path=root / 'summary.json')
+                    session_summary_path=summary_path)
                 registry = controller.signed_in_accounts
                 ocr_typo = GmailIdentity(email='currcnt@gmail.com')
                 manual = GmailIdentity(email='manual@gmail.com')
@@ -55,7 +62,10 @@ class AutoResetProgressTests(unittest.TestCase):
                     self.assertIsNone(saved.first)
                     self.assertFalse(saved.completed)
                     self.assertTrue(any('reset automatically' in line for line in logs))
-                    self.assertEqual(json.loads((root / 'summary.json').read_text())['status'], 'complete')
+                    report = json.loads(summary_path.read_text(encoding='utf-8'))
+                    self.assertEqual(report['status'], 'complete')
+                    self.assertEqual(report['targets'], saved_report['targets'])
+                    self.assertEqual(report['character_failures'], saved_report['character_failures'])
                     self.assertCountEqual([account.identity for account in registry.load()], [first, current, manual])
                 else:
                     self.assertTrue(saved.is_farmed(first))
