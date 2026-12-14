@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 import unicodedata
@@ -16,12 +15,13 @@ from rok_automation.vision.account_label import read_text_detections
 from rok_automation.vision.button_positions import STATIC_BUTTON_POSITIONS
 from rok_automation.game.console import format_log
 from rok_automation.game.error_screenshots import report_failure
+from rok_automation.runtime import base_state_dir, worker_state_file
 from rok_automation.storage import write_json
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS
 from rok_automation.vision.screen import FARMING_SCREEN_STATES, ScreenState, load_color_frame
 
 _ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_ALLIANCE_STATE_PATH = Path(os.environ.get("ROK_STATE_DIR", _ROOT / "state")) / "alliance_nodes.json"
+DEFAULT_ALLIANCE_STATE_PATH = base_state_dir() / "alliance_nodes.json"
 _TEMPLATES = _ROOT / "templates" / "alliance"
 MIN_REMAINING = 50_000_000
 ACTION_ATTEMPTS = 5
@@ -56,14 +56,14 @@ class AllianceResourceFarmer:
     def __init__(self, game, detector, *, log=print, state_path=DEFAULT_ALLIANCE_STATE_PATH):
         self.game, self.detector = game, detector
         self.log = lambda message: log(format_log(message, "Alliance"))
-        self.state_path = state_path
+        self.state_path = worker_state_file(state_path) if state_path is DEFAULT_ALLIANCE_STATE_PATH else state_path
         self.march_attempted = False
         self.current_alliance_tag = None
         self._words = None
         self.button_positions = STATIC_BUTTON_POSITIONS
         self.nodes = {}
         try:
-            data = json.loads(state_path.read_text(encoding="utf-8")) if state_path else {}
+            data = json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path else {}
             self.nodes = data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             pass

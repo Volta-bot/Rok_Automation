@@ -38,6 +38,7 @@ from rok_automation.automation.session_summary import (
     CharacterFailure,
     SessionSummary,
     character_failure_lines,
+    worker_summary_path,
 )
 from rok_automation.automation.states import FarmState
 from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopRunner
@@ -57,6 +58,7 @@ from rok_automation.game.flags import (
 )
 from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import locate_view_toggle
+from rok_automation.runtime import worker_state_file
 from rok_automation.logic.resource_selector import (
     RESOURCE_LEVELS,
     Resource,
@@ -193,14 +195,18 @@ class FarmingController:
         self.daily_rewards = daily_rewards
         self.alliance_resource = alliance_resource
         self.farm_resources = farm_resources
-        self.daily_rewards_flag_path = daily_rewards_flag_path
+        self.daily_rewards_flag_path = (
+            worker_state_file(daily_rewards_flag_path)
+            if daily_rewards_flag_path is DEFAULT_DAILY_REWARD_FLAG_PATH else daily_rewards_flag_path
+        )
         self._daily_rewards_enabled_before = False
         self.switch_gmail = switch_gmail
         self.switch_rok_accounts = switch_rok_accounts
         self.gmail_state_path = gmail_state_path
         self.signed_in_accounts = GmailAccountRegistry(signed_in_accounts_path)
         self.session_summary_path = (
-            session_summary_path or DEFAULT_SESSION_SUMMARY_PATH
+            worker_summary_path() if session_summary_path is DEFAULT_SESSION_SUMMARY_PATH or session_summary_path is None
+            else session_summary_path
         )
         self.context = FarmContext()
         self._selected_resource: Resource | None = None

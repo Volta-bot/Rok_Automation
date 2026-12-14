@@ -1,8 +1,9 @@
 """Cooperative skip requests shared between the GUI and farming worker."""
-import os
 from pathlib import Path
 
-DEFAULT_SKIP_PATH = Path(os.environ.get("ROK_STATE_DIR", Path(__file__).resolve().parents[2] / "state")) / "skip_account.flag"
+from rok_automation.runtime import base_state_dir, worker_state_file
+
+DEFAULT_SKIP_PATH = base_state_dir() / "skip_account.flag"
 
 
 def request_skip(kind: str, path: Path = DEFAULT_SKIP_PATH) -> None:
@@ -16,7 +17,8 @@ def clear_skip(path: Path = DEFAULT_SKIP_PATH) -> None:
     path.unlink(missing_ok=True)
 
 
-def consume_skip(path: Path = DEFAULT_SKIP_PATH) -> str | None:
+def consume_skip(path: Path | None = None) -> str | None:
+    path = path if path is not None else worker_state_file(DEFAULT_SKIP_PATH)
     try:
         kind = path.read_text(encoding="utf-8").strip()
         clear_skip(path)

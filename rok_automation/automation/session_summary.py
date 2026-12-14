@@ -10,13 +10,18 @@ from typing import Iterator
 
 from rok_automation.automation.gmail_switcher import GmailIdentity
 from rok_automation.logic.resource_selector import Resource, SearchTarget
+from rok_automation.runtime import base_state_dir, worker_state_file
 
 
 SESSION_SUMMARY_PATH_ENV = "ROK_SESSION_SUMMARY_PATH"
 DEFAULT_SESSION_SUMMARY_PATH = Path(
-    os.environ.get(SESSION_SUMMARY_PATH_ENV)
-    or Path(os.environ.get("ROK_STATE_DIR", "state")) / "session_summary.json"
+    os.environ.get(SESSION_SUMMARY_PATH_ENV) or base_state_dir() / "session_summary.json"
 )
+
+
+def worker_summary_path() -> Path:
+    override = os.environ.get(SESSION_SUMMARY_PATH_ENV)
+    return Path(override) if override else worker_state_file(DEFAULT_SESSION_SUMMARY_PATH)
 
 
 @dataclass

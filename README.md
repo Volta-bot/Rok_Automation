@@ -68,6 +68,8 @@ publishing a release. `ROKauto-worker.exe --help` exposes the existing CLI.
 
 ## Command line usage
 
+Command-line runs use the same per-instance state folders as the desktop. Instance #0 uses `state/` and other instances use `state/instances/<index>/`. `ROK_STATE_DIR` and `--gmail-state` can override these defaults.
+
 ```powershell
 # Farm all available characters and signed-in Gmail accounts
 python -m rok_automation --farm

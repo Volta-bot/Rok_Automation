@@ -196,13 +196,17 @@ def create_native_interface(
     pause_flag_path: Path | None = None,
     log: Callable[[str], None] | None = None,
 ) -> NativeInterface:
-    """Open the emulator ADB connection and return the interface.
+    """Resolve the emulator and open capture and input for the selected guest."""
+    family, instance, serial = resolve_native_target(emulator, index, serial)
+    return open_native_interface(
+        family, instance, serial, adb_path=adb_path, timing=timing,
+        pause_flag_path=pause_flag_path, log=log,
+    )
 
-    The emulator family is decided by the family registry, which is
-    looked up in :mod:`rok_automation.game.emulators`.
-    """
 
-    timing = timing or TimingConfig()
+def resolve_native_target(
+    emulator: str | None, index: int | None, serial: str | None,
+) -> tuple[EmulatorFamily, EmulatorInstance, str | None]:
     family, saved_index = select_family(emulator)
     instances = [item for item in family.discover() if item.running]
     if serial is not None:
@@ -222,6 +226,19 @@ def create_native_interface(
         instance = next((item for item in instances if index is None or item.index == index), None)
     if instance is None:
         raise AdbError("No matching running MuMu instance was found. Start MuMu and enable ADB.")
+    return family, instance, serial
+
+
+def open_native_interface(
+    family: EmulatorFamily,
+    instance: EmulatorInstance,
+    serial: str | None,
+    *,
+    adb_path: str | None = None,
+    timing: TimingConfig | None = None,
+    pause_flag_path: Path | None = None,
+    log: Callable[[str], None] | None = None,
+) -> NativeInterface:
     adb_path = adb_path or find_adb_executable(family)
     if serial is None:
         serial = f"127.0.0.1:{instance.details['adb_port']}"
@@ -255,7 +272,7 @@ def create_native_interface(
         adb_path=adb_path,
         serial=serial,
         screenshot_path=_screenshot_path(instance, family),
-        timing=timing,
+        timing=timing or TimingConfig(),
         pause_flag_path=pause_flag_path,
         log=log,
     )

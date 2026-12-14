@@ -17,14 +17,11 @@ from __future__ import annotations
 import json
 import math
 import time
-import os
 from pathlib import Path
+from rok_automation.runtime import base_state_dir, worker_state_file
 from rok_automation.storage import write_json
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_STATE_DIR = Path(os.environ.get("ROK_STATE_DIR", _PROJECT_ROOT / "state"))
-
-DEFAULT_FARMED_NODES_PATH = _STATE_DIR / "farmed_nodes.json"
+DEFAULT_FARMED_NODES_PATH = base_state_dir() / "farmed_nodes.json"
 
 # How long a farmed node stays remembered. A march needs roughly this
 # long to strip its load from a node, so re-farming earlier than this
@@ -33,7 +30,7 @@ DEFAULT_MEMORY_WINDOW_SECONDS = 30 * 60.0
 
 
 def _resolve(path: Path | None) -> Path:
-    return path or DEFAULT_FARMED_NODES_PATH
+    return path or worker_state_file(DEFAULT_FARMED_NODES_PATH)
 
 
 def _key(coordinates: tuple[int, int]) -> str:

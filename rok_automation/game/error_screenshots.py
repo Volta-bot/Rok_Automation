@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import textwrap
 from collections.abc import Callable, Iterator
@@ -19,7 +18,7 @@ from rok_automation.game.console import safe_print
 from rok_automation.game.emulators import EmulatorFamily, EmulatorInstance
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
 from rok_automation.game.interface import GameInterface
-from rok_automation.runtime import data_root
+from rok_automation.runtime import base_state_dir, data_root, worker_state_file
 from rok_automation.vision.screen import load_color_frame
 
 
@@ -37,8 +36,7 @@ _ADDITIONAL_OPTION_ERRORS = frozenset({
 
 def error_png_enabled(path: Path | None = None) -> bool:
     if path is None:
-        state_dir = Path(os.environ.get("ROK_STATE_DIR") or (data_root() / "state"))
-        path = state_dir / ERROR_PNG_FLAG_FILENAME
+        path = worker_state_file(base_state_dir() / ERROR_PNG_FLAG_FILENAME)
     try:
         return path.is_file()
     except OSError:

@@ -13,19 +13,18 @@ process, and a flag file works the same way on every platform.
 from __future__ import annotations
 
 import time
-import os
 from pathlib import Path
 from typing import Callable
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_STATE_DIR = Path(os.environ.get("ROK_STATE_DIR", _PROJECT_ROOT / "state"))
-DEFAULT_PAUSE_FLAG_PATH = _STATE_DIR / "pause.flag"
+from rok_automation.runtime import base_state_dir, worker_state_file
+
+DEFAULT_PAUSE_FLAG_PATH = base_state_dir() / "pause.flag"
 # How often the worker re-checks the flag while it is paused.
 _POLL_INTERVAL = 0.1
 
 
 def _resolve(flag_path: Path | None) -> Path:
-    return flag_path if flag_path is not None else DEFAULT_PAUSE_FLAG_PATH
+    return flag_path if flag_path is not None else worker_state_file(DEFAULT_PAUSE_FLAG_PATH)
 
 
 def is_paused(flag_path: Path | None = None) -> bool:

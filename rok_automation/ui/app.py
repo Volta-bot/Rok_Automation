@@ -36,7 +36,7 @@ from rok_automation.automation.session_summary import (
     SessionSummary,
     character_failure_lines,
 )
-from rok_automation.runtime import data_root, worker_command
+from rok_automation.runtime import data_root, instance_state_dir, worker_command
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, split_log
 from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
@@ -988,10 +988,7 @@ class ROKAutomationApp:
 
     def _state_path(self, name: str) -> Path:
         base = self._base_accounts_path or DEFAULT_SIGNED_IN_ACCOUNTS_PATH
-        directory = Path(base).parent
-        if self._instance_index not in (None, 0):
-            directory = directory / "instances" / str(self._instance_index)
-        return directory / name
+        return instance_state_dir(Path(base).parent, self._instance_index) / name
 
     def _refresh_instances(self) -> None:
         if self._bound_instance is not None:

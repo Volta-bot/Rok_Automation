@@ -10,11 +10,11 @@ a run is going: switching it on takes effect from the next account.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_STATE_DIR = Path(os.environ.get("ROK_STATE_DIR", _PROJECT_ROOT / "state"))
+from rok_automation.runtime import base_state_dir, worker_state_file
+
+_STATE_DIR = base_state_dir()
 
 # The file the interface writes and the automation reads.
 DEFAULT_DAILY_REWARD_FLAG_PATH = _STATE_DIR / "daily_reward.flag"
@@ -27,6 +27,8 @@ DEFAULT_ALLIANCE_HELP_FLAG_PATH = _STATE_DIR / "alliance_help.flag"
 
 
 def alliance_help_enabled(path: Path = DEFAULT_ALLIANCE_HELP_FLAG_PATH) -> bool:
+    if path is DEFAULT_ALLIANCE_HELP_FLAG_PATH:
+        path = worker_state_file(path)
     try:
         return path.is_file()
     except OSError:
@@ -42,6 +44,8 @@ def set_alliance_help(enabled: bool, path: Path = DEFAULT_ALLIANCE_HELP_FLAG_PAT
 
 
 def alliance_resource_enabled(path: Path | None = DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH) -> bool:
+    if path is DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH:
+        path = worker_state_file(path)
     return path is not None and path.is_file()
 
 
@@ -97,6 +101,8 @@ def city_resources_enabled(
 ) -> bool:
     """Whether city resource-production icons should be collected."""
 
+    if path is DEFAULT_CITY_RESOURCES_FLAG_PATH:
+        path = worker_state_file(path)
     try:
         return path is not None and path.is_file()
     except OSError:
@@ -124,6 +130,8 @@ def set_city_resources(
 
 def vip_shop_enabled(path: Path = DEFAULT_VIP_SHOP_FLAG_PATH) -> bool:
     """Whether to buy the VIP blueprint chest after farming."""
+    if path is DEFAULT_VIP_SHOP_FLAG_PATH:
+        path = worker_state_file(path)
     try:
         return path.is_file()
     except OSError:
@@ -143,6 +151,8 @@ def forge_material_to_produce(
 ) -> str | None:
     """Return the selected forge material, or ``None`` when forging is off."""
 
+    if path is DEFAULT_FORGE_MATERIAL_PATH:
+        path = worker_state_file(path)
     if path is None:
         return None
     try:

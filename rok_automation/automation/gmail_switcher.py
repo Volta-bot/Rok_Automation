@@ -22,7 +22,6 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
-import os
 from pathlib import Path
 from typing import Any, Callable
 
@@ -30,6 +29,7 @@ import cv2
 import numpy as np
 
 from rok_automation.game.screen_retry import screen_scan_attempts
+from rok_automation.runtime import base_state_dir, worker_state_file
 from rok_automation.storage import write_json
 from rok_automation.automation.account_switcher import AccountSwitcher
 from rok_automation.game.console import safe_print, format_log
@@ -39,7 +39,7 @@ from rok_automation.vision.screen import ScreenDetector, load_color_frame, load_
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_STATE_DIR = Path(os.environ.get("ROK_STATE_DIR", _PROJECT_ROOT / "state"))
+_STATE_DIR = base_state_dir()
 _MENU_CLOSE_TEMPLATE = _PROJECT_ROOT / "templates/daily_reward/vip_close_x.png"
 DEFAULT_GMAIL_STATE_PATH = _STATE_DIR / "gmail_rotation.json"
 DEFAULT_SIGNED_IN_ACCOUNTS_PATH = _STATE_DIR / "signed_in_gmail_accounts.json"
@@ -169,7 +169,7 @@ class GmailAccountRegistry:
         self,
         path: Path | None = DEFAULT_SIGNED_IN_ACCOUNTS_PATH,
     ) -> None:
-        self.path = path
+        self.path = worker_state_file(path) if path is DEFAULT_SIGNED_IN_ACCOUNTS_PATH else path
 
     def load(self) -> list[SignedInGmailAccount]:
         if self.path is None or not self.path.exists():

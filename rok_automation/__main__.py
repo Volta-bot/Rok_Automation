@@ -3,6 +3,7 @@
 import argparse
 import os
 import sys
+from contextlib import nullcontext
 from datetime import datetime
 from rok_automation.game.console import safe_print as print, format_log
 from pathlib import Path
@@ -10,11 +11,12 @@ from typing import Any
 
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import DEFAULT_GMAIL_STATE_PATH
-from rok_automation.game.emulators import families
+from rok_automation.game.emulators import EmulatorInstance, families
 from rok_automation.game.error_screenshots import RUN_STARTED_AT_ENV, error_screenshot_run, report_failure
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
-from rok_automation.game.native import create_native_interface
+from rok_automation.game.native import open_native_interface, resolve_native_target
 from rok_automation.game.pause import clear_paused
+from rok_automation.runtime import use_worker_state, worker_state_dir, worker_state_file
 from rok_automation.vision.screen import ScreenDetector, ScreenState, save_frame
 from rok_automation.logic.resource_selector import (
     RESOURCE_LEVELS,
@@ -113,11 +115,15 @@ def _build_game(args):
     """Open the emulator connection, or report why it failed."""
 
     try:
-        interface = create_native_interface(
-            emulator=args.emulator,
-            index=args.emulator_index,
+        family, instance, serial = resolve_native_target(args.emulator, args.emulator_index, args.adb_serial)
+        pause_flag = worker_state_dir(instance.index) / "pause.flag"
+        # The GUI clears the flag before spawning so a later pause is respected.
+        if os.environ.get("ROK_GUI_WORKER") != "1":
+            clear_paused(pause_flag)
+        interface = open_native_interface(
+            family, instance, serial,
             adb_path=args.adb_path,
-            serial=args.adb_serial,
+            pause_flag_path=pause_flag,
             log=lambda message: print(format_log(message, "Capture")),
         )
     except Exception as exc:  # noqa: BLE001 - reported to the user
@@ -234,7 +240,6 @@ def main() -> int:
     parser.add_argument(
         "--gmail-state",
         type=Path,
-        default=DEFAULT_GMAIL_STATE_PATH,
         metavar="PATH",
         help="custom path for Gmail rotation progress JSON",
     )
@@ -298,16 +303,16 @@ def main() -> int:
 
 
 def _run_worker(args) -> int:
-    # The GUI clears stale pause state before spawning, so a new pause request
-    # during worker startup is respected. CLI runs clear it here before capture.
-    if os.environ.get("ROK_GUI_WORKER") != "1":
-        clear_paused()
     game = _build_game(args)
     if game is None:
         return 1
 
     try:
-        return _run_game_command(game, args)
+        instance = getattr(game, "instance", None)
+        with use_worker_state(instance.index) if isinstance(instance, EmulatorInstance) else nullcontext():
+            if args.gmail_state is None:
+                args.gmail_state = worker_state_file(DEFAULT_GMAIL_STATE_PATH)
+            return _run_game_command(game, args)
     except Exception as exc:
         print(f"[Error] Automation command stopped: {exc}")
         report_failure(game, "worker", reason=str(exc))

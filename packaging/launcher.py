@@ -1,6 +1,5 @@
 """Shared entry point for the windowed launcher and console worker."""
 
-import os
 import sys
 from pathlib import Path
 
@@ -10,7 +9,6 @@ def main() -> int:
 
     root = data_root()
     root.mkdir(parents=True, exist_ok=True)
-    os.environ.setdefault("ROK_STATE_DIR", str(root / "state"))
     for stream in (sys.stdout, sys.stderr):
         if stream is not None:
             stream.reconfigure(encoding="utf-8", errors="replace", write_through=True, line_buffering=True)
