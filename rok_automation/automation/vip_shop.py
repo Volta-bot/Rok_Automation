@@ -246,7 +246,9 @@ class VipShopRunner:
             elif shop is not None and (close := vision.find_close(frame, shop)) is not None:
                 control = ("VIP Shop X", close)
             else:
-                control = locate_unknown_menu_control(self.detector, screenshot, close_only=True)
+                control = locate_unknown_menu_control(self.detector, screenshot)
+                if control is not None:
+                    self._log(f"Unexpected screen: tapping the {control[0]} and checking navigation again")
             if control is not None:
                 self.game.click(control[1].bounds, screenshot)
             self.game.wait(0.4)

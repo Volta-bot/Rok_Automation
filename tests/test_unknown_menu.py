@@ -11,6 +11,7 @@ from rok_automation.__main__ import main
 from rok_automation.automation.city_tasks import CityTaskRunner
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import GmailSwitcher
+from rok_automation.automation.vip_shop import VipShopResult, VipShopRunner
 from rok_automation.game.interface import TimingConfig
 from rok_automation.game.popups import back_out_of_unknown_menu
 from rok_automation.vision.screen import ScreenDetection, ScreenDetector, ScreenState
@@ -124,6 +125,49 @@ class UnknownMenuTests(unittest.TestCase):
                         self.assertTrue(9 <= y + h // 2 <= 65)
                     else:
                         game.click.assert_not_called()
+
+    def test_vip_shop_backs_out_of_an_unrecognized_menu_before_resuming(self):
+        fixtures = Path(__file__).parent / "fixtures"
+        corner = cv2.imread(str(fixtures / "unknown_menu_back.png"))
+        height, width = corner.shape[:2]
+        frame = np.full((720, 1280, 3), 120, np.uint8)
+        frame[:height, :width] = corner
+        city = fixtures / "forge_bone_stacked.png"
+        panel = fixtures / "unknown_menu_inset_close.png"
+        with tempfile.TemporaryDirectory() as directory:
+            back_only = Path(directory) / "back_only.png"
+            cv2.imwrite(str(back_only), frame)
+            screen = city
+            game = MagicMock()
+            game.screenshot.side_effect = lambda: screen
+            log = MagicMock()
+            runner = VipShopRunner(game, ScreenDetector(), log=log)
+
+            def interrupt_visit(*, zoom_out):
+                nonlocal screen
+                screen = back_only
+                return False
+
+            def click(bounds, screenshot):
+                nonlocal screen
+                self.assertEqual(screenshot, screen)
+                x, y, w, h = bounds
+                center = (x + w // 2, y + h // 2)
+                if screen == back_only:
+                    self.assertTrue(14 <= center[0] <= 71 and 9 <= center[1] <= 65)
+                    screen = panel
+                else:
+                    self.assertEqual(screen, panel)
+                    self.assertTrue(1080 <= center[0] <= 1100 and 76 <= center[1] <= 100)
+                    screen = city
+
+            game.click.side_effect = click
+            with patch.object(runner, "_visit_shop", side_effect=interrupt_visit), \
+                 patch.object(runner, "save_failure_frame"):
+                self.assertEqual(runner.run(zoom_out=False), VipShopResult(False, True))
+
+            self.assertEqual(game.click.call_count, 2)
+            log.assert_any_call("[VIP Shop] Unexpected screen: tapping the Back arrow and checking navigation again")
 
     def test_no_arrow_does_not_click(self):
         with tempfile.TemporaryDirectory() as directory:
