@@ -147,7 +147,7 @@ class VipShopRunner:
             if scrolls == _MAX_SCROLLS:
                 break
             x, y, w, h = shop.catalog
-            start, end = (x + w // 2, y + h * 17 // 20), (x + w // 2, y + h // 4)
+            start, end = (x + w // 2, y + h * 17 // 20), (x + w // 2, y + h // 5)
             self.game.drag(start, end, screenshot, duration=_SCROLL_DURATION)
         self._log(f"Target chest with its price or sold-out marker was not found after {scrolls} scrolls")
         return False

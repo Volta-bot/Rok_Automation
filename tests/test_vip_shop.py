@@ -254,6 +254,8 @@ class TestVipShop(unittest.TestCase):
                 screen = "city"
                 return
             self.assertEqual(duration, 0.80)
+            _, top, _, height = vision.find_shop(self.frames[screen]).catalog
+            self.assertEqual(end[1], top + height // 5)
             actions.append("scroll")
             screen = next(catalog_views, screen)
 
