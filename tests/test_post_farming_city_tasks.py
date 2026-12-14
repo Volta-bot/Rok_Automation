@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 from rok_automation.automation.context import FarmContext
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import GmailIdentity, GmailRotation, GmailSwitchResult
+from rok_automation.automation.states import FarmState
 from rok_automation.game.flags import alliance_help_enabled, set_alliance_help
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.vision.screen import ScreenDetection, ScreenState
@@ -132,6 +133,36 @@ class TestPostFarmingCityTasks(unittest.TestCase):
              patch.object(controller, "_run_city_tasks") as chores:
             controller._run_enabled_city_tasks()
         chores.assert_not_called()
+
+    def test_exhausted_search_runs_chores_and_advances_to_the_next_character(self):
+        events = []
+        world = ScreenDetection(ScreenState.WORLD_MAP, 1, "map", armies_out=3,
+                                account_name="test", preferred_resource=Resource.FOOD)
+        detector = MagicMock()
+        detector.detect.return_value = world
+        controller = FarmingController(MagicMock(), detector=detector, daily_rewards_flag_path=None,
+                                       switch_gmail=False, log=lambda _: None)
+
+        def switch(traversal, **_):
+            events.append("switch")
+            traversal.current_index, traversal.total_accounts, traversal.direction = 1, 2, 1
+            return "Second"
+
+        with patch.object(controller, "_read_screen", return_value=("frame", world)), \
+             patch.object(controller, "_check_skip_request"), \
+             patch.object(controller, "_save_session_summary"), \
+             patch.object(controller, "_farm_one_army", side_effect=lambda *_: events.append("search") or False), \
+             patch.object(controller, "_run_enabled_city_tasks", side_effect=lambda **_: events.append("chores")), \
+             patch("rok_automation.automation.controller.load_recent_farmed_nodes", return_value={}), \
+             patch("rok_automation.automation.controller.alliance_resource_enabled", return_value=False), \
+             patch("rok_automation.automation.controller.AccountSwitcher") as switcher:
+            switcher.return_value.switch_to_next.side_effect = switch
+            context, characters, dispatched = controller._farm_linked_characters()
+
+        self.assertEqual(events, ["search", "chores", "switch", "search", "chores"])
+        self.assertEqual((characters, dispatched), (2, 0))
+        self.assertIsNone(context.last_error)
+        self.assertIs(context.current_state, FarmState.COMPLETE)
 
     def test_alliance_help_runs_at_each_post_farming_exit(self):
         for armies, dispatch_result in ((5, None), (4, True), (4, False)):

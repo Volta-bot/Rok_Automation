@@ -9,6 +9,6 @@
 
 ## 2. Reuse
 
-- [ ] 2.1 Complete an exhausted search through the normal post-farming path. Test city chores and continued character traversal.
+- [x] 2.1 Complete an exhausted search through the normal post-farming path. Test city chores and continued character traversal.
 - [ ] 2.2 Share the GUI ADB check while preserving caller messages. Run the existing desktop connection tests.
 - [ ] 2.3 Share identical account screenshot and OCR helpers and Alliance Help and VIP Shop flag handling. Run the existing account and flag tests.

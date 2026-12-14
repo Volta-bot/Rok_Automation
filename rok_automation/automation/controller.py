@@ -581,18 +581,8 @@ class FarmingController:
             if skipped == "gmail":
                 return context, 0, context.armies_dispatched
             total_dispatched = context.armies_dispatched
-            exhausted_resources = (
-                context.last_error
-                == "No available resource location found in the search plan"
-            )
-            if context.last_error and not exhausted_resources:
+            if context.last_error:
                 return context, 0, total_dispatched
-            if exhausted_resources:
-                self._log(
-                    f"No resource location was available for {context.account_name}; "
-                    "finishing the current RoK account"
-                )
-                context.last_error = None
             if context.failed_actions and index is None:
                 self._identify_single_character_failure(self._character_failures[-1])
             scope = "first starred RoK account in this Gmail" if self.switch_gmail else "current RoK account only"
@@ -679,18 +669,8 @@ class FarmingController:
             total_dispatched += context.armies_dispatched
             if skipped == "gmail":
                 return context, farmed_accounts, total_dispatched
-            exhausted_resources = (
-                context.last_error
-                == "No available resource location found in the search plan"
-            )
-            if context.last_error and not exhausted_resources:
+            if context.last_error:
                 return context, farmed_accounts, total_dispatched
-            if exhausted_resources:
-                self._log(
-                    f"No resource location was available for {context.account_name}; "
-                    "moving to the next RoK account"
-                )
-                context.last_error = None
 
             farmed_accounts += 1
             self._log(
@@ -1088,20 +1068,13 @@ class FarmingController:
                 f"Army {total_army_number}/5 timing: {elapsed:.2f}s "
                 f"({'dispatched' if dispatched else 'no usable node'})"
             )
-            if dispatched:
-                self._check_skip_request()
             if not dispatched:
-                self.context.last_error = (
-                    "No available resource location found in the search plan"
-                )
-                report_failure(self.game, "farm", reason=self.context.last_error, log=self._log)
-                self._run_enabled_city_tasks(post_farming=True)
-                self._transition(
-                    FarmState.STOPPED,
+                self._log(
                     "No available resource location found for any supported "
                     "resource at levels 8–5",
                 )
-                return self.context
+                break
+            self._check_skip_request()
 
         self._run_enabled_city_tasks(post_farming=True)
         acc_total = self.context.grand_total_farmed
