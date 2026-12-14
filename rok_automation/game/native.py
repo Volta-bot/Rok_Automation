@@ -60,6 +60,14 @@ class AdbFrameSource:
         return frame
 
 
+def _close_native_capture(source, log: Callable[[str], None] | None) -> None:
+    try:
+        source.close()
+    except (EmulatorError, OSError, ValueError) as exc:
+        if log is not None:
+            log(f"Could not close failed native capture: {exc}")
+
+
 class FallbackFrameSource:
     """Use the verified renderer until it fails, then continue over ADB."""
 
@@ -77,11 +85,7 @@ class FallbackFrameSource:
                     self.log(f"Native capture failed ({exc}); switching to ADB screenshots")
                 failed_source = self.primary
                 self.primary = None
-                try:
-                    failed_source.close()
-                except (EmulatorError, OSError, ValueError) as close_error:
-                    if self.log is not None:
-                        self.log(f"Could not close failed native capture: {close_error}")
+                _close_native_capture(failed_source, self.log)
         return _validate_frame(self.fallback.capture())
 
 
@@ -255,7 +259,7 @@ def open_native_interface(
             log("Using verified MuMu native renderer capture")
     except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
         if native_source is not None:
-            native_source.close()
+            _close_native_capture(native_source, log)
         if log is not None:
             log(f"MuMu native capture unavailable ({exc}); using ADB screenshots")
 

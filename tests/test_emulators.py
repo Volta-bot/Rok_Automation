@@ -272,6 +272,23 @@ class TestMuMuAdbCapture(unittest.TestCase):
         self.assertIsInstance(interface.call_args.kwargs["source"], AdbFrameSource)
         primary.close.assert_called_once()
 
+    def test_factory_uses_adb_even_if_rejected_renderer_fails_to_close(self) -> None:
+        from rok_automation.game.native import AdbFrameSource, open_native_interface
+
+        instance = EmulatorInstance(0, "MuMu", running=True)
+        family = get_family("mumu")
+        primary = MagicMock()
+        primary.capture.side_effect = EmulatorError("invalid renderer")
+        primary.close.side_effect = OSError("renderer release failed")
+        log = MagicMock()
+        with patch.object(type(family), "open_capture", return_value=primary), \
+             patch("rok_automation.game.native.NativeInterface") as interface:
+            open_native_interface(family, instance, "127.0.0.1:16384", adb_path="adb", log=log)
+
+        primary.close.assert_called_once_with()
+        log.assert_any_call("Could not close failed native capture: renderer release failed")
+        self.assertIsInstance(interface.call_args.kwargs["source"], AdbFrameSource)
+
     def test_unsupported_saved_selection_falls_back_to_mumu(self) -> None:
         with patch("rok_automation.game.emulators.load_selection", return_value=("obsolete", 2)), \
              patch("rok_automation.game.emulators.selection_from_environment", return_value=(None, None)):
