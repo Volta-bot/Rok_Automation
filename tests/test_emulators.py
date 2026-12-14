@@ -200,6 +200,31 @@ class TestMuMuAdbCapture(unittest.TestCase):
         self.assertEqual(len(set(paths)), 3)
         self.assertEqual([path.parent.parent.name for path in paths], ["mumu-1", "mumu-2", "mumu-1"])
 
+    def test_explicit_serial_selects_the_guest_before_opening_capture(self) -> None:
+        from rok_automation.game.adb import AdbError
+        from rok_automation.game.native import create_native_interface
+
+        first = EmulatorInstance(0, "MuMu 0", running=True, details={"adb_port": "16384"})
+        second = EmulatorInstance(1, "MuMu 1", running=True, details={"adb_port": "16416"})
+        family = get_family("mumu")
+        with patch("rok_automation.game.native.select_family", return_value=(family, 0)), \
+             patch.object(type(family), "discover", return_value=[first, second]), \
+             patch.object(type(family), "open_capture", side_effect=EmulatorError("unavailable")) as capture, \
+             patch("rok_automation.game.native.NativeInterface") as interface:
+            for index, serial, error in (
+                (0, "127.0.0.1:16416", "belongs to MuMu #1"),
+                (None, "127.0.0.1:16500", "does not identify"),
+            ):
+                with self.subTest(index=index, serial=serial), self.assertRaisesRegex(AdbError, error):
+                    create_native_interface(index=index, serial=serial, adb_path="adb")
+            capture.assert_not_called()
+            interface.assert_not_called()
+
+            create_native_interface(serial="127.0.0.1:16416", adb_path="adb")
+            capture.assert_called_once_with(second)
+            self.assertIs(interface.call_args.kwargs["instance"], second)
+            self.assertEqual(interface.call_args.kwargs["serial"], "127.0.0.1:16416")
+
     def test_multiple_running_instances_require_selection(self) -> None:
         from rok_automation.game.native import create_native_interface
         from rok_automation.game.adb import AdbError

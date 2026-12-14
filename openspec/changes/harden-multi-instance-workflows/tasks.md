@@ -2,7 +2,7 @@
 
 ## 1. Correctness
 
-- [ ] 1.1 Resolve the selected instance and ADB serial together. Test a serial overriding a remembered index, conflicting explicit selections, and an unknown serial.
+- [x] 1.1 Resolve the selected instance and ADB serial together. Test a serial overriding a remembered index, conflicting explicit selections, and an unknown serial.
 - [ ] 1.2 Apply the desktop's per-instance state layout to direct CLI workers. Test instance 0, a nonzero instance, and explicit directory and file overrides.
 - [ ] 1.3 Wait for a confirmed City or World Map before Master startup hands off. Test a loading sequence and a readiness timeout.
 - [ ] 1.4 Keep the ADB fallback available when a rejected native renderer fails to close. Test startup recovery.

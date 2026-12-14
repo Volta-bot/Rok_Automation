@@ -204,19 +204,22 @@ def create_native_interface(
 
     timing = timing or TimingConfig()
     family, saved_index = select_family(emulator)
-    if index is None:
-        index = saved_index
-
-    instances = family.discover()
-    if index is None and serial is None and sum(item.running for item in instances) > 1:
-        raise AdbError("Multiple MuMu instances are running. Select an emulator instance index explicitly.")
-    if index is None and serial is not None:
-        matching = [item for item in instances if item.running and
-                    serial == f"127.0.0.1:{item.details.get('adb_port')}"]
-        if len(matching) == 1:
-            index = matching[0].index
-    instance = next((item for item in instances if item.running and
-                     (index is None or item.index == index)), None)
+    instances = [item for item in family.discover() if item.running]
+    if serial is not None:
+        host, _, port = serial.rpartition(":")
+        matching = [item for item in instances if host.casefold() in {"127.0.0.1", "localhost"}
+                    and port == str(item.details.get("adb_port", "")) and port.isdecimal()]
+        if len(matching) != 1:
+            raise AdbError(f"ADB serial {serial!r} does not identify a running MuMu instance. "
+                           "Start MuMu and check its local ADB port.")
+        instance = matching[0]
+        if index is not None and instance.index != index:
+            raise AdbError(f"ADB serial {serial!r} belongs to MuMu #{instance.index}, but MuMu #{index} was requested.")
+    else:
+        index = index if index is not None else saved_index
+        if index is None and len(instances) > 1:
+            raise AdbError("Multiple MuMu instances are running. Select an emulator instance index explicitly.")
+        instance = next((item for item in instances if index is None or item.index == index), None)
     if instance is None:
         raise AdbError("No matching running MuMu instance was found. Start MuMu and enable ADB.")
     adb_path = adb_path or find_adb_executable(family)
