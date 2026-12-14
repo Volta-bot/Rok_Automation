@@ -1669,6 +1669,24 @@ class ROKAutomationApp:
 
         self._check_adb_ready()
 
+    def _connected_adb(self) -> tuple[str, str]:
+        from rok_automation.game.adb import _run_global, find_adb_device, find_adb_executable
+
+        family = get_family(self.selected_emulator())
+        adb_path = find_adb_executable(family)
+        preferred = [
+            f"127.0.0.1:{item.details['adb_port']}" for item in family.discover()
+            if item.index == self._instance_index and item.running and item.details.get("adb_port")
+        ]
+        if family.key == "mumu":
+            if not preferred:
+                raise RuntimeError("No running MuMu instance was found")
+            _run_global(adb_path, ["connect", preferred[0]], timeout=25)
+        device = find_adb_device(adb_path, preferred=preferred)
+        if family.key == "mumu" and device not in preferred:
+            raise RuntimeError("MuMu is not connected to ADB")
+        return device, adb_path
+
     def _check_adb_ready(self) -> None:
         """Report whether the emulator accepts input over ADB."""
 
@@ -1677,19 +1695,7 @@ class ROKAutomationApp:
         self.log_info("MuMu uses native capture when available and ADB for input.")
 
         try:
-            from rok_automation.game.adb import find_adb_device, find_adb_executable
-
-            family = get_family(self.selected_emulator())
-            adb_path = find_adb_executable(family)
-            preferred = [f"127.0.0.1:{item.details['adb_port']}" for item in family.discover() if item.index == self._instance_index and item.running and item.details.get("adb_port")]
-            if family.key == "mumu":
-                if not preferred:
-                    raise RuntimeError("No running MuMu instance was found")
-                from rok_automation.game.adb import _run_global
-                _run_global(adb_path, ["connect", preferred[0]], timeout=25)
-            device = find_adb_device(adb_path, preferred=preferred)
-            if family.key == "mumu" and device not in preferred:
-                raise RuntimeError("MuMu is not connected to ADB")
+            device, adb_path = self._connected_adb()
         except Exception as exc:
             self.log_error(
                 f"Input over ADB is not available: {exc}. Enable 'ADB "
@@ -1719,22 +1725,7 @@ class ROKAutomationApp:
             self.emulator_status_badge.config(text="Select an instance", fg=ModernColors.TEXT_SECONDARY, bg=ModernColors.BG_CARD_LIGHT)
             return False
         try:
-            from rok_automation.game.adb import (
-                find_adb_device,
-                find_adb_executable,
-            )
-
-            family = get_family(self.selected_emulator())
-            adb_path = find_adb_executable(family)
-            preferred = [f"127.0.0.1:{item.details['adb_port']}" for item in family.discover() if item.index == self._instance_index and item.running and item.details.get("adb_port")]
-            if family.key == "mumu":
-                if not preferred:
-                    raise RuntimeError("No running MuMu instance was found")
-                from rok_automation.game.adb import _run_global
-                _run_global(adb_path, ["connect", preferred[0]], timeout=25)
-            device = find_adb_device(adb_path, preferred=preferred)
-            if family.key == "mumu" and device not in preferred:
-                raise RuntimeError("MuMu is not connected to ADB")
+            device, _ = self._connected_adb()
         except Exception:
             self.emulator_status_badge.config(
                 text="Instance not opened",
