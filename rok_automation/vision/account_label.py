@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from threading import Lock
 from typing import Any
 
@@ -18,6 +19,14 @@ from rok_automation.logic.resource_selector import (
 
 _OCR_ENGINE: Any | None = None
 _OCR_LOCK = Lock()
+
+
+def fold_account_text(text: str) -> str:
+    """Remove accents and case differences in account menu OCR."""
+    decomposed = unicodedata.normalize("NFD", text.casefold())
+    return "".join(
+        char for char in decomposed if not unicodedata.category(char).startswith("M")
+    ).replace("đ", "d")
 
 
 def _get_ocr_engine() -> Any:

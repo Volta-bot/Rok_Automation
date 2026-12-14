@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import re
 import time
-import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -31,11 +30,11 @@ import numpy as np
 from rok_automation.game.screen_retry import screen_scan_attempts
 from rok_automation.runtime import base_state_dir, worker_state_file
 from rok_automation.storage import write_json
-from rok_automation.automation.account_switcher import AccountSwitcher
+from rok_automation.automation.account_switcher import AccountSwitcher, capture_account_screen
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.interface import GameInterface
-from rok_automation.vision.account_label import read_text_detections
-from rok_automation.vision.screen import ScreenDetector, load_color_frame, load_gray_frame
+from rok_automation.vision.account_label import fold_account_text, read_text_detections
+from rok_automation.vision.screen import ScreenDetector, load_gray_frame
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -1380,9 +1379,10 @@ class GmailSwitcher:
             if match and score >= 0.5:
                 emails.append((bounds[1], match.group(1)))
                 continue
-            match = _UID_PATTERN.search(_fold(text).replace(" ", ""))
+            folded = fold_account_text(text).replace(" ", "")
+            match = _UID_PATTERN.search(folded)
             if not match:
-                match = _ACCOUNT_ID_PATTERN.search(_fold(text).replace(" ", ""))
+                match = _ACCOUNT_ID_PATTERN.search(folded)
             if match:
                 uids.append((bounds[1], match.group(1)))
         if new_switch is not None:
@@ -1478,9 +1478,10 @@ class GmailSwitcher:
             if match and score >= 0.5:
                 emails.append((match.group(1), bounds))
                 continue
-            uid_match = _UID_PATTERN.search(_fold(text).replace(" ", ""))
+            folded = fold_account_text(text).replace(" ", "")
+            uid_match = _UID_PATTERN.search(folded)
             if not uid_match:
-                uid_match = _ACCOUNT_ID_PATTERN.search(_fold(text).replace(" ", ""))
+                uid_match = _ACCOUNT_ID_PATTERN.search(folded)
             if uid_match:
                 uids.append((uid_match.group(1), bounds))
                 continue
@@ -1661,32 +1662,20 @@ class GmailSwitcher:
         return f" (retry {count - 1})" if count > 1 else ""
 
     def _capture(self) -> tuple[Path, Any]:
-        screenshot = self.game.screenshot()
-        frame = load_color_frame(screenshot)
-        if frame is None:
-            raise RuntimeError(f"Could not read screenshot: {screenshot}")
-        return screenshot, frame
+        return capture_account_screen(self.game)
 
     def _log(self, message: str) -> None:
         self.log(format_log(message, "Gmail"))
 
 
-def _fold(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text.casefold())
-    return "".join(
-        char for char in decomposed
-        if not unicodedata.category(char).startswith("M")
-    ).replace("đ", "d")
-
-
 def _compact(text: str) -> str:
     """Accent-free, lowercase, letters/digits only (OCR-variant tolerant)."""
 
-    return "".join(char for char in _fold(text) if char.isalnum())
+    return "".join(char for char in fold_account_text(text) if char.isalnum())
 
 
 def _email_text(text: str) -> str:
-    return "".join(_fold(text).split())
+    return "".join(fold_account_text(text).split())
 
 
 def _merge_wrapped_email_lines(

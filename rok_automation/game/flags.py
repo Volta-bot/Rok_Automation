@@ -26,21 +26,27 @@ DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
 DEFAULT_ALLIANCE_HELP_FLAG_PATH = _STATE_DIR / "alliance_help.flag"
 
 
-def alliance_help_enabled(path: Path = DEFAULT_ALLIANCE_HELP_FLAG_PATH) -> bool:
-    if path is DEFAULT_ALLIANCE_HELP_FLAG_PATH:
-        path = worker_state_file(path)
+def _flag_enabled(path: Path) -> bool:
     try:
         return path.is_file()
     except OSError:
         return False
 
 
-def set_alliance_help(enabled: bool, path: Path = DEFAULT_ALLIANCE_HELP_FLAG_PATH) -> None:
+def _set_flag(enabled: bool, path: Path) -> None:
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("enabled", encoding="utf-8")
     else:
         path.unlink(missing_ok=True)
+
+
+def alliance_help_enabled(path: Path | None = None) -> bool:
+    return _flag_enabled(path or worker_state_file(DEFAULT_ALLIANCE_HELP_FLAG_PATH))
+
+
+def set_alliance_help(enabled: bool, path: Path | None = None) -> None:
+    _set_flag(enabled, path or worker_state_file(DEFAULT_ALLIANCE_HELP_FLAG_PATH))
 
 
 def alliance_resource_enabled(path: Path | None = DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH) -> bool:
@@ -128,22 +134,13 @@ def set_city_resources(
     return path
 
 
-def vip_shop_enabled(path: Path = DEFAULT_VIP_SHOP_FLAG_PATH) -> bool:
+def vip_shop_enabled(path: Path | None = None) -> bool:
     """Whether to buy the VIP blueprint chest after farming."""
-    if path is DEFAULT_VIP_SHOP_FLAG_PATH:
-        path = worker_state_file(path)
-    try:
-        return path.is_file()
-    except OSError:
-        return False
+    return _flag_enabled(path or worker_state_file(DEFAULT_VIP_SHOP_FLAG_PATH))
 
 
-def set_vip_shop(enabled: bool, path: Path = DEFAULT_VIP_SHOP_FLAG_PATH) -> None:
-    if enabled:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("enabled", encoding="utf-8")
-    else:
-        path.unlink(missing_ok=True)
+def set_vip_shop(enabled: bool, path: Path | None = None) -> None:
+    _set_flag(enabled, path or worker_state_file(DEFAULT_VIP_SHOP_FLAG_PATH))
 
 
 def forge_material_to_produce(

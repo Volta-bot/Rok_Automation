@@ -16,7 +16,7 @@ from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT, screen_scan_a
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import back_out_of_unknown_menu, close_mailbox
-from rok_automation.vision.account_label import read_text_detections
+from rok_automation.vision.account_label import fold_account_text, read_text_detections
 from rok_automation.vision.screen import (
     ScreenDetector,
     ScreenState,
@@ -68,6 +68,14 @@ def account_key(name: str) -> str:
 
 def _casefolded_account_key(name: str) -> str:
     return account_key(name).casefold()
+
+
+def capture_account_screen(game: GameInterface) -> tuple[Path, Any]:
+    screenshot = game.screenshot()
+    frame = load_color_frame(screenshot)
+    if frame is None:
+        raise RuntimeError(f"Could not read screenshot: {screenshot}")
+    return screenshot, frame
 
 
 @dataclass
@@ -708,7 +716,7 @@ class AccountSwitcher:
             upscale=2.0,
         )
         for text, bounds, _score in detections:
-            folded = _fold(text)
+            folded = fold_account_text(text)
             if any(k in folded for k in ("cai dat", "cai dt", "cai d")):
                 return "governor_profile", bounds, 0.0
 
@@ -943,7 +951,7 @@ class AccountSwitcher:
         for text, bounds, score in detections:
             if score < 0.35:
                 continue
-            compact = "".join(char for char in _fold(text) if char.isalnum())
+            compact = "".join(char for char in fold_account_text(text) if char.isalnum())
             if compact in {"xacnhan", "xacnhn", "dongy", "dngy", "co", "ok", "tieptuc"}:
                 return bounds
         return None
@@ -957,7 +965,7 @@ class AccountSwitcher:
                 (0, 0, frame.shape[1], frame.shape[0]),
                 upscale=1.8,
             )
-            if any(keyword in _fold(text) for text, _box, _score in detections):
+            if any(keyword in fold_account_text(text) for text, _box, _score in detections):
                 return
             self.game.wait(self.game.timing.poll_interval)
         raise RuntimeError(f"Timed out waiting for menu text {keyword!r}")
@@ -1006,7 +1014,7 @@ class AccountSwitcher:
         for text, bounds, confidence in detections:
             if confidence < 0.25:
                 continue
-            folded = _fold(text)
+            folded = fold_account_text(text)
             stripped = text.strip()
             if (
                 stripped.startswith("#")
@@ -1022,7 +1030,7 @@ class AccountSwitcher:
         cards = []
         for text, bounds, confidence in detections:
             stripped = text.strip()
-            folded = _fold(stripped)
+            folded = fold_account_text(stripped)
             x, y, _box_width, _box_height = bounds
             if confidence < 0.35 or len(account_key(stripped)) < 3:
                 continue
@@ -1548,19 +1556,7 @@ class AccountSwitcher:
         return cls._regular_accounts_header_bounds(frame) is not None
 
     def _capture(self) -> tuple[Path, Any]:
-        screenshot = self.game.screenshot()
-        frame = load_color_frame(screenshot)
-        if frame is None:
-            raise RuntimeError(f"Could not read screenshot: {screenshot}")
-        return screenshot, frame
+        return capture_account_screen(self.game)
 
     def _log(self, message: str) -> None:
         self.log(format_log(message, "Account"))
-
-
-def _fold(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text.casefold())
-    return "".join(
-        char for char in decomposed
-        if not unicodedata.category(char).startswith("M")
-    ).replace("đ", "d")
