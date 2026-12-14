@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
+
+import cv2
+import numpy as np
 
 from rok_automation.game.adb import AdbError, AdbInput, _run, _run_global, find_adb_executable
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
@@ -12,11 +17,13 @@ from rok_automation.game.emulators.mumu import MuMuFamily, MuMuInitializationErr
 from rok_automation.game.frame import normalize_capture
 from rok_automation.game.mumu_ads import capture_without_mumu_ad
 from rok_automation.game.native import AdbFrameSource
+from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT
+from rok_automation.vision.screen import ScreenDetector, ScreenState
 
 _ROK_PACKAGES = ("com.rok.gp.vn", "com.lilithgame.roc.gp")
 _LAUNCHER = ["-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"]
 _BOOT_TIMEOUT = 180.0
-_GAME_LOAD_DELAY = 10.0
+_READY_VIEWS = {ScreenState.CITY, ScreenState.WORLD_MAP}
 _MUMU_LAUNCH_LOCK = Lock()
 _MUMU_RETRY_DELAYS = (2, 4, 8)
 
@@ -51,8 +58,7 @@ def prepare_rok_instance(
     report("Opening Rise of Kingdoms…")
     _start_rok(adb, serial)
     report("Waiting for the game…")
-    time.sleep(_GAME_LOAD_DELAY)
-    _clear_launch_ad(adb, serial, report)
+    _wait_for_rok_view(adb, serial, report)
     return serial
 
 
@@ -77,7 +83,7 @@ def _launch_mumu(family: MuMuFamily, index: int, port: int, report: Callable[[st
             time.sleep(delay)
 
 
-def _clear_launch_ad(adb: str, serial: str, report: Callable[[str], None]) -> None:
+def _clear_launch_ad(adb: str, serial: str, report: Callable[[str], None]) -> np.ndarray:
     source = AdbFrameSource(adb, serial)
     guest_size = (0, 0)
 
@@ -91,7 +97,23 @@ def _clear_launch_ad(adb: str, serial: str, report: Callable[[str], None]) -> No
     def tap(x: int, y: int) -> None:
         AdbInput(adb_path=adb, serial=serial, guest_size=guest_size).tap(x, y)
 
-    capture_without_mumu_ad(capture, tap, time.sleep, report)
+    return capture_without_mumu_ad(capture, tap, time.sleep, report)
+
+
+def _wait_for_rok_view(adb: str, serial: str, report: Callable[[str], None]) -> None:
+    detector = ScreenDetector()
+    deadline = time.monotonic() + ACCOUNT_LOAD_TIMEOUT
+    with TemporaryDirectory() as folder:
+        screenshot = Path(folder) / "startup.png"
+        while time.monotonic() < deadline:
+            frame = _clear_launch_ad(adb, serial, report)
+            if not cv2.imwrite(str(screenshot), frame):
+                raise EmulatorError("Could not save the Rise of Kingdoms startup screenshot.")
+            detected = detector.detect(screenshot, candidate_states=_READY_VIEWS, read_account=False)
+            if detected.state in _READY_VIEWS:
+                return
+            time.sleep(1)
+    raise EmulatorError("Timed out waiting for Rise of Kingdoms to show City or World Map.")
 
 
 def _start_rok(adb: str, serial: str) -> None:

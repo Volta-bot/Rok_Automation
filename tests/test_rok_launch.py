@@ -10,6 +10,7 @@ from unittest.mock import Mock, call, patch
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.emulators.mumu import MuMuFamily, MuMuInitializationError
 from rok_automation.game.rok_launch import _launch_mumu, prepare_rok_instance
+from rok_automation.vision.screen import ScreenDetection, ScreenState
 
 
 class TestRoKLaunch(unittest.TestCase):
@@ -18,15 +19,23 @@ class TestRoKLaunch(unittest.TestCase):
         self.instance = EmulatorInstance(12, "Farm", details={"adb_port": "16768"})
         self.report = Mock()
 
+    @patch("rok_automation.game.rok_launch.ScreenDetector")
+    @patch("rok_automation.game.rok_launch.cv2.imwrite", return_value=True)
     @patch("rok_automation.game.rok_launch._clear_launch_ad")
     @patch("rok_automation.game.rok_launch.time.sleep")
     @patch("rok_automation.game.rok_launch.find_adb_executable", return_value="adb")
     @patch("rok_automation.game.rok_launch._run_global")
     @patch("rok_automation.game.rok_launch._run")
-    def test_boot_then_launches_vietnamese_game_on_selected_device(self, run, connect, find_adb, sleep, clear_ad):
+    def test_boot_then_launches_vietnamese_game_on_selected_device(
+        self, run, connect, find_adb, sleep, clear_ad, save, detector,
+    ):
         self.family._port_is_open.side_effect = [False, False, False, True, True]
         component = "com.rok.gp.vn/com.lilithgame.roc.MainActivity"
         run.side_effect = [b"0\n", b"1\n", component.encode(), b"Status: ok\n"]
+        detector.return_value.detect.side_effect = [
+            ScreenDetection(ScreenState.UNKNOWN, 0, "loading"),
+            ScreenDetection(ScreenState.CITY, 0.95, "city HUD"),
+        ]
 
         self.assertEqual(prepare_rok_instance(self.family, self.instance, self.report), "127.0.0.1:16768")
         self.family.launch_instance.assert_called_once_with(12)
@@ -35,8 +44,29 @@ class TestRoKLaunch(unittest.TestCase):
         self.assertTrue(all(command.args[1] == "127.0.0.1:16768" for command in run.call_args_list))
         self.assertEqual(run.call_args_list[0].args[2], ["shell", "getprop", "sys.boot_completed"])
         self.assertEqual(run.call_args.args[2][-2:], ["-n", component])
-        self.assertEqual(sleep.call_args_list, [call(2), call(2), call(10)])
-        self.assertEqual(clear_ad.call_args_list, [call("adb", "127.0.0.1:16768", self.report)] * 2)
+        self.assertEqual(sleep.call_args_list, [call(2), call(2), call(1)])
+        self.assertEqual(clear_ad.call_args_list, [call("adb", "127.0.0.1:16768", self.report)] * 3)
+        self.assertEqual(detector.return_value.detect.call_count, 2)
+        self.assertEqual(save.call_count, 2)
+
+    @patch("rok_automation.game.rok_launch.time.monotonic", side_effect=[0, 0, 0, 1, 180])
+    @patch("rok_automation.game.rok_launch.time.sleep")
+    @patch("rok_automation.game.rok_launch.find_adb_executable", return_value="adb")
+    @patch("rok_automation.game.rok_launch._run_global")
+    @patch("rok_automation.game.rok_launch._run", return_value=b"1\n")
+    @patch("rok_automation.game.rok_launch._start_rok")
+    @patch("rok_automation.game.rok_launch._clear_launch_ad")
+    @patch("rok_automation.game.rok_launch.cv2.imwrite", return_value=True)
+    @patch("rok_automation.game.rok_launch.ScreenDetector")
+    def test_game_readiness_timeout_prevents_handoff(self, detector, save, clear, start, run, connect, adb, sleep, clock):
+        self.family._port_is_open.return_value = True
+        detector.return_value.detect.return_value = ScreenDetection(ScreenState.UNKNOWN, 0, "loading")
+
+        with self.assertRaisesRegex(EmulatorError, "Timed out waiting for Rise of Kingdoms"):
+            prepare_rok_instance(self.family, self.instance, self.report)
+
+        self.assertEqual(detector.return_value.detect.call_count, 1)
+        sleep.assert_called_once_with(1)
 
     @patch("rok_automation.game.rok_launch._clear_launch_ad")
     @patch("rok_automation.game.rok_launch.time.sleep")
