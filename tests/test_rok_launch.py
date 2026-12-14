@@ -45,7 +45,10 @@ class TestRoKLaunch(unittest.TestCase):
         self.assertEqual(run.call_args_list[0].args[2], ["shell", "getprop", "sys.boot_completed"])
         self.assertEqual(run.call_args.args[2][-2:], ["-n", component])
         self.assertEqual(sleep.call_args_list, [call(2), call(2), call(1)])
-        self.assertEqual(clear_ad.call_args_list, [call("adb", "127.0.0.1:16768", self.report)] * 3)
+        screenshot = detector.return_value.detect.call_args.args[0]
+        pause = screenshot.with_name("pause.flag")
+        self.assertEqual(clear_ad.call_args_list, [call("adb", "127.0.0.1:16768", self.report, pause)] * 3)
+        self.assertFalse(screenshot.parent.exists())
         self.assertEqual(detector.return_value.detect.call_count, 2)
         self.assertEqual(save.call_count, 2)
 

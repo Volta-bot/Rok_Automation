@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -54,11 +55,14 @@ def prepare_rok_instance(
     else:
         raise EmulatorError("Android startup timed out. Check that local ADB debugging is enabled.")
 
-    _clear_launch_ad(adb, serial, report)
-    report("Opening Rise of Kingdoms…")
-    _start_rok(adb, serial)
-    report("Waiting for the game…")
-    _wait_for_rok_view(adb, serial, report)
+    with TemporaryDirectory() as folder:
+        startup_dir = Path(folder)
+        capture = partial(_clear_launch_ad, adb, serial, report, startup_dir / "pause.flag")
+        capture()
+        report("Opening Rise of Kingdoms…")
+        _start_rok(adb, serial)
+        report("Waiting for the game…")
+        _wait_for_rok_view(capture, startup_dir / "startup.png")
     return serial
 
 
@@ -83,7 +87,9 @@ def _launch_mumu(family: MuMuFamily, index: int, port: int, report: Callable[[st
             time.sleep(delay)
 
 
-def _clear_launch_ad(adb: str, serial: str, report: Callable[[str], None]) -> np.ndarray:
+def _clear_launch_ad(
+    adb: str, serial: str, report: Callable[[str], None], pause_flag_path: Path,
+) -> np.ndarray:
     source = AdbFrameSource(adb, serial)
     guest_size = (0, 0)
 
@@ -95,24 +101,21 @@ def _clear_launch_ad(adb: str, serial: str, report: Callable[[str], None]) -> np
         return normalize_capture(frame)
 
     def tap(x: int, y: int) -> None:
-        AdbInput(adb_path=adb, serial=serial, guest_size=guest_size).tap(x, y)
+        AdbInput(adb_path=adb, serial=serial, guest_size=guest_size, pause_flag_path=pause_flag_path).tap(x, y)
 
     return capture_without_mumu_ad(capture, tap, time.sleep, report)
 
 
-def _wait_for_rok_view(adb: str, serial: str, report: Callable[[str], None]) -> None:
+def _wait_for_rok_view(capture: Callable[[], np.ndarray], screenshot: Path) -> None:
     detector = ScreenDetector()
     deadline = time.monotonic() + ACCOUNT_LOAD_TIMEOUT
-    with TemporaryDirectory() as folder:
-        screenshot = Path(folder) / "startup.png"
-        while time.monotonic() < deadline:
-            frame = _clear_launch_ad(adb, serial, report)
-            if not cv2.imwrite(str(screenshot), frame):
-                raise EmulatorError("Could not save the Rise of Kingdoms startup screenshot.")
-            detected = detector.detect(screenshot, candidate_states=_READY_VIEWS, read_account=False)
-            if detected.state in _READY_VIEWS:
-                return
-            time.sleep(1)
+    while time.monotonic() < deadline:
+        if not cv2.imwrite(str(screenshot), capture()):
+            raise EmulatorError("Could not save the Rise of Kingdoms startup screenshot.")
+        detected = detector.detect(screenshot, candidate_states=_READY_VIEWS, read_account=False)
+        if detected.state in _READY_VIEWS:
+            return
+        time.sleep(1)
     raise EmulatorError("Timed out waiting for Rise of Kingdoms to show City or World Map.")
 
 
