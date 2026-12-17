@@ -21,7 +21,7 @@ from rok_automation.ui.app import (
     FORGE_MATERIALS,
     ModernColors as Colors,
     ROKAutomationApp,
-    build_resource_override_row,
+    build_resource_override_dropdown,
     create_farming_options,
     hide_console_window,
 )
@@ -102,8 +102,10 @@ class MasterController:
                     row, text=f"{label} (planned)" if name == "opt_train_troops" else label,
                     variable=self.options[name], style="Dark.TCheckbutton",
                 ).pack(side=tk.LEFT)
-                if name == "opt_farm":
-                    build_resource_override_row(panel, self.options).pack(fill=tk.X, pady=2)
+                if name == "opt_override_resource":
+                    build_resource_override_dropdown(row, self.options["opt_override_resource_choice"]).pack(
+                        side=tk.LEFT, padx=(5, 0),
+                    )
                 elif name == "opt_auto_forge":
                     ttk.Combobox(
                         row, textvariable=self.options["opt_forge_material"], values=FORGE_MATERIALS,

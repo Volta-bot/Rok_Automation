@@ -82,6 +82,7 @@ CORE_FARMING_OPTIONS = (
     ("opt_alliance_resource", "Farm Alliance Resource Node", True),
     ("opt_switch_gmail", "Switch Gmail Accounts", True),
     ("opt_switch_rok", "Switch RoK Accounts", True),
+    ("opt_override_resource", "Override Resource", False),
 )
 ADDITIONAL_FARMING_OPTIONS = (
     ("opt_daily_reward", "Collect Daily Rewards", False),
@@ -110,24 +111,17 @@ def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
         for name, _, default in (*CORE_FARMING_OPTIONS, *ADDITIONAL_FARMING_OPTIONS)
     }
     options["opt_forge_material"] = tk.StringVar(parent, value=_load_forge_preference())
-    options["opt_override_resource"] = tk.BooleanVar(parent, value=False)
     options["opt_override_resource_choice"] = tk.StringVar(parent, value=Resource.GOLD.value)
     options["opt_error_png"] = tk.BooleanVar(parent, value=False)
     return options
 
 
-def build_resource_override_row(parent: tk.Misc, options: dict[str, tk.Variable]) -> ttk.Frame:
-    row = ttk.Frame(parent, style="Card.TFrame")
-    ttk.Checkbutton(
-        row, text="Override Resource", variable=options["opt_override_resource"],
-        style="Dark.TCheckbutton",
-    ).pack(side=tk.LEFT)
-    ttk.Combobox(
-        row, textvariable=options["opt_override_resource_choice"],
+def build_resource_override_dropdown(parent: tk.Misc, choice: tk.Variable) -> ttk.Combobox:
+    return ttk.Combobox(
+        parent, textvariable=choice,
         values=tuple(resource.value for resource in Resource),
         state="readonly", width=8, style="Dark.TCombobox", font=("Segoe UI", 9),
-    ).pack(side=tk.LEFT, padx=(5, 0))
-    return row
+    )
 
 
 def hide_console_window() -> None:
@@ -705,56 +699,53 @@ class ROKAutomationApp:
         )
         opts_lbl.pack(anchor="w", pady=(2, 4))
 
-        cb_farm = tk.Checkbutton(
+        checkbutton_style = dict(
+            font=("Segoe UI", 9),
+            bg=ModernColors.BG_CARD,
+            fg=ModernColors.TEXT_PRIMARY,
+            selectcolor=ModernColors.BG_DARK,
+            activebackground=ModernColors.BG_CARD,
+            activeforeground=ModernColors.TEXT_PRIMARY,
+            anchor="w",
+        )
+        tk.Checkbutton(
             parent,
             text=f"{FARMING_OPTION_LABELS['opt_farm']} (Find nodes Lv8→Lv5 & dispatch 5 armies)",
             variable=self.opt_farm,
-            font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_PRIMARY,
-            selectcolor=ModernColors.BG_DARK,
-            activebackground=ModernColors.BG_CARD,
-            activeforeground=ModernColors.TEXT_PRIMARY,
-            anchor="w",
             command=self.refresh_signed_in_accounts,
-        )
-        cb_farm.pack(fill=tk.X, pady=1)
-
-        build_resource_override_row(parent, self.farming_options).pack(fill=tk.X, pady=1)
+            **checkbutton_style,
+        ).pack(fill=tk.X, pady=1)
 
         tk.Checkbutton(
             parent, text=f"{FARMING_OPTION_LABELS['opt_alliance_resource']} (1 march using preset #1)",
-            variable=self.opt_alliance_resource, font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD, fg=ModernColors.TEXT_PRIMARY,
-            selectcolor=ModernColors.BG_DARK, activebackground=ModernColors.BG_CARD,
-            activeforeground=ModernColors.TEXT_PRIMARY, anchor="w",
+            variable=self.opt_alliance_resource,
             command=self._on_alliance_resource_toggled,
+            **checkbutton_style,
         ).pack(fill=tk.X, pady=1)
 
-        cb_switch_gmail = tk.Checkbutton(
+        tk.Checkbutton(
             parent,
             text=f"{FARMING_OPTION_LABELS['opt_switch_gmail']} (Rotate across all signed-in Gmails)",
             variable=self.opt_switch_gmail,
-            font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_PRIMARY,
-            selectcolor=ModernColors.BG_DARK,
-            activebackground=ModernColors.BG_CARD,
-            activeforeground=ModernColors.TEXT_PRIMARY,
-            anchor="w",
             command=self.refresh_signed_in_accounts,
-        )
-        cb_switch_gmail.pack(fill=tk.X, pady=1)
+            **checkbutton_style,
+        ).pack(fill=tk.X, pady=1)
 
         tk.Checkbutton(
             parent,
             text=f"{FARMING_OPTION_LABELS['opt_switch_rok']} (Cycle starred characters within each Gmail)",
             variable=self.opt_switch_rok,
-            font=("Segoe UI", 9), bg=ModernColors.BG_CARD, fg=ModernColors.TEXT_PRIMARY,
-            selectcolor=ModernColors.BG_DARK, activebackground=ModernColors.BG_CARD,
-            activeforeground=ModernColors.TEXT_PRIMARY, anchor="w",
             command=self.refresh_signed_in_accounts,
+            **checkbutton_style,
         ).pack(fill=tk.X, pady=1)
+
+        row = tk.Frame(parent, bg=ModernColors.BG_CARD)
+        row.pack(fill=tk.X, pady=1)
+        tk.Checkbutton(
+            row, text=FARMING_OPTION_LABELS["opt_override_resource"],
+            variable=self.opt_override_resource, **checkbutton_style,
+        ).pack(side=tk.LEFT)
+        build_resource_override_dropdown(row, self.opt_override_resource_choice).pack(side=tk.LEFT, padx=(4, 0))
 
         self._build_signed_in_accounts_panel(parent)
 

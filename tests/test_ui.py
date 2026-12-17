@@ -176,14 +176,16 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(self.app.btn_start.cget("state"), tk.NORMAL)
         self.assertEqual(self.app.btn_stop.cget("state"), tk.DISABLED)
 
-    def test_resource_override_controls_follow_the_core_farming_heading(self):
+    def test_resource_override_is_last_and_matches_the_other_core_checkboxes(self):
         card = self.app.btn_farm_current_rok.master.master
         rows = card.pack_slaves()
-        heading = next(widget for widget in rows if isinstance(widget, tk.Label)
-                       and widget.cget("text") == "Core Farming Options")
+        previous = next(widget for widget in rows if isinstance(widget, tk.Checkbutton)
+                        and widget.cget("text").startswith("Switch RoK Accounts"))
         checkbox = next(widget for row in rows for widget in row.winfo_children()
-                        if isinstance(widget, ttk.Checkbutton) and widget.cget("text") == "Override Resource")
-        self.assertGreater(rows.index(checkbox.master), rows.index(heading))
+                        if isinstance(widget, tk.Checkbutton) and widget.cget("text") == "Override Resource")
+        self.assertIs(rows[rows.index(previous) + 1], checkbox.master)
+        for option in ("font", "background", "foreground", "selectcolor", "activebackground", "activeforeground"):
+            self.assertEqual(checkbox.cget(option), previous.cget(option))
         dropdown = next(widget for widget in checkbox.master.pack_slaves() if isinstance(widget, ttk.Combobox))
         self.assertEqual(tuple(dropdown.cget("values")), ("Gold", "Stone", "Food", "Wood"))
         self.assertEqual(str(dropdown.cget("state")), "readonly")
