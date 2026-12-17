@@ -8,7 +8,7 @@ Start automation on a chosen set of MuMu instances with shared options while kee
 
 ### Requirement: Select instances and shared farming options
 
-The Master Controller SHALL provide a compact desktop window with a MuMu checklist, shared farming and optional automation settings, and per-instance startup status. Account lists and worker consoles SHALL remain in the Single Controllers.
+The Master Controller SHALL provide a compact desktop window with a MuMu checklist, the Single Controller's shared farming and optional automation settings, and per-instance startup status. Account lists and worker consoles SHALL remain in the Single Controllers.
 
 #### Scenario: Discover configured instances
 
@@ -23,7 +23,7 @@ The Master Controller SHALL provide a compact desktop window with a MuMu checkli
 
 ### Requirement: Launch and start the selected controllers
 
-The Master Controller SHALL open a Single Controller for each selected instance, start stopped emulators, wait for Android and Rise of Kingdoms to become usable, and invoke the Single Controller's normal Start action.
+The Master Controller SHALL open and bind a Single Controller to each selected MuMu instance and start stopped emulators. It SHALL launch Rise of Kingdoms after Android boots and invoke the Single Controller's normal Start action once a fresh frame confirms the City or World Map view.
 
 #### Scenario: Start two selected instances
 
@@ -39,6 +39,11 @@ The Master Controller SHALL open a Single Controller for each selected instance,
 
 - **WHEN** the Android launcher or game shows a recognized MuMu ad during startup
 - **THEN** startup taps the verified close control and checks a fresh frame before continuing
+
+#### Scenario: The game is still loading
+
+- **WHEN** the game opens but the City or World Map view is unavailable
+- **THEN** startup checks fresh frames up to a deadline and reports a game readiness timeout if the view stays unavailable
 
 #### Scenario: Startup fails for one instance
 

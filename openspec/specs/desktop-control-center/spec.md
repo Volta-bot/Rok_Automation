@@ -23,17 +23,18 @@ The desktop app SHALL list discovered MuMu instances by name and index, require 
 
 ### Requirement: Start the configured workflow
 
-The desktop app SHALL launch a subprocess for the chosen farming scope, Gmail-only cycle, standalone chores, or diagnostic and display its status and output.
-
-#### Scenario: Farming is disabled and full Gmail switching is selected
-
-- **WHEN** the user starts the all-accounts scope with farming disabled and Gmail switching enabled
-- **THEN** the app starts a Gmail-only cycle without rewards or city tasks
+The desktop app SHALL launch a subprocess for the selected account actions, Gmail-only visit cycle, or diagnostic and display its status and output.
 
 #### Scenario: Farming and Gmail-only cycling are disabled
 
-- **WHEN** the user starts with daily rewards or city tasks enabled and no farming or Gmail-only cycle selected
-- **THEN** the app runs the enabled chores on the current character
+- **WHEN** Auto Farm Resources and Farm Alliance Resource Node are off and at least one supported optional routine is enabled
+- **THEN** the worker runs those routines on the characters in the selected Gmail and RoK scope
+- **AND** the worker skips resource searches and all march dispatches
+
+#### Scenario: Farming is disabled and full Gmail switching is selected
+
+- **WHEN** the user starts with Gmail switching enabled and all farming and supported optional routines disabled
+- **THEN** the app starts a Gmail-only visit cycle
 
 #### Scenario: A diagnostic is requested while a worker is active
 
@@ -115,3 +116,52 @@ The desktop app SHALL provide an Alliance Help test action that uses the selecte
 
 - **WHEN** the app is busy or another window holds the selected instance's worker lock
 - **THEN** the app reports the active worker and declines to start a second one
+
+### Requirement: Select Gmail and RoK rotation independently
+
+The desktop app SHALL offer checked-by-default **Switch Gmail Accounts** and **Switch RoK Accounts** options and use both to select the farming scope for Start Automation.
+
+#### Scenario: The user starts farming
+
+- **WHEN** the user starts farming with any combination of the switches
+- **THEN** the worker receives that combination and active skip controls use the selected scope
+
+#### Scenario: The user starts with a quick farming action
+
+- **WHEN** the user chooses Farm This Gmail Only or Farm This RoK Account Only
+- **THEN** the worker uses the scope named on the button and the checkbox selections stay in place
+
+#### Scenario: The user reviews saved Gmail farming progress
+
+- **WHEN** the user selects only Gmail switching for farming or runs that scope
+- **THEN** the account list shows the Gmail completion marks for that scope
+
+### Requirement: Expose the VIP material chest purchase option
+
+The desktop app SHALL offer an initially unchecked Buy VIP Material Chests option in Additional Automation Options and pass its value to the farming worker for the selected MuMu instance.
+
+#### Scenario: The user enables buying for one instance
+
+- **WHEN** the user checks Buy VIP Material Chests and starts farming on the selected instance
+- **THEN** its worker enables purchases at the post-farming City checkpoint
+- **AND** workers for other instances use their own settings
+
+#### Scenario: The user leaves buying unchecked
+
+- **WHEN** the user starts farming with Buy VIP Material Chests unchecked
+- **THEN** the worker leaves the VIP purchase routine disabled
+
+### Requirement: Test the VIP Shop on the current character
+
+The desktop app SHALL provide a Test VIP Shop action that runs the actual purchase routine for the current character on the selected MuMu instance.
+
+#### Scenario: The selected instance is idle
+
+- **WHEN** the user selects an idle MuMu instance and clicks Test VIP Shop
+- **THEN** the worker runs the purchase and shop cleanup for the current character even with the farming option unchecked
+- **AND** the app reports the outcome without running farming or switching accounts
+
+#### Scenario: A worker is already active
+
+- **WHEN** an active worker already controls the selected instance
+- **THEN** the app reports that the instance is busy and starts no second worker

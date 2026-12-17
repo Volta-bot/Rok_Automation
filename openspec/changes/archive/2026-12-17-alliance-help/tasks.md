@@ -18,4 +18,4 @@
 
 ## 4. Integration Verification
 
-- [ ] 4.1 Run `python -m unittest discover -s tests`. On MuMu, verify the desktop test from City and World Map and an enabled farming run that attempts one handshake tap after returning to City, before any enabled collection or forge action. Check the missing-icon case and the end-of-run report.
+- [x] 4.1 Run `python -m unittest discover -s tests`. On MuMu, verify the desktop test from City and World Map and an enabled farming run that attempts one handshake tap after returning to City, before any enabled collection or forge action. Check the missing-icon case and the end-of-run report.

@@ -13,17 +13,25 @@ The CLI SHALL accept emulator selection options and provide farming, Gmail-only 
 #### Scenario: Farming receives a scope flag
 
 - **WHEN** `--farm` is combined with `--no-switch-gmail` or `--current-rok-only`
-- **THEN** the worker disables Gmail switching or RoK character switching respectively
+- **THEN** the worker disables Gmail rotation or RoK character traversal respectively
+- **AND** `--current-rok-only` by itself limits farming to the first starred character per Gmail
 - **AND** using both flags limits farming to the active character
 
 #### Scenario: A Gmail-only cycle has conflicting options
 
-- **WHEN** `--cycle-gmail-only` is combined with `--farm`, `--no-switch-gmail`, or `--current-rok-only`
+- **WHEN** `--cycle-gmail-only` is combined with `--farm`, `--account-tasks-only`, `--no-switch-gmail`, or `--current-rok-only`
 - **THEN** argument validation rejects the command before connecting to the emulator
+
+#### Scenario: Account routines are requested without resource searches
+
+- **WHEN** the CLI receives `--account-tasks-only`
+- **THEN** the worker runs enabled optional routines in the selected account scope and skips normal resource searches
+- **AND** a march can be dispatched only when `--alliance-resource` is explicitly supplied
+- **AND** saved farming progress and reports remain available for the next farming run
 
 ### Requirement: Test Alliance Help directly
 
-The CLI SHALL expose `--test-alliance-help` to attempt Alliance Help once on the current screen of the selected emulator, using the same recognition and tap behavior as farming.
+The CLI SHALL expose `--test-alliance-help` to attempt Alliance Help once on the current screen of the selected emulator. The test SHALL use the same handshake recognition and tap behavior as farming.
 
 #### Scenario: The direct test runs on the current view
 
@@ -77,3 +85,22 @@ The CLI SHALL report connection failures, screenshot or detection errors, and te
 
 - **WHEN** `--daily-reward-only` finishes
 - **THEN** the CLI returns 0 if all daily rewards were confirmed and 1 otherwise
+
+### Requirement: Use state for the selected instance
+
+A direct CLI worker SHALL default to the same per-instance state directory as the desktop worker. It SHALL honor explicit state overrides.
+
+#### Scenario: A CLI command targets a nonzero instance
+
+- **WHEN** the CLI resolves an instance other than instance 0 by index, serial, saved selection, or discovery
+- **THEN** the default account registry, Gmail progress, run summary, and runtime flags and caches use that instance's state directory
+
+#### Scenario: A CLI command targets instance 0
+
+- **WHEN** the CLI resolves instance 0
+- **THEN** it uses the existing base state directory by default
+
+#### Scenario: The caller supplies state paths
+
+- **WHEN** the caller supplies `ROK_STATE_DIR`, `--gmail-state`, or `ROK_SESSION_SUMMARY_PATH`
+- **THEN** the supplied value takes precedence for the corresponding directory or file, including paths supplied by the desktop launcher

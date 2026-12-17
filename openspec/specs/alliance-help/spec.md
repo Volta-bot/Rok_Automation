@@ -47,10 +47,10 @@ The worker SHALL reuse a cached handshake position only after visual verificatio
 
 ### Requirement: Keep skipped help actions local
 
-During farming, the worker SHALL treat a missing handshake or recoverable Alliance Help error as a local outcome and SHALL omit it from saved and displayed character failure summaries.
+During farming, the worker SHALL treat a missing handshake or a recoverable Alliance Help action error as a local outcome and SHALL omit it from saved and displayed character failure summaries.
 
 #### Scenario: The handshake cannot be tapped
 
 - **WHEN** the handshake is absent or the help attempt encounters a recoverable error
-- **THEN** the worker continues with enabled city chores and account progression
-- **AND** it leaves the Alliance Help outcome out of end-of-run and force-stop character failure reports
+- **THEN** the worker continues with any enabled city chores and account progression
+- **AND** it leaves the Alliance Help outcome out of the end-of-run and force-stop character failure reports
