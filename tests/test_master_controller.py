@@ -60,6 +60,8 @@ class TestMasterController(unittest.TestCase):
         self.master.options["opt_daily_reward"].set(True)
         self.master.options["opt_auto_forge"].set(True)
         self.master.options["opt_forge_material"].set("Iron")
+        self.master.options["opt_override_resource"].set(True)
+        self.master.options["opt_override_resource_choice"].set("Stone")
 
         def prepare(family, instance, report):
             if instance.index == 9:
@@ -72,6 +74,8 @@ class TestMasterController(unittest.TestCase):
              patch.object(ROKAutomationApp, "_run_subprocess_worker"):
             self.master.start()
             self.master.options["opt_forge_material"].set("Wood")
+            self.master.options["opt_override_resource"].set(False)
+            self.master.options["opt_override_resource_choice"].set("Wood")
             self.master.start()
             self._wait_until(lambda: not self.master.pending)
 
@@ -79,11 +83,16 @@ class TestMasterController(unittest.TestCase):
         self.assertEqual(prep.call_count, 3)
         self.assertEqual(sorted(call.args[0][-1] for call in spawn.call_args_list), ["0", "12"])
         self.assertTrue(all("--no-switch-gmail" in call.args[0] for call in spawn.call_args_list))
+        for call in spawn.call_args_list:
+            command = call.args[0]
+            self.assertEqual(command[command.index("--resource-override") + 1], "stone")
         for index in (0, 12):
             controller = self.master.controllers[index]
             self.assertEqual(controller._instance_index, index)
             self.assertEqual(str(controller.instance_selector.cget("state")), "disabled")
             self.assertEqual(controller.opt_forge_material.get(), "Iron")
+            self.assertTrue(controller.opt_override_resource.get())
+            self.assertEqual(controller.opt_override_resource_choice.get(), "Stone")
             self.assertTrue(controller.opt_daily_reward.get())
             self.assertEqual(controller._state_path("forge_material.txt").read_text(), "iron")
             self.assertIn(f"127.0.0.1:{16384 + index}", controller.emulator_status_badge.cget("text"))

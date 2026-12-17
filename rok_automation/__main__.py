@@ -182,6 +182,11 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--resource-override",
+        choices=tuple(resource.value.lower() for resource in Resource),
+        help="search this resource first without reading the governor name (requires --farm)",
+    )
+    parser.add_argument(
         "--cycle-gmail-only", action="store_true",
         help="visit each signed-in Gmail and return to the starting Gmail without farming",
     )
@@ -289,6 +294,8 @@ def main() -> int:
         parser.error("--cycle-gmail-only cannot be combined with account routines or restricted account scope")
     if args.farm and args.account_tasks_only:
         parser.error("--farm and --account-tasks-only select different workflows")
+    if args.resource_override is not None and not args.farm:
+        parser.error("--resource-override requires --farm")
 
     if args.gui:
         from rok_automation.ui.app import launch_gui
@@ -489,6 +496,7 @@ def _run_game_command(game, args) -> int:
                 daily_rewards=args.daily_reward,
                 alliance_resource=args.alliance_resource,
                 farm_resources=args.farm,
+                resource_override=Resource(args.resource_override.title()) if args.resource_override else None,
                 switch_gmail=not args.no_switch_gmail,
                 switch_rok_accounts=not args.current_rok_only,
                 gmail_state_path=args.gmail_state,

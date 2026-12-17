@@ -74,10 +74,17 @@ HELP_TOPICS = (
                 "routes and remembers recently dispatched coordinates for about 30 minutes.",
             ),
             (
+                "Override Resource",
+                "Pick Gold, Stone, Food, or Wood to search first when Auto Farm Resources is enabled. "
+                "ROKauto skips reading the governor name and tries the lowest readable remaining "
+                "stockpile if it finds no usable node for your choice. The option skips the alliance "
+                "resource march and takes effect the next time you start farming.",
+            ),
+            (
                 "How ROKauto picks a resource",
-                "A Vietnamese or English resource keyword in the governor name sets the preference. "
-                "Otherwise ROKauto chooses the lowest readable top-bar stockpile. If none can be "
-                "read, it chooses randomly with extra weight for Gold.",
+                "With Override Resource off, ROKauto checks the governor name for a Vietnamese or "
+                "English resource keyword. If it finds no keyword, it chooses the lowest readable "
+                "top-bar stockpile. If none can be read, it chooses randomly with extra weight for Gold.",
             ),
             (
                 "Farm Alliance Resource Node",

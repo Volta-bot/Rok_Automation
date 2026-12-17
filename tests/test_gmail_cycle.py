@@ -53,6 +53,7 @@ class GmailCycleTests(unittest.TestCase):
         app._is_running = False
         for name, value in {'opt_farm': farm, 'opt_switch_gmail': switch,
                             'opt_switch_rok': switch_rok,
+                            'opt_override_resource': False, 'opt_override_resource_choice': 'Gold',
                             'opt_alliance_resource': False,
                             'opt_collect_city_resources': chores, 'opt_auto_forge': chores,
                             'opt_daily_reward': chores, 'opt_alliance': False, 'opt_vip_shop': False,

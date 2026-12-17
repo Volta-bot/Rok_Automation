@@ -7,6 +7,7 @@ import tempfile
 import tkinter as tk
 import unittest
 from pathlib import Path
+from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
 from rok_automation.game.pause import clear_paused, set_paused
@@ -163,6 +164,8 @@ class TestROKAutomationApp(unittest.TestCase):
         """Verify default option toggles and idle status."""
         self.assertTrue(self.app.opt_farm.get())
         self.assertTrue(self.app.opt_switch_gmail.get())
+        self.assertFalse(self.app.opt_override_resource.get())
+        self.assertEqual(self.app.opt_override_resource_choice.get(), "Gold")
 
         # Planned options should default to False
         self.assertFalse(self.app.opt_daily_reward.get())
@@ -172,6 +175,18 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertFalse(self.app._is_running)
         self.assertEqual(self.app.btn_start.cget("state"), tk.NORMAL)
         self.assertEqual(self.app.btn_stop.cget("state"), tk.DISABLED)
+
+    def test_resource_override_controls_follow_the_core_farming_heading(self):
+        card = self.app.btn_farm_current_rok.master.master
+        rows = card.pack_slaves()
+        heading = next(widget for widget in rows if isinstance(widget, tk.Label)
+                       and widget.cget("text") == "Core Farming Options")
+        checkbox = next(widget for row in rows for widget in row.winfo_children()
+                        if isinstance(widget, ttk.Checkbutton) and widget.cget("text") == "Override Resource")
+        self.assertGreater(rows.index(checkbox.master), rows.index(heading))
+        dropdown = next(widget for widget in checkbox.master.pack_slaves() if isinstance(widget, ttk.Combobox))
+        self.assertEqual(tuple(dropdown.cget("values")), ("Gold", "Stone", "Food", "Wood"))
+        self.assertEqual(str(dropdown.cget("state")), "readonly")
 
     def test_instance_selection_scopes_accounts_and_blocks_duplicate_workers(self) -> None:
         from rok_automation.game.emulators import EmulatorInstance
@@ -390,12 +405,36 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(button.pack_info()["side"], "right")
         self.assertIs(button.master.pack_slaves()[0], button)
 
+    def test_resource_override_passes_through_all_farming_start_actions(self) -> None:
+        self.app._instance_index = 0
+        self.app.opt_override_resource.set(True)
+        self.app.opt_override_resource_choice.set("Wood")
+        cases = (
+            (self.app.btn_start, False, False),
+            (self.app.btn_farm_current_gmail, True, False),
+            (self.app.btn_farm_current_rok, True, True),
+        )
+        for button, no_gmail_switch, current_rok_only in cases:
+            with self.subTest(button=button.cget("text")), patch.object(self.app, "_start_worker") as start:
+                button.invoke()
+                command = start.call_args.args[0]
+            self.assertIn("--farm", command)
+            self.assertEqual(command[command.index("--resource-override") + 1], "wood")
+            self.assertEqual("--no-switch-gmail" in command, no_gmail_switch)
+            self.assertEqual("--current-rok-only" in command, current_rok_only)
+
+        self.app.opt_override_resource.set(False)
+        with patch.object(self.app, "_start_worker") as start:
+            self.app.btn_start.invoke()
+        self.assertNotIn("--resource-override", start.call_args.args[0])
+
     def test_city_tasks_run_without_farming(self) -> None:
         self.app._instance_index = 0
         self.app.opt_farm.set(False)
         self.app.opt_alliance_resource.set(False)
         self.app.opt_collect_city_resources.set(True)
         self.app.opt_daily_reward.set(True)
+        self.app.opt_override_resource.set(True)
         with patch.object(self.app, "_start_worker") as start, \
              patch("rok_automation.ui.app.set_daily_rewards"), \
              patch("rok_automation.ui.app.set_city_resources") as resources, \
@@ -406,6 +445,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertIn("--no-switch-gmail", command)
         self.assertIn("--current-rok-only", command)
         self.assertNotIn("--farm", command)
+        self.assertNotIn("--resource-override", command)
         resources.assert_called_once_with(True, self.app._state_path("city_resources.flag"))
 
     def test_city_task_test_buttons_run_independently(self) -> None:

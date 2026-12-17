@@ -162,6 +162,7 @@ _CITY_TO_MAP_TIMEOUT = 6.0
 _MARCH_LIST_SETTLE_DELAY = 0.60
 _POST_REWARD_SETTLE_DELAY = 0.60
 _STOCKPILE_CACHE_SECONDS = 30.0
+_CURRENT_ACCOUNT_NAME = "current account"
 
 
 class FarmingController:
@@ -178,6 +179,7 @@ class FarmingController:
         daily_rewards: bool = False,
         alliance_resource: bool = False,
         farm_resources: bool = True,
+        resource_override: Resource | None = None,
         daily_rewards_flag_path: Path | None = DEFAULT_DAILY_REWARD_FLAG_PATH,
         switch_gmail: bool = True,
         switch_rok_accounts: bool = True,
@@ -195,6 +197,7 @@ class FarmingController:
         self.daily_rewards = daily_rewards
         self.alliance_resource = alliance_resource
         self.farm_resources = farm_resources
+        self.resource_override = resource_override if farm_resources else None
         self.daily_rewards_flag_path = (
             worker_state_file(daily_rewards_flag_path)
             if daily_rewards_flag_path is DEFAULT_DAILY_REWARD_FLAG_PATH else daily_rewards_flag_path
@@ -554,7 +557,7 @@ class FarmingController:
             return self.context, request.kind
         finally:
             self._save_current_character_failure = None
-            if context.account_name not in (None, "current account"):
+            if context.account_name not in (None, _CURRENT_ACCOUNT_NAME):
                 errors.identify(account=context.account_name)
             save_failure()
 
@@ -754,13 +757,20 @@ class FarmingController:
     def _remember_farmed_node(self, coordinates: tuple[int, int] | None) -> None:
         """Persist a farmed node so later cycles do not march back to it."""
 
-        if coordinates is None or not self.context.account_name:
+        account_name = self._node_history_account()
+        if coordinates is None or not account_name:
             return
         try:
-            remember_farmed_node(self.context.account_name, coordinates)
+            remember_farmed_node(account_name, coordinates)
         except (OSError, ValueError) as exc:
             self._log(f"Could not save recent node {coordinates}: {exc}")
             report_failure(self.game, "farm progress", reason=str(exc), log=self._log)
+
+    def _node_history_account(self) -> str | None:
+        name = self.context.account_name
+        if name == _CURRENT_ACCOUNT_NAME and self.resource_override is not None:
+            return None
+        return name
 
     def _run_one_account(
         self,
@@ -829,7 +839,7 @@ class FarmingController:
 
         if not self.farm_resources and not self.alliance_resource:
             self.context.account_name = (
-                account_name_without_guild(expected_account_name or "") or "current account"
+                account_name_without_guild(expected_account_name or "") or _CURRENT_ACCOUNT_NAME
             )
             self._check_skip_request()
             self._run_enabled_city_tasks()
@@ -872,8 +882,11 @@ class FarmingController:
                 f"Start farming from the city or world map; detected {detection.state.value}"
             )
 
+        read_account = self.resource_override is None
         world_detection = self.detector.detect(
             screenshot,
+            read_account=read_account,
+            read_armies=True,
             candidate_states={ScreenState.WORLD_MAP},
         )
         checked_after_settle = False
@@ -889,12 +902,15 @@ class FarmingController:
             screenshot = self.game.screenshot()
             world_detection = self.detector.detect(
                 screenshot,
+                read_account=read_account,
+                read_armies=True,
                 candidate_states={ScreenState.WORLD_MAP},
             )
 
         if world_detection.state is ScreenState.WORLD_MAP:
-            self.context.account_name = world_detection.account_name
-            self.context.preferred_resource = world_detection.preferred_resource
+            if read_account:
+                self.context.account_name = world_detection.account_name
+                self.context.preferred_resource = world_detection.preferred_resource
             armies_out = world_detection.armies_out
         else:
             # Started mid-flow (e.g. search menu, gather prompt, or march screen
@@ -909,9 +925,10 @@ class FarmingController:
                     read_march_queue_count,
                 )
 
-                account_name, preferred_resource = read_account_label(color_frame)
-                self.context.account_name = account_name
-                self.context.preferred_resource = preferred_resource
+                if read_account:
+                    account_name, preferred_resource = read_account_label(color_frame)
+                    self.context.account_name = account_name
+                    self.context.preferred_resource = preferred_resource
                 armies_out = (
                     read_march_queue_count(color_frame)
                     if detection.state is ScreenState.NEW_TROOPS_PROMPT
@@ -923,6 +940,8 @@ class FarmingController:
                 armies_out = 0
         if queue_was_full:
             armies_out = 5
+        if self.resource_override is not None:
+            self.context.preferred_resource = self.resource_override
         if expected_account_name:
             if not self.context.account_name:
                 self.context.account_name = (
@@ -934,7 +953,7 @@ class FarmingController:
                     expected_account_name
                 )
         if not self.context.account_name:
-            self.context.account_name = "current account"
+            self.context.account_name = _CURRENT_ACCOUNT_NAME
         if self._save_current_character_failure is not None:
             self._save_current_character_failure()
         if self.farm_resources and self.context.preferred_resource is None:
@@ -965,9 +984,10 @@ class FarmingController:
         if detection.state in {ScreenState.CITY, ScreenState.WORLD_MAP}:
             self._check_skip_request()
         self.context.starting_armies_out = armies_out
-        alliance_enabled = self.alliance_resource or alliance_resource_enabled()
         account_name = self.context.account_name
-        if not alliance_enabled:
+        if self.resource_override is not None:
+            self._log("[Alliance] Skipping the alliance node while Override Resource is active.")
+        elif not (self.alliance_resource or alliance_resource_enabled()):
             self._log(f"[Alliance] {account_name} is skipping the alliance node because alliance farming is disabled.")
         elif armies_out > 0:
             self._log(
@@ -1040,8 +1060,9 @@ class FarmingController:
         # Nodes this account farmed in earlier cycles are remembered too:
         # the search can return the same node after the march that went
         # there has arrived, when its route is no longer visible.
-        if self.context.account_name:
-            recent_nodes = load_recent_farmed_nodes(self.context.account_name)
+        history_account = self._node_history_account()
+        if history_account:
+            recent_nodes = load_recent_farmed_nodes(history_account)
             seen_resource_coordinates.update(recent_nodes)
             if recent_nodes:
                 self._log(
@@ -1431,6 +1452,26 @@ class FarmingController:
                         target_index += 1
                         continue
                     pending_result = result
+                    continue
+
+                if (
+                    self.resource_override is not None
+                    and pending_result is None
+                    and state in _DISPATCH_BUTTONS
+                ):
+                    last_error = f"Unverified gather flow on the {state.value} screen"
+                    self._log(f"{last_error}; returning to resource search")
+                    if state is ScreenState.RESOURCE_FOUND:
+                        pending_screen = self._press_and_wait(
+                            screenshot, screen, _NAVIGATION_TEMPLATES / "world_search_button.png",
+                            confidence_threshold=WORLD_SEARCH_MIN_CONFIDENCE, change_timeout=1.5,
+                        )
+                    else:
+                        from rok_automation.game.popups import back_out_of_unknown_menu
+
+                        if not back_out_of_unknown_menu(self.game, self.detector, screenshot, log=self._log):
+                            self.game.wait(_ACTION_RETRY_DELAY)
+                    recoveries += 1
                     continue
 
                 if state is ScreenState.RESOURCE_FOUND:
@@ -1981,6 +2022,13 @@ class FarmingController:
             if state not in _DISPATCH_BUTTONS or detection.bounds is None:
                 self.game.wait(self.game.timing.poll_interval)
                 continue
+            if (
+                self.resource_override is not None
+                and state is not ScreenState.RESOURCE_FOUND
+                and not clicks[ScreenState.RESOURCE_FOUND]
+            ):
+                self._log("The verified gather result was replaced before opening it; restarting search")
+                return False
             clicks[state] += 1
             template_name = _DISPATCH_BUTTONS[state]
             if clicks[state] > _MAX_ACTION_ATTEMPTS:

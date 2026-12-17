@@ -110,8 +110,24 @@ def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
         for name, _, default in (*CORE_FARMING_OPTIONS, *ADDITIONAL_FARMING_OPTIONS)
     }
     options["opt_forge_material"] = tk.StringVar(parent, value=_load_forge_preference())
+    options["opt_override_resource"] = tk.BooleanVar(parent, value=False)
+    options["opt_override_resource_choice"] = tk.StringVar(parent, value=Resource.GOLD.value)
     options["opt_error_png"] = tk.BooleanVar(parent, value=False)
     return options
+
+
+def build_resource_override_row(parent: tk.Misc, options: dict[str, tk.Variable]) -> ttk.Frame:
+    row = ttk.Frame(parent, style="Card.TFrame")
+    ttk.Checkbutton(
+        row, text="Override Resource", variable=options["opt_override_resource"],
+        style="Dark.TCheckbutton",
+    ).pack(side=tk.LEFT)
+    ttk.Combobox(
+        row, textvariable=options["opt_override_resource_choice"],
+        values=tuple(resource.value for resource in Resource),
+        state="readonly", width=8, style="Dark.TCombobox", font=("Segoe UI", 9),
+    ).pack(side=tk.LEFT, padx=(5, 0))
+    return row
 
 
 def hide_console_window() -> None:
@@ -703,6 +719,8 @@ class ROKAutomationApp:
             command=self.refresh_signed_in_accounts,
         )
         cb_farm.pack(fill=tk.X, pady=1)
+
+        build_resource_override_row(parent, self.farming_options).pack(fill=tk.X, pady=1)
 
         tk.Checkbutton(
             parent, text=f"{FARMING_OPTION_LABELS['opt_alliance_resource']} (1 march using preset #1)",
@@ -2013,6 +2031,8 @@ class ROKAutomationApp:
         else:
             if farm_enabled:
                 cmd.append("--farm")
+                if self.opt_override_resource.get():
+                    cmd.extend(["--resource-override", self.opt_override_resource_choice.get().lower()])
             else:
                 cmd.append("--account-tasks-only")
                 if alliance_enabled:
