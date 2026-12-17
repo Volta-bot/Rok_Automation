@@ -9,7 +9,7 @@ The Master Controller SHALL show the **Override Resource** checkbox and resource
 #### Scenario: Start multiple selected controllers with an override
 
 - **WHEN** the user enables Auto Farm Resources and Override Resource, selects Stone, and clicks Start
-- **THEN** the Master Controller snapshots both override controls and each checked instance starts farming only Stone
+- **THEN** the Master Controller snapshots both override controls and each checked instance searches Stone first, using its own character's stockpiles if no usable Stone node is available
 - **AND** unchecked instances are left alone
 
 #### Scenario: Start with Override Resource unchecked

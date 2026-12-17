@@ -9,7 +9,7 @@ The Single Controller SHALL show an initially unchecked **Override Resource** ch
 #### Scenario: Start with an active override
 
 - **WHEN** the user checks Override Resource, selects Wood, and starts with Auto Farm Resources enabled
-- **THEN** the worker farms only Wood across the scope of the chosen start action
+- **THEN** the worker searches Wood first for each character in the scope of the chosen start action and uses the stockpile-based fallback if no usable Wood node is available
 - **AND** the same override applies to Start Automation and both quick farming actions
 
 #### Scenario: Start with Override Resource unchecked

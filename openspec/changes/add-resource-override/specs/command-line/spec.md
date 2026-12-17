@@ -9,7 +9,7 @@ The CLI SHALL accept `--resource-override` with `gold`, `stone`, `food`, or `woo
 #### Scenario: The worker receives a valid override
 
 - **WHEN** the CLI receives `--farm --resource-override food`
-- **THEN** the worker applies the Food override to every character visited by the requested farming scope
+- **THEN** the worker searches Food first for every character visited by the requested farming scope
 
 #### Scenario: The worker receives an invalid override
 
