@@ -650,12 +650,14 @@ class GmailSwitcher:
         Returns ``run_complete=True`` when every Gmail has been farmed: either
         the bottom account is the run's first Gmail (we switch back to it so
         the next run starts from the same place) or only one Gmail exists.
-        When only reading the current Gmail, keep_settings_open can leave RoK
-        settings open for the next action, and leave_open_for_switch can leave
-        the account screen open so the following switch continues from it
-        without closing and reopening the menus. A callable can decide from
-        the identity.
+        keep_settings_open can leave RoK Settings open for the next action
+        when the current identity is read or verified after login.
+        leave_open_for_switch can keep the account screen open after a read
+        so the following switch starts there. A callable can decide from the identity.
         """
+
+        def wants_settings(identity: GmailIdentity) -> bool:
+            return keep_settings_open(identity) if callable(keep_settings_open) else keep_settings_open
 
         def finish_read(
             screenshot: Path, lilith: _LilithScreen, identity: GmailIdentity,
@@ -665,11 +667,7 @@ class GmailSwitcher:
                 if callable(leave_open_for_switch) else leave_open_for_switch
             )
             if not leave_open:
-                keep_open = (
-                    keep_settings_open(identity)
-                    if callable(keep_settings_open) else keep_settings_open
-                )
-                self._close_lilith_ui(screenshot, lilith, keep_settings_open=keep_open)
+                self._close_lilith_ui(screenshot, lilith, keep_settings_open=wants_settings(identity))
             return GmailSwitchResult(identity=identity, run_complete=False)
 
         deadline = time.monotonic() + _SWITCH_TIMEOUT
@@ -918,8 +916,11 @@ class GmailSwitcher:
                         f"Logging into {target.label()}"
                         + self._retry_note(clicks["login"])
                     )
+                    keep_open = not returning_to_first and not rotation.is_farmed(target) and wants_settings(target)
                     self.game.click(lilith.login_button, screenshot)
-                    self._wait_for_login(target, selected_label=lilith.field_email)
+                    self._wait_for_login(
+                        target, selected_label=lilith.field_email, keep_settings_open=keep_open,
+                    )
                     if target.email is None and lilith.field_email:
                         target = GmailIdentity(email=lilith.field_email, uid=target.uid)
                     rotation.current = target
@@ -1169,8 +1170,10 @@ class GmailSwitcher:
         self.game.drag((center_x, start_y), (center_x, end_y), screenshot)
         self.game.wait(_SCROLL_SETTLE_DELAY)
 
-    def _wait_for_login(self, target: GmailIdentity, *, selected_label: str | None = None) -> None:
-        """Wait for the Lilith UI to close, then for RoK to reach the map."""
+    def _wait_for_login(
+        self, target: GmailIdentity, *, selected_label: str | None = None, keep_settings_open: bool = False,
+    ) -> None:
+        """Wait for the game to load and confirm the expected UID when known."""
 
         deadline = time.monotonic() + _LOGIN_UI_TIMEOUT
         last_login_click = time.monotonic()
@@ -1266,7 +1269,10 @@ class GmailSwitcher:
         self._log("Gmail login screen closed; waiting for RoK to load")
         self.rok_menus._wait_for_game(target.email or target.label())
         if target.uid and not confirmed_uid:
-            observed = self.switch_to_next(GmailRotation(), observe_only=True, require_uid=True).identity
+            observed = self.switch_to_next(
+                GmailRotation(), observe_only=True, require_uid=True,
+                keep_settings_open=(lambda identity: identity.uid == target.uid) if keep_settings_open else False,
+            ).identity
             if observed.uid != target.uid:
                 raise RuntimeError(
                     f"Gmail login did not switch: expected UID {target.uid}, found UID {observed.uid}"

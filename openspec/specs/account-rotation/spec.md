@@ -22,6 +22,11 @@ The farming worker SHALL support character traversal within a Gmail account and 
 - **AND** it selects the first character only if a different character is loaded
 - **AND** it continues to the next Gmail without traversing the character list
 
+#### Scenario: Gmail verification leaves Settings visible before first-character farming
+
+- **WHEN** the worker verifies a pending Gmail with RoK switching disabled and the User Center closes to Settings
+- **THEN** it opens the character list directly from that Settings screen
+
 #### Scenario: The first starred character cannot be established
 
 - **WHEN** the worker cannot verify the first starred character in a Gmail-only farming run

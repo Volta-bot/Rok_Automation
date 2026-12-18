@@ -24,7 +24,7 @@ class CharacterProgressTests(unittest.TestCase):
                 session_summary_path=root / "summary.json", log=lambda _: None,
             )
 
-            def switch(rotation, *, observe_only=False, keep_settings_open=None,
+            def switch(rotation, *, observe_only=False, visit_only=False, keep_settings_open=None,
                        leave_open_for_switch=None):
                 if observe_only:
                     self.assertTrue(keep_settings_open(identity))
@@ -62,7 +62,7 @@ class CharacterProgressTests(unittest.TestCase):
                 )
                 switcher = MagicMock()
 
-                def switch(rotation, *, observe_only=False, keep_settings_open=None,
+                def switch(rotation, *, observe_only=False, visit_only=False, keep_settings_open=None,
                            leave_open_for_switch=None):
                     if observe_only:
                         self.assertFalse(keep_settings_open(identity))

@@ -329,9 +329,11 @@ class FarmingController:
 
                 def keep_settings_open(identity: GmailIdentity) -> bool:
                     return (
-                        self.switch_rok_accounts
-                        and has_pending_character_farming(identity)
-                        and _can_resume_character_traversal(progress.get_character_progress(identity))
+                        has_pending_character_farming(identity)
+                        and (
+                            not self.switch_rok_accounts
+                            or _can_resume_character_traversal(progress.get_character_progress(identity))
+                        )
                     )
 
                 def leave_open_for_switch(identity: GmailIdentity) -> bool:
@@ -429,9 +431,9 @@ class FarmingController:
                     (f"Gmail {completed_gmail}; switching Gmail account" if skip_current else
                      f"Finished {characters} RoK account(s) in this Gmail; switching Gmail account"),
                 )
-                result = (
-                    switcher.switch_to_next(rotation) if self.farm_resources
-                    else switcher.switch_to_next(rotation, visit_only=True)
+                result = switcher.switch_to_next(
+                    rotation, visit_only=not self.farm_resources,
+                    keep_settings_open=not self.switch_rok_accounts,
                 )
                 known_current = result.identity
                 self.signed_in_accounts.verify_many(rotation.farmed)

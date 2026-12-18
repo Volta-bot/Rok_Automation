@@ -139,9 +139,19 @@ class FarmingRotationScopeTests(unittest.TestCase):
                  patch.object(controller, "_check_skip_request"), \
                  patch.object(controller, "_run_one_account", return_value=FarmContext()) as farm:
                 gmail.return_value._register_current.side_effect = GmailRotation.mark_farmed
-                gmail.return_value.switch_to_next.side_effect = [
+                switches = iter([
                     GmailSwitchResult(first, False), GmailSwitchResult(second, False), GmailSwitchResult(first, True),
-                ]
+                ])
+
+                def switch(_, *, observe_only=False, keep_settings_open, **kwargs):
+                    if observe_only:
+                        self.assertFalse(keep_settings_open(first))
+                        self.assertTrue(keep_settings_open(second))
+                    else:
+                        self.assertTrue(keep_settings_open)
+                    return next(switches)
+
+                gmail.return_value.switch_to_next.side_effect = switch
                 characters.return_value.select_first_starred.return_value = "First"
                 controller.run()
 
