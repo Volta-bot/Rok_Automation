@@ -29,7 +29,7 @@ HELP_TOPICS = (
             (
                 "Use NVIDIA CUDA for OCR",
                 "The source app can use a compatible NVIDIA GPU for OCR. Set up the separate CUDA "
-                "worker described in README.md, then check the option under Core Farming Options. "
+                "worker described in README.md, then check the option in the gear Settings menu. "
                 "It applies to the next run or diagnostic. The Output Console reports the active "
                 "backend, and ROKauto uses CPU OCR if CUDA is unavailable.",
             ),
@@ -132,9 +132,9 @@ HELP_TOPICS = (
             ),
             (
                 "Skip RoK account / Skip Gmail account",
-                "During farming, requests a switch at the next safe checkpoint if that kind of "
-                "switching is enabled. A paused run resumes to process the skip. While idle, "
-                "these buttons run a live skip test that can switch accounts and update saved "
+                "In Settings, open Quick Tools & Diagnostics. During farming, a skip requests a switch "
+                "at the next safe checkpoint if that kind of switching is enabled. A paused run resumes "
+                "to process the skip. While idle, these actions can switch accounts and update saved "
                 "rotation progress, including Gmail completion marks.",
             ),
         ),
@@ -161,28 +161,23 @@ HELP_TOPICS = (
             (
                 "Alliance Help",
                 "Enable Alliance Help to tap the handshake once after farming returns to City, "
-                "before collecting resources or using the forge. To test it immediately, click "
-                "Alliance Help under Test Actions while idle. It checks the current City or World "
+                "before collecting resources or using the forge. To test it, pick Alliance Help from "
+                "Settings → Test Actions while idle. It checks the current City or World "
                 "Map view and taps only if the handshake is visible, even with the checkbox off.",
             ),
             (
                 "Buy VIP Material Chests",
                 "After farming and any enabled city or forge work, buys the remaining "
                 "blue-tier Rương Mảnh Bản Vẽ Tự Chọn stock and closes the VIP Shop. "
-                "With the intended character open, click Test VIP Shop under Test Actions "
+                "With the intended character open, pick Test VIP Shop from Settings → Test Actions "
                 "to run the purchase immediately, even when the farming option is off.",
             ),
             (
                 "Run optional tasks on the current character",
                 "Turn off Auto Farm Resources, Farm Alliance Resource Node, and both account switches. "
-                "Select the tasks you want and press Start. For a single task, use the Daily Rewards, City Resources or Forge "
-                "Material test button while idle. These buttons perform real in-game actions on "
+                "Select the tasks you want and press Start. For a single task while idle, select Daily Rewards, "
+                "City Resources, or Forge Material in Settings → Test Actions. They perform real in-game actions on "
                 "the current character even when the corresponding checkbox is off.",
-            ),
-            (
-                "Planned options",
-                "Auto Train Troops is a placeholder. Its test button writes a simulated action "
-                "to the console.",
             ),
         ),
     ),
@@ -191,7 +186,8 @@ HELP_TOPICS = (
         (
             (
                 "Screenshot",
-                "Captures the selected emulator screen and saves a PNG. The Output Console shows "
+                "Open Settings → Quick Tools & Diagnostics for Screenshot, Detect Screen, and Check Stockpiles. "
+                "Screenshot captures the selected emulator screen and saves a PNG. The Output Console shows "
                 "where the capture was saved.",
             ),
             (

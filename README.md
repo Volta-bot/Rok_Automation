@@ -15,7 +15,7 @@ ROKauto is a Windows desktop automation tool for **Rise of Kingdoms** on **MuMu 
 - **Alliance Help:** Enable the checkbox in **Additional Automation Options** to tap the handshake once after farming returns to City, before resource collection or forging. The **Alliance Help** test action checks the current City or World Map view while idle, even with the checkbox off, and skips the tap if the icon is absent.
 - **Background operation:** Screenshots use MuMu's native renderer when available, checked against an ADB screenshot at startup; capture falls back to ADB if necessary. Taps use MuMu's local ADB connection, so the host mouse is not moved and the emulator can be covered. Captures are normalized to 1280×720, with corresponding coordinate mapping for input. Capture latency is measured to scale timeouts, and ADB input retries after reconnection.
 - **Farming capture and recognition:** Each capture keeps a normalized frame in memory, and every new army reads a fresh screen. Search levels are read from the active resource slider and verified after each adjustment.
-- **Control center:** Start, pause and stop a run, choose the account scope and optional tasks, view logs and resource totals, and run screenshot, screen-detection and stockpile diagnostics. Troop training is marked as planned.
+- **Control center:** Start, pause and stop a run, choose the account scope and optional tasks, and view logs and resource totals. The Single Controller's **⚙ Settings** menu contains **Quick Tools & Diagnostics** and **Test Actions**.
 
 ## Requirements and setup
 
@@ -48,7 +48,7 @@ python -m venv .\state\cuda-venv
 .\state\cuda-venv\Scripts\python.exe -m pip install 'numpy==1.26.4' 'opencv-python==4.11.0.86' 'rapidocr==3.9.2' 'onnxruntime-gpu[cuda,cudnn]==1.30.0'
 ```
 
-Open the app as usual and enable **Use NVIDIA CUDA for OCR** under **Core Farming Options** in either controller. The preference is saved for future launches and applies to the next run or diagnostic. **Check Stockpiles** exercises OCR, and the Output Console reports when CUDA is active or the worker falls back to CPU. Each CUDA worker uses additional system RAM and GPU memory. The portable release uses CPU OCR.
+Open the app as usual and choose **⚙ Settings → Use NVIDIA CUDA for OCR** in either controller. The preference is saved for future launches and applies to the next run or diagnostic. **Check Stockpiles** exercises OCR, and the Output Console reports when CUDA is active or the worker falls back to CPU. Each CUDA worker uses additional system RAM and GPU memory. The portable release uses CPU OCR.
 
 ## Portable Windows release
 

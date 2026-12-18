@@ -60,7 +60,14 @@ class TestMasterController(unittest.TestCase):
         self.master.options["opt_daily_reward"].set(True)
         self.master.options["opt_auto_forge"].set(True)
         self.master.options["opt_forge_material"].set("Iron")
-        self.master.options["opt_cuda_ocr"].set(True)
+        button = self.master.settings_button
+        self.assertEqual(button.cget("text"), "⚙ Settings")
+        menu = button.nametowidget(button.cget("menu"))
+        self.assertEqual(menu.entrycget(0, "label"), "Use NVIDIA CUDA for OCR")
+        self.master.options["opt_cuda_ocr"].set(False)
+        with patch("rok_automation.game.flags._CUDA_OCR_PREFERENCE", self.state / "cuda_ocr.flag"):
+            menu.invoke(0)
+        self.assertTrue((self.state / "cuda_ocr.flag").is_file())
         self.master.options["opt_override_resource"].set(True)
         self.master.options["opt_override_resource_choice"].set("Stone")
 

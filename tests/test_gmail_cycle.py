@@ -57,7 +57,7 @@ class GmailCycleTests(unittest.TestCase):
                             'opt_alliance_resource': False,
                             'opt_collect_city_resources': chores, 'opt_auto_forge': chores,
                             'opt_daily_reward': chores, 'opt_alliance': False, 'opt_vip_shop': False,
-                            'opt_train_troops': False, 'opt_forge_material': 'Iron'}.items():
+                            'opt_forge_material': 'Iron'}.items():
             setattr(app, name, SimpleNamespace(get=lambda value=value: value))
         app._require_instance = MagicMock(return_value=True)
         app._acquire_instance_lock = MagicMock(return_value=True)

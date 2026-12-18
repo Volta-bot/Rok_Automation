@@ -1,8 +1,7 @@
 """Desktop GUI for Rise of Kingdoms Farming Automation.
 
-Provides controls to launch automation routines, configure options (including
-future/planned feature toggles), trigger test actions, and monitor live log
-output in an integrated console.
+Provides controls to launch automation routines, configure options, trigger
+test actions, and monitor live log output in an integrated console.
 """
 
 from __future__ import annotations
@@ -82,7 +81,6 @@ ERROR_PNG_LABEL = "Save Error PNGs"
 CORE_FARMING_OPTIONS = (
     ("opt_farm", "Auto Farm Resources", True),
     ("opt_alliance_resource", "Farm Alliance Resource Node", True),
-    ("opt_cuda_ocr", "Use NVIDIA CUDA for OCR", False),
     ("opt_switch_gmail", "Switch Gmail Accounts", True),
     ("opt_switch_rok", "Switch RoK Accounts", True),
     ("opt_override_resource", "Override Resource", False),
@@ -93,7 +91,6 @@ ADDITIONAL_FARMING_OPTIONS = (
     ("opt_auto_forge", "Auto Forge Material", False),
     ("opt_vip_shop", _VIP_SHOP_LABEL, False),
     ("opt_alliance", "Alliance Help", False),
-    ("opt_train_troops", "Auto Train Troops", False),
 )
 FARMING_OPTION_LABELS = {
     name: label for name, label, _ in (*CORE_FARMING_OPTIONS, *ADDITIONAL_FARMING_OPTIONS)
@@ -116,7 +113,9 @@ def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
     options["opt_forge_material"] = tk.StringVar(parent, value=_load_forge_preference())
     options["opt_override_resource_choice"] = tk.StringVar(parent, value=Resource.GOLD.value)
     options["opt_error_png"] = tk.BooleanVar(parent, value=False)
-    options["opt_cuda_ocr"].set(not getattr(sys, "frozen", False) and cuda_ocr_enabled())
+    options["opt_cuda_ocr"] = tk.BooleanVar(
+        parent, value=not getattr(sys, "frozen", False) and cuda_ocr_enabled(),
+    )
     return options
 
 
@@ -192,6 +191,35 @@ class ModernColors:
     LOG_INFO = "#60a5fa"
     LOG_TIMESTAMP = "#6b7280"
     LOG_PLANNED = "#c084fc"
+
+
+def _settings_menu(parent: tk.Misc) -> tk.Menu:
+    menu = tk.Menu(
+        parent, tearoff=False, font=("Segoe UI", 9),
+        bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
+        activebackground=ModernColors.BG_BORDER, activeforeground=ModernColors.TEXT_PRIMARY,
+    )
+    # Keep the window's Stop and Start shortcuts outside the open menu.
+    window = str(parent.winfo_toplevel())
+    menu.bindtags(tuple(tag for tag in menu.bindtags() if tag != window))
+    return menu
+
+
+def build_settings_button(parent: tk.Misc, cuda_option: tk.Variable) -> tk.Menubutton:
+    button = tk.Menubutton(
+        parent, text="⚙ Settings", font=("Segoe UI", 9, "bold"), takefocus=True,
+        bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
+        activebackground=ModernColors.BG_BORDER, activeforeground=ModernColors.TEXT_PRIMARY,
+        bd=0, relief=tk.FLAT, cursor="hand2", padx=10, pady=2,
+    )
+    menu = _settings_menu(button)
+    menu.add_checkbutton(
+        label="Use NVIDIA CUDA for OCR", variable=cuda_option,
+        state=tk.DISABLED if getattr(sys, "frozen", False) else tk.NORMAL,
+        command=lambda: save_cuda_ocr_option(cuda_option, parent.winfo_toplevel()),
+    )
+    button.config(menu=menu)
+    return button
 
 
 def _emulator_label(key: str) -> str:
@@ -402,7 +430,7 @@ class ROKAutomationApp:
         left_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 8))
         self._build_execution_card(left_card)
 
-        # Right Card: Additional & Planned Feature Options
+        # Right Card: Additional Automation Options
         right_card = self._rounded_panel(
             middle_frame,
             bg=ModernColors.BG_CARD,
@@ -412,7 +440,7 @@ class ROKAutomationApp:
             pady=12,
         )
         right_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 0))
-        self._build_planned_options_card(right_card)
+        self._build_optional_options_card(right_card)
 
         # Bottom Container: Console Output Area
         console_frame = tk.Frame(self.root, bg=ModernColors.BG_DARK, padx=16, pady=8)
@@ -449,6 +477,10 @@ class ROKAutomationApp:
             pady=2,
         )
         self.btn_help.pack(side=tk.LEFT)
+        self.settings_button = build_settings_button(controls_row, self.opt_cuda_ocr)
+        self.settings_button.pack(side=tk.LEFT, padx=(6, 0))
+        settings = self.settings_button.nametowidget(self.settings_button.cget("menu"))
+        self._add_settings_actions(settings)
 
         status_box = tk.Frame(controls_row, bg=ModernColors.BG_DARK)
         status_box.pack(side=tk.RIGHT)
@@ -498,6 +530,25 @@ class ROKAutomationApp:
             pady=2,
         )
         check_btn.pack(side=tk.LEFT)
+
+    def _add_settings_actions(self, menu: tk.Menu) -> None:
+        menu.add_separator()
+        tools = _settings_menu(menu)
+        tools.add_command(label="Screenshot", command=self.run_screenshot_test)
+        tools.add_command(label="Detect Screen", command=self.run_detect_screen_test)
+        tools.add_command(label="Check Stockpiles", command=self.run_check_stockpiles)
+        tools.add_separator()
+        tools.add_command(label="Skip RoK account", command=lambda: self.request_account_skip("rok"))
+        tools.add_command(label="Skip Gmail account", command=lambda: self.request_account_skip("gmail"))
+        menu.add_cascade(label="Quick Tools & Diagnostics", menu=tools)
+
+        tests = _settings_menu(menu)
+        tests.add_command(label="Daily Rewards", command=self._test_daily_rewards)
+        tests.add_command(label="Alliance Help", command=self._test_alliance_help)
+        tests.add_command(label="City Resources", command=lambda: self._test_city_task(False))
+        tests.add_command(label="Forge Material", command=lambda: self._test_city_task(True))
+        tests.add_command(label="Test VIP Shop", command=self._test_vip_shop)
+        menu.add_cascade(label="Test Actions", menu=tests)
 
     def open_help(self, _event: tk.Event | None = None) -> None:
         """Open the guide without taking control away from the main window."""
@@ -736,13 +787,6 @@ class ROKAutomationApp:
         ).pack(fill=tk.X, pady=1)
 
         tk.Checkbutton(
-            parent, text=FARMING_OPTION_LABELS["opt_cuda_ocr"], variable=self.opt_cuda_ocr,
-            state=tk.DISABLED if getattr(sys, "frozen", False) else tk.NORMAL,
-            command=lambda: save_cuda_ocr_option(self.opt_cuda_ocr, self.root),
-            **checkbutton_style,
-        ).pack(fill=tk.X, pady=1)
-
-        tk.Checkbutton(
             parent,
             text=f"{FARMING_OPTION_LABELS['opt_switch_gmail']} (Rotate across all signed-in Gmails)",
             variable=self.opt_switch_gmail,
@@ -767,82 +811,6 @@ class ROKAutomationApp:
         build_resource_override_dropdown(row, self.opt_override_resource_choice).pack(side=tk.LEFT, padx=(4, 0))
 
         self._build_signed_in_accounts_panel(parent)
-
-        # Quick Utility Diagnostics Tools
-        tools_lbl = tk.Label(
-            parent,
-            text="Quick Tools & Diagnostics",
-            font=("Segoe UI", 9, "bold"),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_MUTED,
-        )
-        tools_lbl.pack(anchor="w", pady=(8, 4))
-
-        tools_box = tk.Frame(parent, bg=ModernColors.BG_CARD)
-        tools_box.pack(fill=tk.X)
-
-        btn_screen = self._rounded_button(
-            tools_box,
-            text="📸 Screenshot",
-            font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD_LIGHT,
-            fg=ModernColors.TEXT_PRIMARY,
-            activebackground=ModernColors.BG_BORDER,
-            activeforeground=ModernColors.TEXT_PRIMARY,
-            bd=0,
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.run_screenshot_test,
-            padx=8,
-            pady=3,
-        )
-        btn_screen.pack(side=tk.LEFT, padx=(0, 4))
-
-        btn_detect = self._rounded_button(
-            tools_box,
-            text="🔍 Detect Screen",
-            font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD_LIGHT,
-            fg=ModernColors.TEXT_PRIMARY,
-            activebackground=ModernColors.BG_BORDER,
-            activeforeground=ModernColors.TEXT_PRIMARY,
-            bd=0,
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.run_detect_screen_test,
-            padx=8,
-            pady=3,
-        )
-        btn_detect.pack(side=tk.LEFT, padx=(0, 4))
-
-        btn_stock = self._rounded_button(
-            tools_box,
-            text="💰 Check Stockpiles",
-            font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD_LIGHT,
-            fg=ModernColors.TEXT_PRIMARY,
-            activebackground=ModernColors.BG_BORDER,
-            activeforeground=ModernColors.TEXT_PRIMARY,
-            bd=0,
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.run_check_stockpiles,
-            padx=8,
-            pady=3,
-        )
-        btn_stock.pack(side=tk.LEFT, padx=(0, 4))
-
-        skip_box = tk.Frame(parent, bg=ModernColors.BG_CARD)
-        skip_box.pack(fill=tk.X, pady=(4, 0))
-        for label, kind in (("⏭ Skip RoK account", "rok"), ("⏭ Skip Gmail account", "gmail")):
-            self._rounded_button(
-                skip_box, text=label, font=("Segoe UI", 9),
-                bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
-                activebackground=ModernColors.BG_BORDER,
-                activeforeground=ModernColors.TEXT_PRIMARY, bd=0,
-                relief=tk.FLAT, cursor="hand2", padx=8, pady=3,
-                command=lambda selected=kind: self.request_account_skip(selected),
-            ).pack(side=tk.LEFT, padx=(0, 4))
 
     def request_account_skip(self, kind: str) -> None:
         if not self._is_running:
@@ -1272,8 +1240,8 @@ class ROKAutomationApp:
                 self._bind_account_scroll(widget)
         self._resize_signed_in_accounts_scroll_region()
 
-    def _build_planned_options_card(self, parent: tk.Widget) -> None:
-        """Build the section for temporary & planned feature option toggles."""
+    def _build_optional_options_card(self, parent: tk.Widget) -> None:
+        """Build the optional automation controls."""
         header_row = tk.Frame(parent, bg=ModernColors.BG_CARD)
         header_row.pack(fill=tk.X, pady=(0, 4))
 
@@ -1308,46 +1276,8 @@ class ROKAutomationApp:
         )
         desc_lbl.pack(fill=tk.X, pady=(0, 6))
 
-        optional_features = [
-            (
-                FARMING_OPTION_LABELS["opt_daily_reward"],
-                self.opt_daily_reward,
-                "Claim daily login gifts, quest rewards, and daily VIP points & free chest",
-                True,
-            ),
-            (
-                FARMING_OPTION_LABELS["opt_collect_city_resources"],
-                self.opt_collect_city_resources,
-                "Collect one ready icon for Food, Wood, Stone, and Gold after a small zoom out",
-                True,
-            ),
-            (
-                FARMING_OPTION_LABELS["opt_auto_forge"],
-                self.opt_auto_forge,
-                "Produce the selected forge material",
-                True,
-            ),
-            (
-                _VIP_SHOP_LABEL,
-                self.opt_vip_shop,
-                "Buy all remaining blueprint chests in the VIP Shop after farming",
-                True,
-            ),
-            (
-                FARMING_OPTION_LABELS["opt_alliance"],
-                self.opt_alliance,
-                "Tap the handshake once after farming and returning to City",
-                True,
-            ),
-            (
-                FARMING_OPTION_LABELS["opt_train_troops"],
-                self.opt_train_troops,
-                "Queue troop training in Infantry, Cavalry, Archery, and Siege camps",
-                False,
-            ),
-        ]
-
-        for title, var, tooltip, is_ready in optional_features:
+        for name, title, _ in ADDITIONAL_FARMING_OPTIONS:
+            var = self.farming_options[name]
             row = tk.Frame(parent, bg=ModernColors.BG_CARD)
             row.pack(fill=tk.X, pady=1)
 
@@ -1362,7 +1292,7 @@ class ROKAutomationApp:
                 activebackground=ModernColors.BG_CARD,
                 activeforeground=ModernColors.TEXT_PRIMARY,
                 command=(self._on_auto_forge_toggled if title == "Auto Forge Material"
-                         else lambda t=title, v=var: self._on_planned_option_toggled(t, v)),
+                         else lambda t=title, v=var: self._on_optional_option_toggled(t, v)),
                 anchor="w",
             )
             cb.pack(side=tk.LEFT)
@@ -1384,66 +1314,12 @@ class ROKAutomationApp:
 
             tag = tk.Label(
                 row,
-                text="Ready" if is_ready else "Planned",
+                text="Ready",
                 font=("Segoe UI", 9),
                 bg=ModernColors.BG_CARD,
-                fg=ModernColors.ACCENT_GREEN if is_ready else ModernColors.ACCENT_PURPLE,
+                fg=ModernColors.ACCENT_GREEN,
             )
             tag.pack(side=tk.LEFT, padx=4)
-
-        # Temporary Quick Action Buttons (for testing upcoming modules)
-        action_lbl = tk.Label(
-            parent,
-            text="Test Actions",
-            font=("Segoe UI", 9, "bold"),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_MUTED,
-        )
-        action_lbl.pack(anchor="w", pady=(8, 4))
-
-        quick_actions_box = tk.Frame(parent, bg=ModernColors.BG_CARD)
-        quick_actions_box.pack(fill=tk.X)
-
-        test_buttons = [
-            ("🎁 Daily Rewards", "Collect Daily Rewards (incl. Daily VIP Chest)"),
-            ("🤝 Alliance Help", "Alliance Help"),
-            ("⚔️ Train Troops", "Auto Train Troops"),
-        ]
-
-        for btn_text, action_name in test_buttons:
-            btn = self._rounded_button(
-                quick_actions_box,
-                text=btn_text,
-                font=("Segoe UI", 9),
-                bg=ModernColors.BG_CARD_LIGHT,
-                fg=ModernColors.TEXT_PRIMARY,
-                activebackground=ModernColors.BG_BORDER,
-                activeforeground=ModernColors.TEXT_PRIMARY,
-                bd=0,
-                relief=tk.FLAT,
-                cursor="hand2",
-                command=lambda name=action_name: self.trigger_planned_feature_test(name),
-                padx=8,
-                pady=3,
-            )
-            btn.pack(side=tk.LEFT, padx=(0, 4))
-
-        city_test_row = tk.Frame(parent, bg=ModernColors.BG_CARD)
-        city_test_row.pack(fill=tk.X, pady=(4, 0))
-        city_tests = (
-            ("🌾 City Resources", lambda: self._test_city_task(False)),
-            ("🔨 Forge Material", lambda: self._test_city_task(True)),
-            ("Test VIP Shop", self._test_vip_shop),
-        )
-        for text, command in city_tests:
-            self._rounded_button(
-                city_test_row, text=text, font=("Segoe UI", 9),
-                bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
-                activebackground=ModernColors.BG_BORDER,
-                activeforeground=ModernColors.TEXT_PRIMARY, bd=0, relief=tk.FLAT,
-                cursor="hand2", padx=8, pady=3,
-                command=command,
-            ).pack(side=tk.LEFT, padx=(0, 4))
 
     def _build_console(self, parent: tk.Widget) -> None:
         """Build the bottom console area showing live application output."""
@@ -1794,8 +1670,8 @@ class ROKAutomationApp:
             self.opt_error_png.set(error_png_enabled(flag))
             self.log_error(f"Could not update Save Error PNGs: {exc}")
 
-    def _on_planned_option_toggled(self, title: str, var: tk.BooleanVar) -> None:
-        """Handle toggling of optional / future features."""
+    def _on_optional_option_toggled(self, title: str, var: tk.Variable) -> None:
+        """Save changes to the worker's optional routines."""
         if self._instance_index is None:
             return
         state_str = "ENABLED" if var.get() else "DISABLED"
@@ -1856,12 +1732,6 @@ class ROKAutomationApp:
                 tag="info" if enabled else "warning",
             )
             return
-
-        self.log(
-            f"[Option] {title} set to {state_str}. "
-            f"(Note: Feature module is prepared for a future update and will be executed when implemented)",
-            tag="planned",
-        )
 
     def _on_auto_forge_toggled(self) -> None:
         """Persist the selected forge material for the worker process."""
@@ -1930,33 +1800,21 @@ class ROKAutomationApp:
             self.log_info("Testing city resource collection.")
         self._launch_utility_command(cmd)
 
-    def trigger_planned_feature_test(self, feature_name: str) -> None:
-        """Run a test action or preview a planned action."""
-        if feature_name == "Alliance Help":
-            if self._is_running:
-                self.log_warning("Cannot run test while automation is active.")
-                return
-            cmd = [*worker_command(), "--test-alliance-help", "--emulator", self.selected_emulator()]
-            self.log_info("Testing Alliance Help on the current view.")
-            self._launch_utility_command(cmd)
+    def _test_alliance_help(self) -> None:
+        if self._is_running:
+            self.log_warning("Cannot run test while automation is active.")
             return
-        if "daily reward" in feature_name.lower():
-            if self._is_running:
-                self.log_warning("Cannot run test while automation is active.")
-                return
-            cmd = [*worker_command(), "--daily-reward-only"]
-            self.log(
-                "Executing Daily Rewards collection test (VIP & Campaign; planned feature active)...",
-                tag="planned",
-            )
-            self._launch_utility_command(cmd)
-            return
-
-        self.log(
-            f"[Action Trigger] Testing '{feature_name}': "
-            f"Module is planned and currently in design. Stub action simulated successfully.",
-            tag="planned",
+        self.log_info("Testing Alliance Help on the current view.")
+        self._launch_utility_command(
+            [*worker_command(), "--test-alliance-help", "--emulator", self.selected_emulator()],
         )
+
+    def _test_daily_rewards(self) -> None:
+        if self._is_running:
+            self.log_warning("Cannot run test while automation is active.")
+            return
+        self.log_info("Testing Daily Rewards collection (VIP & Campaign).")
+        self._launch_utility_command([*worker_command(), "--daily-reward-only"])
 
     @error_screenshot_run()
     def start_automation(self, scope: str = "all") -> None:
@@ -1997,7 +1855,6 @@ class ROKAutomationApp:
             "City Resources": bool(self.opt_collect_city_resources.get()),
             "Forge Material": bool(self.opt_auto_forge.get()),
             "Alliance Help": bool(self.opt_alliance.get()),
-            "Auto Train Troops (planned)": bool(self.opt_train_troops.get()),
         }
         for name, enabled in options.items():
             detail = f" ({self.opt_forge_material.get()})" if name == "Forge Material" and enabled else ""
@@ -2016,18 +1873,6 @@ class ROKAutomationApp:
         if daily_rewards:
             self.log_info(
                 "Daily Rewards active: VIP points, free VIP chest, and Campaign golden chest will be claimed."
-            )
-
-        # Check other planned options and notify user in log
-        planned_enabled = []
-        if self.opt_train_troops.get():
-            planned_enabled.append("Auto Train Troops")
-
-        if planned_enabled:
-            self.log(
-                f"[Planned Features Enabled] The following upcoming features are active in config: "
-                f"{', '.join(planned_enabled)}. (These modules will be executed as their handlers are deployed).",
-                tag="planned",
             )
 
         if not self._acquire_instance_lock():

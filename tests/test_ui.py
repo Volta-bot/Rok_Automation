@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.runtime import CUDA_OCR_ENV
-from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options, save_cuda_ocr_option
+from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
 from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
 
 
@@ -90,20 +90,6 @@ class TestForgePreference(unittest.TestCase):
 
 
 class TestCudaOcrPreference(unittest.TestCase):
-    def test_cuda_preference_starts_off_and_is_restored_after_reopen(self):
-        root = tk.Tcl()
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "rok_automation.game.flags._CUDA_OCR_PREFERENCE", Path(directory) / "cuda_ocr.flag",
-        ):
-            option = create_farming_options(root)["opt_cuda_ocr"]
-            self.assertFalse(option.get())
-            option.set(True)
-            save_cuda_ocr_option(option, root)
-            self.assertTrue(create_farming_options(root)["opt_cuda_ocr"].get())
-            option.set(False)
-            save_cuda_ocr_option(option, root)
-            self.assertFalse(create_farming_options(root)["opt_cuda_ocr"].get())
-
     def test_worker_uses_cuda_python_and_environment_only_when_selected(self):
         app = ROKAutomationApp.__new__(ROKAutomationApp)
         app.root = tk.Tcl()
@@ -212,14 +198,52 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertFalse(self.app.opt_override_resource.get())
         self.assertEqual(self.app.opt_override_resource_choice.get(), "Gold")
 
-        # Planned options should default to False
+        # Optional routines should default to False.
         self.assertFalse(self.app.opt_daily_reward.get())
         self.assertFalse(self.app.opt_alliance.get())
-        self.assertFalse(self.app.opt_train_troops.get())
 
         self.assertFalse(self.app._is_running)
         self.assertEqual(self.app.btn_start.cget("state"), tk.NORMAL)
         self.assertEqual(self.app.btn_stop.cget("state"), tk.DISABLED)
+
+    def test_settings_menu_saves_and_clears_the_cuda_preference(self):
+        button = self.app.settings_button
+        self.assertEqual(button.cget("text"), "⚙ Settings")
+        self.assertIs(button.master, self.app.btn_help.master)
+        menu = button.nametowidget(button.cget("menu"))
+        self.assertNotIn(str(self.root), menu.bindtags())
+        self.assertEqual(menu.type(0), "checkbutton")
+        self.assertEqual(menu.entrycget(0, "label"), "Use NVIDIA CUDA for OCR")
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "rok_automation.game.flags._CUDA_OCR_PREFERENCE", Path(directory) / "cuda_ocr.flag",
+        ):
+            self.app.opt_cuda_ocr.set(False)
+            menu.invoke(0)
+            self.assertTrue(self.app.opt_cuda_ocr.get())
+            self.assertTrue(create_farming_options(self.root)["opt_cuda_ocr"].get())
+            menu.invoke(0)
+            self.assertFalse(self.app.opt_cuda_ocr.get())
+            self.assertFalse(create_farming_options(self.root)["opt_cuda_ocr"].get())
+
+    def _settings_submenu(self, label):
+        button = self.app.settings_button
+        menu = button.nametowidget(button.cget("menu"))
+        return menu.nametowidget(menu.entrycget(label, "menu"))
+
+    def test_settings_lists_the_quick_tools_and_test_actions(self):
+        cases = (
+            ("Quick Tools & Diagnostics", (
+                "Screenshot", "Detect Screen", "Check Stockpiles", "Skip RoK account", "Skip Gmail account",
+            )),
+            ("Test Actions", ("Daily Rewards", "Alliance Help", "City Resources", "Forge Material", "Test VIP Shop")),
+        )
+        for label, expected in cases:
+            menu = self._settings_submenu(label)
+            self.assertEqual(tuple(
+                menu.entrycget(index, "label") for index in range(menu.index("end") + 1)
+                if menu.type(index) == "command"
+            ), expected)
+        self.assertFalse(hasattr(self.app, "opt_train_troops"))
 
     def test_resource_override_is_last_and_matches_the_other_core_checkboxes(self):
         card = self.app.btn_farm_current_rok.master.master
@@ -315,21 +339,18 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertIn("Testing warning log message", content)
         self.assertIn("Testing error log message", content)
 
-    def test_planned_options_toggle_and_triggers(self) -> None:
-        """Verify toggling planned options produces informative console notices."""
+    def test_daily_rewards_option_and_settings_test(self) -> None:
         self.app._instance_index = 0
         self.app.clear_console()
         self.app.opt_daily_reward.set(True)
-        self.app._on_planned_option_toggled("Collect Daily Rewards", self.app.opt_daily_reward)
+        self.app._on_optional_option_toggled("Collect Daily Rewards", self.app.opt_daily_reward)
 
         content = self.app.txt_console.get("1.0", tk.END)
         self.assertIn("Collect Daily Rewards set to ENABLED", content)
 
-        # Trigger planned action test button
-        self.app.trigger_planned_feature_test("Collect Daily Rewards (incl. Daily VIP Chest)")
-        content2 = self.app.txt_console.get("1.0", tk.END)
-        self.assertIn("Collect Daily Rewards", content2)
-        self.assertIn("planned", content2.lower())
+        with patch.object(self.app, "_launch_utility_command") as start:
+            self._settings_submenu("Test Actions").invoke("Daily Rewards")
+        self.assertIn("--daily-reward-only", start.call_args.args[0])
 
     def test_the_daily_reward_toggle_never_touches_the_real_flag(self) -> None:
         """A test toggling the option must not enable it for real runs."""
@@ -339,7 +360,7 @@ class TestROKAutomationApp(unittest.TestCase):
 
         before = DEFAULT_DAILY_REWARD_FLAG_PATH.stat() if DEFAULT_DAILY_REWARD_FLAG_PATH.is_file() else None
         self.app.opt_daily_reward.set(True)
-        self.app._on_planned_option_toggled("Collect Daily Rewards", self.app.opt_daily_reward)
+        self.app._on_optional_option_toggled("Collect Daily Rewards", self.app.opt_daily_reward)
         after = DEFAULT_DAILY_REWARD_FLAG_PATH.stat() if DEFAULT_DAILY_REWARD_FLAG_PATH.is_file() else None
         self.assertEqual(before, after)
         self.assertTrue(self.flag_path.is_file())
@@ -495,11 +516,12 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertNotIn("--resource-override", command)
         resources.assert_called_once_with(True, self.app._state_path("city_resources.flag"))
 
-    def test_city_task_test_buttons_run_independently(self) -> None:
+    def test_city_task_menu_entries_run_independently(self) -> None:
         self.app.opt_forge_material.set("Iron")
+        menu = self._settings_submenu("Test Actions")
         with patch.object(self.app, "_launch_utility_command") as launch:
-            self.app._test_city_task(False)
-            self.app._test_city_task(True)
+            menu.invoke("City Resources")
+            menu.invoke("Forge Material")
         self.assertIn("--test-city-resources", launch.call_args_list[0].args[0])
         forge_command = launch.call_args_list[1].args[0]
         self.assertEqual(forge_command[-2:], ["--test-forge-material", "Iron"])
@@ -516,14 +538,14 @@ class TestROKAutomationApp(unittest.TestCase):
 
         self.app._set_running_state(True)
         self.app.opt_alliance.set(False)
-        self.app._on_planned_option_toggled("Alliance Help", self.app.opt_alliance)
+        self.app._on_optional_option_toggled("Alliance Help", self.app.opt_alliance)
         self.assertFalse(flag.exists())
 
     def test_alliance_help_test_uses_selected_index_with_option_off(self) -> None:
         self.app._instance_index = 1
         with patch.object(self.app, "_spawn_process") as spawn, \
              patch.object(self.app, "_run_subprocess_worker"):
-            self.app.trigger_planned_feature_test("Alliance Help")
+            self._settings_submenu("Test Actions").invoke("Alliance Help")
         command = spawn.call_args.args[0]
         self.assertIn("--test-alliance-help", command)
         self.assertEqual(command[-2:], ["--emulator-index", "1"])
@@ -536,10 +558,10 @@ class TestROKAutomationApp(unittest.TestCase):
         with patch.object(self.app, "_spawn_process") as spawn, \
              patch.object(self.app, "_acquire_instance_lock", return_value=False) as lock:
             self.app._set_running_state(True)
-            self.app.trigger_planned_feature_test("Alliance Help")
+            self.app._test_alliance_help()
             lock.assert_not_called()
             self.app._set_running_state(False)
-            self.app.trigger_planned_feature_test("Alliance Help")
+            self.app._test_alliance_help()
             lock.assert_called_once_with()
         spawn.assert_not_called()
 
@@ -631,11 +653,10 @@ class TestROKAutomationApp(unittest.TestCase):
         from rok_automation.ui.app import hide_console_window
         hide_console_window()  # Should not raise
 
-    def test_check_stockpiles_button_launches_the_cli(self) -> None:
-        """The stockpile button runs the --check-stockpiles CLI diagnostic."""
+    def test_check_stockpiles_menu_item_launches_the_cli(self) -> None:
         self.app.clear_console()
         with patch.object(self.app, "_start_worker") as mock_start:
-            self.app.run_check_stockpiles()
+            self._settings_submenu("Quick Tools & Diagnostics").invoke("Check Stockpiles")
 
         mock_start.assert_called_once()
         cmd = mock_start.call_args[0][0]
@@ -650,6 +671,18 @@ class TestROKAutomationApp(unittest.TestCase):
         with patch.object(self.app, "_start_worker") as mock_start:
             self.app.run_check_stockpiles()
         mock_start.assert_not_called()
+
+    def test_settings_skip_resumes_a_paused_run(self) -> None:
+        self.app._instance_index = 0
+        self.app._is_running = True
+        self.app._is_paused = True
+        self.app._active_farm_scope = "all"
+        self.app._active_gmail_switch = True
+        with patch("rok_automation.ui.app.request_skip") as skip, \
+             patch.object(self.app, "toggle_pause") as resume:
+            self._settings_submenu("Quick Tools & Diagnostics").invoke("Skip Gmail account")
+        skip.assert_called_once_with("gmail", self.app._state_path("skip_account.flag"))
+        resume.assert_called_once_with()
 
 
 class TestPauseButton(unittest.TestCase):

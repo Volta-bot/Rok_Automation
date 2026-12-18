@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import queue
-import sys
 import threading
 import tkinter as tk
 from dataclasses import dataclass
@@ -23,9 +22,9 @@ from rok_automation.ui.app import (
     ModernColors as Colors,
     ROKAutomationApp,
     build_resource_override_dropdown,
+    build_settings_button,
     create_farming_options,
     hide_console_window,
-    save_cuda_ocr_option,
 )
 from rok_automation.ui.rounded import round_corners
 
@@ -60,7 +59,11 @@ class MasterController:
         self._poll_id = root.after(50, self._poll_events)
 
     def _build(self) -> None:
-        ttk.Label(self.root, text="Master Controller", style="Title.TLabel").pack(anchor="w")
+        title_row = tk.Frame(self.root, bg=Colors.BG_DARK)
+        title_row.pack(fill=tk.X)
+        ttk.Label(title_row, text="Master Controller", style="Title.TLabel").pack(side=tk.LEFT)
+        self.settings_button = build_settings_button(title_row, self.options["opt_cuda_ocr"])
+        self.settings_button.pack(side=tk.RIGHT)
 
         instances = self._card(expand=True)
         header = ttk.Frame(instances, style="Card.TFrame")
@@ -100,15 +103,10 @@ class MasterController:
             for name, label, _ in group:
                 row = ttk.Frame(panel, style="Card.TFrame")
                 row.pack(fill=tk.X, pady=2)
-                checkbox = ttk.Checkbutton(
-                    row, text=f"{label} (planned)" if name == "opt_train_troops" else label,
+                ttk.Checkbutton(
+                    row, text=label,
                     variable=self.options[name], style="Dark.TCheckbutton",
-                )
-                checkbox.pack(side=tk.LEFT)
-                if name == "opt_cuda_ocr":
-                    checkbox.config(command=lambda: save_cuda_ocr_option(self.options["opt_cuda_ocr"], self.root))
-                    if getattr(sys, "frozen", False):
-                        checkbox.state(["disabled"])
+                ).pack(side=tk.LEFT)
                 if name == "opt_override_resource":
                     build_resource_override_dropdown(row, self.options["opt_override_resource_choice"]).pack(
                         side=tk.LEFT, padx=(5, 0),

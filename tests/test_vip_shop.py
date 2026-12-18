@@ -572,17 +572,6 @@ class TestVipShopEntryPoints(unittest.TestCase):
         farm.assert_not_called()
 
 
-def _find_button(parent, label):
-    for child in parent.winfo_children():
-        if isinstance(child, (tk.Button, tk.Canvas)) and "text" in child.keys():
-            if child.cget("text") == label:
-                return child
-        found = _find_button(child, label)
-        if found is not None:
-            return found
-    return None
-
-
 class TestVipShopDesktop(unittest.TestCase):
     def setUp(self):
         try:
@@ -613,7 +602,7 @@ class TestVipShopDesktop(unittest.TestCase):
         self.assertIs(shared_option, self.app.opt_vip_shop)
         self.assertFalse(shared_option.get())
         shared_option.set(True)
-        self.app._on_planned_option_toggled("Buy VIP Material Chests", self.app.opt_vip_shop)
+        self.app._on_optional_option_toggled("Buy VIP Material Chests", self.app.opt_vip_shop)
         self.assertTrue(vip_shop_enabled(self.app._state_path("vip_shop.flag")))
         self._select(2)
         self.assertFalse(self.app.opt_vip_shop.get())
@@ -621,13 +610,14 @@ class TestVipShopDesktop(unittest.TestCase):
         self._select(1)
         self.assertTrue(self.app.opt_vip_shop.get())
 
-    def test_test_button_launches_purchase_on_the_selected_instance_with_option_off(self):
+    def test_test_menu_runs_purchase_on_the_selected_instance_with_option_off(self):
         self._select(2)
-        button = _find_button(self.app.root, "Test VIP Shop")
-        self.assertIsNotNone(button)
+        button = self.app.settings_button
+        settings = button.nametowidget(button.cget("menu"))
+        actions = settings.nametowidget(settings.entrycget("Test Actions", "menu"))
         with patch.object(self.app, "_spawn_process") as spawn, \
              patch.object(self.app, "_run_subprocess_worker"):
-            button.invoke()
+            actions.invoke("Test VIP Shop")
         command = spawn.call_args.args[0]
         self.assertIn("--test-vip-shop", command)
         self.assertEqual(command[-2:], ["--emulator-index", "2"])

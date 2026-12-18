@@ -94,6 +94,16 @@ The desktop app SHALL make its built-in help available from the Help control and
 - **WHEN** the user clicks Help or presses F1
 - **THEN** the app opens its topic-based guide from the current window
 
+### Requirement: Keep secondary actions in Settings
+
+The Single and Master Controllers SHALL provide a gear Settings menu with the CUDA OCR preference.
+
+#### Scenario: The user opens Settings in the Single Controller
+
+- **WHEN** the user opens the gear Settings menu from the Single Controller header
+- **THEN** Quick Tools & Diagnostics contains screenshots, screen detection, stockpile checks, and account skips
+- **AND** Test Actions contains the standalone tests for supported optional routines
+
 ### Requirement: Expose the Alliance Help setting
 
 The desktop app SHALL provide a working, initially unchecked Alliance Help option in Additional Automation Options and pass its value to the worker for the selected instance.
