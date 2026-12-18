@@ -642,6 +642,7 @@ class GmailSwitcher:
         observe_only: bool = False,
         visit_only: bool = False,
         keep_settings_open: bool | Callable[[GmailIdentity], bool] = False,
+        leave_open_for_switch: bool | Callable[[GmailIdentity], bool] = False,
         require_uid: bool = False,
     ) -> GmailSwitchResult:
         """Record the current Gmail as farmed and log into the next one.
@@ -650,16 +651,25 @@ class GmailSwitcher:
         the bottom account is the run's first Gmail (we switch back to it so
         the next run starts from the same place) or only one Gmail exists.
         When only reading the current Gmail, keep_settings_open can leave RoK
-        settings open for the next action. A callable can decide from the identity.
+        settings open for the next action, and leave_open_for_switch can leave
+        the account screen open so the following switch continues from it
+        without closing and reopening the menus. A callable can decide from
+        the identity.
         """
 
         def finish_read(
             screenshot: Path, lilith: _LilithScreen, identity: GmailIdentity,
         ) -> GmailSwitchResult:
-            keep_open = (
-                keep_settings_open(identity) if callable(keep_settings_open) else keep_settings_open
+            leave_open = (
+                leave_open_for_switch(identity)
+                if callable(leave_open_for_switch) else leave_open_for_switch
             )
-            self._close_lilith_ui(screenshot, lilith, keep_settings_open=keep_open)
+            if not leave_open:
+                keep_open = (
+                    keep_settings_open(identity)
+                    if callable(keep_settings_open) else keep_settings_open
+                )
+                self._close_lilith_ui(screenshot, lilith, keep_settings_open=keep_open)
             return GmailSwitchResult(identity=identity, run_complete=False)
 
         deadline = time.monotonic() + _SWITCH_TIMEOUT

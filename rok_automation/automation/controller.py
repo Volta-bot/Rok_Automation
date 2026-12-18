@@ -112,6 +112,38 @@ def _can_resume_character_traversal(saved: dict | None) -> bool:
     )
 
 
+def _saved_character_traversal(saved: dict) -> AccountTraversal:
+    traversal = AccountTraversal()
+    traversal.direction = saved.get("direction")
+    traversal.current_index = saved.get("index")
+    traversal.total_accounts = saved.get("total")
+    traversal.skipped_index = saved.get("skipped_index")
+    traversal.anchored_to_top = True
+    return traversal
+
+
+def _saved_character_target(saved: dict) -> tuple[AccountTraversal, Any]:
+    traversal = _saved_character_traversal(saved)
+    if saved.get("resume_ready"):
+        target = saved.get("next_index")
+    elif saved.get("skip_test") and isinstance(saved.get("selected_index"), int):
+        target = saved["selected_index"]
+    else:
+        # Older progress stored only the last completed position.
+        target = traversal.next_target_index()
+    return traversal, target
+
+
+def _has_pending_character_farming(rotation: GmailRotation, identity: GmailIdentity) -> bool:
+    if rotation.is_farmed(identity):
+        return False
+    saved = rotation.get_character_progress(identity)
+    if saved is None or not _can_resume_character_traversal(saved):
+        return True
+    _traversal, target = _saved_character_target(saved)
+    return target is not None
+
+
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _SEARCH_TEMPLATES = _PROJECT_ROOT / "templates/search"
 _NAVIGATION_TEMPLATES = _PROJECT_ROOT / "templates/navigation"
@@ -290,11 +322,22 @@ class FarmingController:
             if progress is None and self.switch_rok_accounts and self.farm_resources:
                 progress = GmailRotation.load(self.gmail_state_path)
             if progress is not None:
+                def has_pending_character_farming(identity: GmailIdentity) -> bool:
+                    if not self.switch_rok_accounts:
+                        return not progress.is_farmed(identity)
+                    return _has_pending_character_farming(progress, identity)
+
                 def keep_settings_open(identity: GmailIdentity) -> bool:
                     return (
                         self.switch_rok_accounts
-                        and not progress.is_farmed(identity)
+                        and has_pending_character_farming(identity)
                         and _can_resume_character_traversal(progress.get_character_progress(identity))
+                    )
+
+                def leave_open_for_switch(identity: GmailIdentity) -> bool:
+                    return (
+                        self.switch_gmail
+                        and not has_pending_character_farming(identity)
                     )
 
                 known_current = GmailSwitcher(
@@ -302,6 +345,7 @@ class FarmingController:
                     signed_in_accounts=self.signed_in_accounts,
                 ).switch_to_next(
                     progress, observe_only=True, keep_settings_open=keep_settings_open,
+                    leave_open_for_switch=leave_open_for_switch,
                 ).identity
             while True:
                 failure_type = "gmail"
@@ -641,18 +685,7 @@ class FarmingController:
 
         resumed_name = None
         if saved is not None and _can_resume_character_traversal(saved):
-            traversal.direction = saved.get("direction")
-            traversal.current_index = saved.get("index")
-            traversal.total_accounts = saved.get("total")
-            traversal.skipped_index = saved.get("skipped_index")
-            traversal.anchored_to_top = True
-            if saved.get("resume_ready"):
-                target = saved.get("next_index")
-            elif saved.get("skip_test") and isinstance(saved.get("selected_index"), int):
-                target = saved["selected_index"]
-            else:
-                # Older progress stored only the last completed position.
-                target = traversal.next_target_index()
+            traversal, target = _saved_character_target(saved)
             if target is None:
                 self._log("Saved RoK traversal is complete")
                 return self.context, 0, 0

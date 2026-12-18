@@ -280,6 +280,29 @@ class TestRedesignedUserCenter(unittest.TestCase):
             self.assertEqual(switcher.rok_menus._open_character_list(), "character_list")
         self.assertEqual(game.clicks, [popup_close, center_close, characters])
 
+    def test_observing_gmail_can_leave_account_screen_open_for_immediate_switch(self):
+        game = DummyGame()
+        game.timing = MagicMock()
+        game.timing.scaled = lambda seconds: seconds
+        switcher = GmailSwitcher(game, MagicMock(), log=lambda _: None)
+        identity = GmailIdentity(email="done@gmail.com", uid="1171782")
+        center = _LilithScreen(
+            state="user_center", current=identity,
+            switch_link=(260, 150, 140, 20), user_center_close=(24, 10, 38, 40),
+        )
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with patch.object(switcher, "_capture", return_value=(Path("screen.png"), frame)), \
+             patch.object(switcher, "_read_lilith_screen", return_value=center), \
+             patch.object(switcher, "_close_lilith_ui") as close:
+            result = switcher.switch_to_next(
+                GmailRotation(), observe_only=True,
+                keep_settings_open=lambda _: True,
+                leave_open_for_switch=lambda observed: observed.matches(identity),
+            )
+        self.assertEqual(result.identity, identity)
+        close.assert_not_called()
+        self.assertEqual(game.clicks, [])
+
     def test_close_retries_and_stops_if_menu_does_not_close(self):
         game = DummyGame()
         game.timing = MagicMock()

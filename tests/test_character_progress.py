@@ -24,10 +24,13 @@ class CharacterProgressTests(unittest.TestCase):
                 session_summary_path=root / "summary.json", log=lambda _: None,
             )
 
-            def switch(rotation, *, observe_only=False, keep_settings_open=None):
+            def switch(rotation, *, observe_only=False, keep_settings_open=None,
+                       leave_open_for_switch=None):
                 if observe_only:
                     self.assertTrue(keep_settings_open(identity))
                     self.assertFalse(keep_settings_open(GmailIdentity(email="fresh@gmail.com")))
+                    self.assertFalse(leave_open_for_switch(identity))
+                    self.assertFalse(leave_open_for_switch(GmailIdentity(email="fresh@gmail.com")))
                 return GmailSwitchResult(identity=identity, run_complete=not observe_only)
 
             with patch("rok_automation.automation.controller.GmailSwitcher") as gmail, \
@@ -36,6 +39,44 @@ class CharacterProgressTests(unittest.TestCase):
                 characters.return_value.switch_to_next.return_value = None
                 controller.run()
             self.assertEqual(characters.return_value.switch_to_next.call_args.kwargs["resume_target"], 1)
+
+    def test_startup_leaves_account_ui_open_when_no_character_farming_remains(self):
+        for completed_mark in (True, False):
+            with self.subTest(farmed=completed_mark), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                identity = GmailIdentity(email="done@gmail.com", uid="1171782")
+                next_identity = GmailIdentity(email="next@gmail.com", uid="1171783")
+                path = root / "progress.json"
+                rotation = GmailRotation(path=path)
+                if completed_mark:
+                    rotation.mark_farmed(identity)
+                rotation.set_character_progress(identity, 0, 2, -1)
+                rotation.get_character_progress(identity).update(
+                    resume_ready=True, next_index=None, farmed_count=2,
+                )
+                rotation.save()
+                controller = FarmingController(
+                    MagicMock(), detector=MagicMock(), gmail_state_path=path,
+                    signed_in_accounts_path=root / "accounts.json",
+                    session_summary_path=root / "summary.json", log=lambda _: None,
+                )
+                switcher = MagicMock()
+
+                def switch(rotation, *, observe_only=False, keep_settings_open=None,
+                           leave_open_for_switch=None):
+                    if observe_only:
+                        self.assertFalse(keep_settings_open(identity))
+                        self.assertTrue(leave_open_for_switch(identity))
+                        self.assertFalse(leave_open_for_switch(GmailIdentity(email="new@gmail.com")))
+                        return GmailSwitchResult(identity=identity, run_complete=False)
+                    return GmailSwitchResult(identity=next_identity, run_complete=True)
+
+                switcher.switch_to_next.side_effect = switch
+                with patch("rok_automation.automation.controller.GmailSwitcher", return_value=switcher), \
+                     patch.object(controller, "_run_one_account") as farm:
+                    controller.run()
+                farm.assert_not_called()
+                self.assertEqual(switcher.switch_to_next.call_count, 2)
 
     def test_completed_resume_goes_back_to_gmail_rotation_without_farming_menu(self):
         with tempfile.TemporaryDirectory() as tmp:
