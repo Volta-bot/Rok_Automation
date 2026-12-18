@@ -14,6 +14,7 @@ from rok_automation.automation.gmail_switcher import (
     GmailAccountRegistry,
     GMAIL_PROGRESS_UPDATED,
     GmailRotation,
+    GmailSwitchResult,
     GmailSwitcher,
     _LilithScreen,
     _DropdownEntry,
@@ -118,6 +119,26 @@ class TestGmailLoginSettle(unittest.TestCase):
                 switcher._close_lilith_ui.assert_not_called()
                 switcher.rok_menus._wait_for_game.assert_called_once_with("target@gmail.com")
 
+    def test_loaded_game_requires_exact_uid_before_accepting_a_clipped_target(self):
+        target = GmailIdentity(email="long.address@gmai...", uid="1171782")
+        for uid in (target.uid, "1171783"):
+            with self.subTest(uid=uid):
+                switcher = GmailSwitcher(MagicMock(), MagicMock(), log=lambda _: None)
+                observed = GmailIdentity(email=target.email, uid=uid)
+                with patch.object(switcher, "_capture", return_value=(Path("world.png"), None)), \
+                     patch.object(switcher, "_read_lilith_screen", return_value=None), \
+                     patch.object(switcher.rok_menus, "_detect_menu_state",
+                                  return_value=("map_or_city", None, 1.0)), \
+                     patch.object(switcher.rok_menus, "_wait_for_game"), \
+                     patch.object(switcher, "switch_to_next",
+                                  return_value=GmailSwitchResult(observed, False)) as observe:
+                    if uid == target.uid:
+                        switcher._wait_for_login(target)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "expected UID 1171782"):
+                            switcher._wait_for_login(target)
+                self.assertEqual(observe.call_args.kwargs, {"observe_only": True, "require_uid": True})
+
 
 class TestGmailIdentity(unittest.TestCase):
     def test_email_normalization(self):
@@ -125,12 +146,32 @@ class TestGmailIdentity(unittest.TestCase):
         self.assertEqual(email_key("  sduy6132 @ gmail.com  "), "sduy6132@gmail.com")
         self.assertEqual(email_key("renyasettty@gmai1.com"), "renyasettty@gmail.com")
         self.assertIsNone(email_key("not-an-email"))
+        self.assertIsNone(email_key("long.address@gmail.co..."))
+
+    def test_registry_keeps_identical_clipped_labels_separate_by_uid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            registry = GmailAccountRegistry(Path(directory) / "accounts.json")
+            clipped = "long.address@gmai..."
+            first = GmailIdentity(clipped, "1171782")
+            second = GmailIdentity(clipped, "1171783")
+            registry.verify(first)
+            registry.verify(second)
+            self.assertEqual([entry.identity for entry in registry.load()], [first, second])
+            full = GmailIdentity("long.address@gmail.com", first.uid)
+            registry.verify(full)
+            registry.verify(first)
+            self.assertEqual([entry.identity for entry in registry.load()], [full, second])
 
     def test_identity_matching(self):
         a1 = GmailIdentity(email="farmduy06@gmail.com", uid="51486")
         a2 = GmailIdentity(email="farmduy06@gmail.com", uid=None)
         a3 = GmailIdentity(email=None, uid="51486")
         b = GmailIdentity(email="farmduy07@gmail.com", uid="51487")
+        self.assertFalse(a1.matches(GmailIdentity(email=a1.email, uid=b.uid)))
+        clipped = GmailIdentity(email="long.address@gmai...", uid=a1.uid)
+        self.assertTrue(clipped.matches(a1))
+        self.assertFalse(clipped.matches(GmailIdentity(email=clipped.email, uid=b.uid)))
+        self.assertFalse(clipped.matches(GmailIdentity(email=clipped.email)))
 
         self.assertTrue(a1.matches(a2))
         self.assertTrue(a1.matches(a3))
@@ -285,6 +326,68 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
         self.assertEqual(screen.state, "dropdown_open")
         self.assertEqual([entry.uid for entry in screen.entries], ["1744392", "51486", None])
         self.assertEqual(screen.field_email, "first@gmail.com")
+
+    def test_keeps_clipped_labels_and_distinguishes_dropdown_rows_by_uid(self):
+        frame = np.full((712, 1275, 3), 245, dtype=np.uint8)
+        detections = (
+            ("Chuyển tài khoản", (558, 218, 159, 23), 0.99),
+            ("current@gmail.com", (475, 302, 200, 25), 0.99),
+            ("long.address@gmai…", (475, 374, 200, 21), 0.99),
+            ("ID tài khoản: 1171782", (476, 406, 155, 18), 0.99),
+            ("long.address@gmai...", (475, 455, 189, 23), 0.99),
+            ("ID tài khoản: 1171783", (476, 489, 138, 18), 0.99),
+            ("ID tài khoản: 1171784", (476, 567, 138, 18), 0.99),
+        )
+        switcher = GmailSwitcher(DummyGame(), ScreenDetector(), log=lambda _: None)
+        with patch("rok_automation.automation.gmail_switcher.read_text_detections", return_value=detections):
+            screen = switcher._read_popup(frame)
+        first, second, unreadable = screen.entries
+        self.assertEqual(first.email, "long.address@gmai...")
+        self.assertEqual(second.email, first.email)
+        self.assertIsNone(unreadable.email)
+        self.assertEqual(unreadable.uid, "1171784")
+        self.assertEqual(switcher._entry_for(second.identity, screen.entries), second)
+        self.assertTrue(switcher._selection_matches("long.address@gm...", second.identity, second, "current@gmail.com"))
+        self.assertFalse(switcher._selection_matches(second.email, second.identity, first, "current@gmail.com"))
+
+    def test_user_center_preserves_the_clipped_label_with_its_uid(self):
+        frame = np.full((712, 1275, 3), 245, dtype=np.uint8)
+        detections = (
+            ("Trung Tâm Người Dùng", (35, 13, 210, 25), 0.99),
+            ("long.address@gmai...", (90, 75, 400, 22), 0.99),
+            ("ID tài khoản: 1171782", (92, 112, 180, 18), 0.99),
+        )
+        switcher = GmailSwitcher(DummyGame(), ScreenDetector(), log=lambda _: None)
+        with patch("rok_automation.automation.gmail_switcher.read_text_detections", return_value=detections):
+            screen = switcher._read_user_center(frame)
+        self.assertEqual(screen.current, GmailIdentity("long.address@gmai...", "1171782"))
+
+    def test_clipped_target_is_saved_only_after_login_uid_verification(self):
+        for verify in (True, False):
+            with self.subTest(verify=verify):
+                game = DummyGame()
+                switcher = GmailSwitcher(game, ScreenDetector(), log=lambda _: None)
+                current = GmailIdentity("current@gmail.com", "1171781")
+                target = _DropdownEntry("long.address@gmai...", "1171782", (475, 455, 189, 23))
+                login = (440, 380, 312, 45)
+                center = _LilithScreen(state="user_center", current=current, switch_link=(260, 150, 140, 20))
+                dropdown = _LilithScreen(state="dropdown_open", entries=[target], field_email=current.email)
+                popup = _LilithScreen(state="switch_popup", login_button=login, field_email="long.address@gm...")
+                rotation = GmailRotation()
+                with patch.object(switcher, "_capture", return_value=(Path("screen.png"), np.zeros((720, 1280, 3)))), \
+                     patch.object(switcher, "_read_lilith_screen", side_effect=[center, dropdown, dropdown, dropdown, popup]), \
+                     patch.object(switcher, "_wait_for_state_change"), \
+                     patch.object(switcher, "_wait_for_login",
+                                  side_effect=None if verify else RuntimeError("UID mismatch")) as wait:
+                    if verify:
+                        self.assertEqual(switcher.switch_to_next(rotation).identity, target.identity)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "UID mismatch"):
+                            switcher.switch_to_next(rotation)
+                wait.assert_called_once_with(target.identity, selected_label=popup.field_email)
+                self.assertIn(login, game.clicks)
+                self.assertEqual(rotation.current, target.identity if verify else current)
+                self.assertEqual(rotation.switches, int(verify))
 
     def test_swipe_starts_and_ends_inside_dropdown_rows(self):
         game = DummyGame()

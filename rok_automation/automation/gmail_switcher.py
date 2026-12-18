@@ -78,6 +78,7 @@ _POPUP_LOGIN_CACHE: dict[tuple[int, int], Box] = {}
 _POPUP_FIELD_CACHE: dict[tuple[int, int], Box] = {}
 
 _EMAIL_PATTERN = re.compile(r"([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})")
+_CLIPPED_EMAIL_PATTERN = re.compile(r"([a-z0-9._%+-]+@[a-z0-9.-]*?)(?:\.{2,}|…+)$")
 _UID_PATTERN = re.compile(r"u[il1|]d\W*(\d{4,})")
 _ACCOUNT_ID_PATTERN = re.compile(r"idtaikho[a-z]*\W*(\d{4,})")
 
@@ -93,7 +94,7 @@ Detection = tuple[str, Box, float]
 def email_key(email: str | None) -> str | None:
     """Normalize an OCR'd email for comparison (case/space-insensitive)."""
 
-    if not email:
+    if not email or _clipped_email_prefix(email) is not None:
         return None
     compact = "".join(email.casefold().split())
     match = _EMAIL_PATTERN.search(compact)
@@ -120,7 +121,7 @@ class GmailIdentity:
         return self.email or (f"UID {self.uid}" if self.uid else "unknown Gmail")
 
     def matches(self, other: GmailIdentity | None) -> bool:
-        """Same account if the UID or the normalized email is identical.
+        """Compare UIDs when both are known, otherwise compare complete emails.
 
         Exact comparison only: farm accounts are often numbered
         (``farm06``/``farm07``), so fuzzy matching would merge them.
@@ -128,8 +129,8 @@ class GmailIdentity:
 
         if other is None:
             return False
-        if self.uid and other.uid and self.uid == other.uid:
-            return True
+        if self.uid and other.uid:
+            return self.uid == other.uid
         mine, theirs = email_key(self.email), email_key(other.email)
         return bool(mine and theirs and mine == theirs)
 
@@ -275,10 +276,9 @@ class GmailAccountRegistry:
                 # corrects harmless manual typos such as gmai1.com.
                 email=(
                     identity.email
-                    if verified and identity.email
+                    if verified and (email_key(identity.email) or not account.identity.email)
                     else account.identity.email
-                )
-                or identity.email,
+                ) or identity.email,
                 uid=identity.uid or account.identity.uid,
             )
             updated = SignedInGmailAccount(
@@ -300,7 +300,8 @@ class GmailAccountRegistry:
             return True
         # Keep manually entered malformed addresses from being duplicated.
         return bool(
-            left.email
+            not (left.uid or right.uid)
+            and left.email
             and right.email
             and left.email.strip().casefold() == right.email.strip().casefold()
         )
@@ -577,7 +578,7 @@ class GmailSwitchResult:
 
 @dataclass(frozen=True)
 class _DropdownEntry:
-    email: str
+    email: str | None
     uid: str | None
     bounds: Box
 
@@ -637,6 +638,7 @@ class GmailSwitcher:
         observe_only: bool = False,
         visit_only: bool = False,
         keep_settings_open: bool | Callable[[GmailIdentity], bool] = False,
+        require_uid: bool = False,
     ) -> GmailSwitchResult:
         """Record the current Gmail as farmed and log into the next one.
 
@@ -671,6 +673,8 @@ class GmailSwitcher:
         current: GmailIdentity | None = None
         identity_reads = 0
         target: GmailIdentity | None = None
+        selected_entry: _DropdownEntry | None = None
+        previous_field: str | None = None
         returning_to_first = False
         scroll_settled = False
         scrolls = 0
@@ -679,7 +683,7 @@ class GmailSwitcher:
         # the list can still be gliding right after a drag.
         stable_reads = 0
         stability_waits = 0
-        last_signature: tuple[str, ...] | None = None
+        last_signature: tuple[tuple[str | None, int], ...] | None = None
         last_state = "unknown"
 
         for _scan in screen_scan_attempts(deadline, clock=time.monotonic):
@@ -753,7 +757,8 @@ class GmailSwitcher:
                 # Started with the popup already open: the user center behind
                 # the dimmed overlay still shows the current Gmail.
                 background = self._read_user_center(frame)
-                if background is not None and background.current is not None:
+                if (background is not None and background.current is not None
+                        and (background.current.uid or (not require_uid and email_key(background.current.email)))):
                     current = background.current
                     self._log(f"Signed in as {current.label()}")
                     if not observe_only:
@@ -772,7 +777,9 @@ class GmailSwitcher:
 
             if lilith.state == "user_center":
                 if current is None:
-                    if lilith.current is not None and lilith.current.email:
+                    if lilith.current is not None and (
+                        lilith.current.uid or (not require_uid and email_key(lilith.current.email))
+                    ):
                         current = lilith.current
                     else:
                         identity_reads += 1
@@ -780,7 +787,8 @@ class GmailSwitcher:
                             # The web view may still be rendering the email row.
                             self.game.wait(_ACTION_RETRY_DELAY * 2)
                             continue
-                        if lilith.current is None:
+                        if (lilith.current is None or require_uid
+                                or email_key(lilith.current.email) is None):
                             raise RuntimeError(
                                 "Could not read the current Gmail address or UID "
                                 "in Trung Tâm Người Dùng"
@@ -809,7 +817,7 @@ class GmailSwitcher:
                 self._record_verified_entries(lilith.entries)
                 if not scroll_settled:
                     signature = tuple(
-                        (email_key(entry.email) or entry.email, round(entry.center_y / 15))
+                        (entry.uid or email_key(entry.email) or entry.email, round(entry.center_y / 15))
                         for entry in lilith.entries
                     )
                     unchanged = (
@@ -849,7 +857,7 @@ class GmailSwitcher:
                     scroll_settled = True
                     self._log(
                         "Gmail dropdown is at the bottom; visible accounts: "
-                        + ", ".join(entry.email for entry in lilith.entries)
+                        + ", ".join(entry.identity.label() for entry in lilith.entries)
                     )
 
                 if target is None:
@@ -889,6 +897,8 @@ class GmailSwitcher:
                     self._entry_click_bounds(entry, lilith.entries),
                     screenshot,
                 )
+                selected_entry = entry
+                previous_field = lilith.field_email
                 self._wait_for_state_change("dropdown_open")
                 continue
 
@@ -896,7 +906,8 @@ class GmailSwitcher:
                 if (
                     target is not None
                     and lilith.login_button is not None
-                    and self._field_matches(lilith.field_email, target)
+                    and selected_entry is not None
+                    and self._selection_matches(lilith.field_email, target, selected_entry, previous_field)
                 ):
                     self._bump(clicks, "login", "Đăng nhập button")
                     self._log(
@@ -904,7 +915,9 @@ class GmailSwitcher:
                         + self._retry_note(clicks["login"])
                     )
                     self.game.click(lilith.login_button, screenshot)
-                    self._wait_for_login(target)
+                    self._wait_for_login(target, selected_label=lilith.field_email)
+                    if target.email is None and lilith.field_email:
+                        target = GmailIdentity(email=lilith.field_email, uid=target.uid)
                     rotation.current = target
                     rotation.switches += 1
                     if returning_to_first:
@@ -925,6 +938,7 @@ class GmailSwitcher:
                     )
                 self._bump(clicks, "dropdown", "Gmail dropdown")
                 self.game.click(lilith.field_bounds, screenshot)
+                selected_entry = None
                 scroll_settled = False
                 last_signature = None
                 scrolls = 0
@@ -994,7 +1008,8 @@ class GmailSwitcher:
 
     def _record_verified_entries(self, entries: list[_DropdownEntry]) -> None:
         for entry in entries:
-            self._record_verified(entry.identity)
+            if entry.uid or email_key(entry.email):
+                self._record_verified(entry.identity)
 
     def _choose_target(
         self,
@@ -1012,6 +1027,8 @@ class GmailSwitcher:
             identity = entry.identity
             if identity.matches(current):
                 continue
+            if not identity.uid and email_key(identity.email) is None:
+                raise RuntimeError(f"Could not verify Gmail {identity.label()} from its dropdown row")
             return entry, bool(rotation.first and identity.matches(rotation.first))
 
         return None
@@ -1021,6 +1038,10 @@ class GmailSwitcher:
         target: GmailIdentity,
         entries: list[_DropdownEntry],
     ) -> _DropdownEntry | None:
+        if target.uid:
+            match = next((entry for entry in entries if entry.uid == target.uid), None)
+            if match is not None:
+                return match
         return next(
             (entry for entry in entries if entry.identity.matches(target)),
             None,
@@ -1043,6 +1064,8 @@ class GmailSwitcher:
         """
 
         x, y, width, height = entry.bounds
+        if entry.email is None:
+            return entry.bounds
         tops = sorted(item.bounds[1] for item in entries)
         pitch = min(
             (below - above for above, below in zip(tops, tops[1:]) if below > above),
@@ -1054,9 +1077,28 @@ class GmailSwitcher:
 
     @staticmethod
     def _field_matches(field_email: str | None, target: GmailIdentity) -> bool:
-        if target.email is None:
+        field_key = email_key(field_email)
+        return field_key is not None and field_key == email_key(target.email)
+
+    @classmethod
+    def _selection_matches(
+        cls, field_email: str | None, target: GmailIdentity, selected_entry: _DropdownEntry,
+        previous_field: str | None,
+    ) -> bool:
+        if cls._field_matches(field_email, target):
+            return True
+        if not target.uid or target.uid != selected_entry.uid or not field_email:
             return False
-        return email_key(field_email) == email_key(target.email)
+        # A clipped label can corroborate a click on an exact UID row, but
+        # the User Center must still confirm the UID after login.
+        if selected_entry.email is None:
+            field_key = email_key(field_email)
+            return bool(
+                previous_field and previous_field != field_email
+                and not _visible_email_labels_match(field_email, previous_field)
+                and (field_key is None or field_key != email_key(previous_field))
+            )
+        return _visible_email_labels_match(field_email, selected_entry.email)
 
     # ------------------------------------------------------------------ #
     # Actions
@@ -1088,12 +1130,13 @@ class GmailSwitcher:
         self.game.drag((center_x, start_y), (center_x, end_y), screenshot)
         self.game.wait(_SCROLL_SETTLE_DELAY)
 
-    def _wait_for_login(self, target: GmailIdentity) -> None:
+    def _wait_for_login(self, target: GmailIdentity, *, selected_label: str | None = None) -> None:
         """Wait for the Lilith UI to close, then for RoK to reach the map."""
 
         deadline = time.monotonic() + _LOGIN_UI_TIMEOUT
         last_login_click = time.monotonic()
         user_center_since: float | None = None
+        confirmed_uid = False
         extra_clicks = 0
         # RoK can briefly expose stale settings/character menus while the
         # account switch is loading. Let the transition settle before detection.
@@ -1127,6 +1170,11 @@ class GmailSwitcher:
             if lilith.state == "switch_popup" and lilith.login_button is not None:
                 user_center_since = None
                 if now - last_login_click >= _LOGIN_RECLICK_DELAY:
+                    if target.uid and not self._field_matches(lilith.field_email, target):
+                        if lilith.field_email == selected_label:
+                            self.game.wait(_LOGIN_SETTLE_DELAY)
+                            continue
+                        raise RuntimeError("Gmail selection changed while waiting for UID verification")
                     extra_clicks += 1
                     if extra_clicks > _MAX_ACTION_ATTEMPTS:
                         raise RuntimeError(
@@ -1154,6 +1202,9 @@ class GmailSwitcher:
                 # open on the new account; close it so the game can reload.
                 user_center_since = user_center_since or now
                 if now - user_center_since >= _USER_CENTER_LINGER:
+                    if target.uid and (lilith.current is None or not lilith.current.uid):
+                        self.game.wait(_ACTION_RETRY_DELAY)
+                        continue
                     if lilith.current is not None and not lilith.current.matches(
                         target
                     ):
@@ -1162,6 +1213,7 @@ class GmailSwitcher:
                             f"{lilith.current.label()} instead of {target.label()}"
                         )
                     if lilith.user_center_close is not None:
+                        confirmed_uid = bool(target.uid)
                         self._log("Closing Trung Tâm Người Dùng after Gmail switch")
                         self._close_lilith_ui(screenshot, lilith)
                         break
@@ -1172,8 +1224,16 @@ class GmailSwitcher:
                 "to close the account screen"
             )
 
-        self._log(f"Gmail {target.label()} accepted; waiting for RoK to load")
+        self._log("Gmail login screen closed; waiting for RoK to load")
         self.rok_menus._wait_for_game(target.email or target.label())
+        if target.uid and not confirmed_uid:
+            observed = self.switch_to_next(GmailRotation(), observe_only=True, require_uid=True).identity
+            if observed.uid != target.uid:
+                raise RuntimeError(
+                    f"Gmail login did not switch: expected UID {target.uid}, found UID {observed.uid}"
+                )
+        if target.uid:
+            self._log(f"Verified signed-in Gmail UID {target.uid}")
 
     def _close_lilith_ui(
         self,
@@ -1375,9 +1435,9 @@ class GmailSwitcher:
             ):
                 screen.switch_link = bounds
                 _USER_CENTER_SWITCH_CACHE[(height, width)] = bounds
-            match = _EMAIL_PATTERN.search(_email_text(text))
-            if match and score >= 0.5:
-                emails.append((bounds[1], match.group(1)))
+            label = _email_label(text)
+            if label and score >= 0.5:
+                emails.append((bounds[1], label))
                 continue
             folded = fold_account_text(text).replace(" ", "")
             match = _UID_PATTERN.search(folded)
@@ -1474,9 +1534,9 @@ class GmailSwitcher:
                 close_button = bounds
         for text, bounds, score in below:
             compact = _compact(text)
-            match = _EMAIL_PATTERN.search(_email_text(text))
-            if match and score >= 0.5:
-                emails.append((match.group(1), bounds))
+            label = _email_label(text)
+            if label and score >= 0.5:
+                emails.append((label, bounds))
                 continue
             folded = fold_account_text(text).replace(" ", "")
             uid_match = _UID_PATTERN.search(folded)
@@ -1495,11 +1555,10 @@ class GmailSwitcher:
                 login_button = bounds
 
         emails.sort(key=lambda item: item[1][1])
-        field_bottom = (
-            emails[0][1][1] + emails[0][1][3]
-            if emails
-            else title[1] + title[3]
-        )
+        title_bottom = title[1] + title[3]
+        field_top_limit = title_bottom + round(height * 0.09)
+        field = emails[0] if emails and emails[0][1][1] <= field_top_limit else None
+        field_bottom = field[1][1] + field[1][3] if field else field_top_limit
         list_uids = [item for item in uids if item[1][1] >= field_bottom]
         # A real popup always shows its 'Đăng nhập' button or, when the
         # dropdown covers that button, UID rows of the listed accounts.
@@ -1507,15 +1566,13 @@ class GmailSwitcher:
             return None
 
         screen = _LilithScreen(state="switch_popup", popup_close=close_button)
-        if emails:
-            # The dropdown field is the first email under the popup title.
-            screen.field_email, screen.field_bounds = emails[0]
-            _POPUP_FIELD_CACHE[(height, width)] = emails[0][1]
+        if field:
+            screen.field_email, screen.field_bounds = field
+            _POPUP_FIELD_CACHE[(height, width)] = field[1]
         elif (height, width) in _POPUP_FIELD_CACHE:
             screen.field_bounds = _POPUP_FIELD_CACHE[(height, width)]
         elif login_button is not None:
             # Empty field: tap the band between the title and 'Đăng nhập'.
-            title_bottom = title[1] + title[3]
             band = max(1, login_button[1] - title_bottom)
             screen.field_bounds = (
                 title[0],
@@ -1527,23 +1584,26 @@ class GmailSwitcher:
 
         if list_uids:
             screen.state = "dropdown_open"
-            for email, bounds in emails[1:]:
+            row_labels = [(email, bounds) for email, bounds in emails if bounds[1] >= field_bottom]
+            unmatched_ids = sorted(list_uids, key=lambda item: item[1][1])
+            for index, (email, bounds) in enumerate(row_labels):
                 email_height = max(1, bounds[3])
-                uid = next(
+                next_label_y = row_labels[index + 1][1][1] if index + 1 < len(row_labels) else height
+                uid_row = next(
                     (
-                        uid_text
-                        for uid_text, uid_bounds in list_uids
+                        (uid_text, uid_bounds)
+                        for uid_text, uid_bounds in unmatched_ids
                         if 0 < uid_bounds[1] - bounds[1] <= email_height * 2.2
+                        and uid_bounds[1] < next_label_y
                         and abs(uid_bounds[0] - bounds[0]) <= width * 0.05
                     ),
                     None,
                 )
-                screen.entries.append(
-                    _DropdownEntry(email=email, uid=uid, bounds=bounds)
-                )
-            if not screen.entries:
-                # Only partially-clipped rows are visible; treat as scrolling.
-                screen.state = "lilith_unknown"
+                if uid_row is not None:
+                    unmatched_ids.remove(uid_row)
+                screen.entries.append(_DropdownEntry(email, uid_row[0] if uid_row else None, bounds))
+            screen.entries.extend(_DropdownEntry(None, uid, bounds) for uid, bounds in unmatched_ids)
+            screen.entries.sort(key=lambda entry: entry.center_y)
         return screen
 
     def _find_account_button(
@@ -1678,6 +1738,31 @@ def _email_text(text: str) -> str:
     return "".join(fold_account_text(text).split())
 
 
+def _clipped_email_prefix(text: str) -> str | None:
+    match = _CLIPPED_EMAIL_PATTERN.search(_email_text(text))
+    return match.group(1) if match else None
+
+
+def _email_label(text: str) -> str | None:
+    prefix = _clipped_email_prefix(text)
+    if prefix:
+        return f"{prefix}..."
+    match = _EMAIL_PATTERN.search(_email_text(text))
+    return match.group(1) if match else None
+
+
+def _visible_email_labels_match(field: str, row: str | None) -> bool:
+    if row is None:
+        return False
+    field_prefix = _clipped_email_prefix(field)
+    row_prefix = _clipped_email_prefix(row)
+    if field_prefix and row_prefix:
+        return field_prefix.startswith(row_prefix) or row_prefix.startswith(field_prefix)
+    if field_prefix:
+        return _email_text(row).startswith(field_prefix)
+    return bool(row_prefix and _email_text(field).startswith(row_prefix))
+
+
 def _merge_wrapped_email_lines(
     detections: list[tuple[str, Box, float]],
 ) -> list[tuple[str, Box, float]]:
@@ -1701,6 +1786,7 @@ def _merge_wrapped_email_lines(
         if (
             "@" in candidate
             and _EMAIL_PATTERN.search(candidate) is None
+            and _clipped_email_prefix(candidate) is None
             and index + 1 < len(ordered)
         ):
             next_text, next_bounds, next_score = ordered[index + 1]
