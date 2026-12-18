@@ -104,6 +104,32 @@ class UnknownMenuTests(unittest.TestCase):
                         else:
                             game.click.assert_not_called()
 
+    def test_event_close_uses_x_edges_with_reversed_contrast(self):
+        corner = cv2.imread(str(Path(__file__).parent / "fixtures/unknown_menu_event_close.png"))
+        height, width = corner.shape[:2]
+        with tempfile.TemporaryDirectory() as directory:
+            for popup_open in (True, False):
+                with self.subTest(popup_open=popup_open):
+                    frame = np.full((720, 1280, 3), 120, np.uint8)
+                    frame[:height, 600:600 + width] = corner
+                    if popup_open:
+                        frame[:height, 1080:1080 + width] = cv2.bitwise_not(corner)
+                    screenshot = Path(directory) / f"event_{popup_open}.png"
+                    cv2.imwrite(str(screenshot), frame)
+
+                    game = MagicMock()
+                    self.assertEqual(back_out_of_unknown_menu(
+                        game, ScreenDetector(), screenshot, log=lambda _: None,
+                    ), popup_open)
+                    if popup_open:
+                        game.click.assert_called_once()
+                        (x, y, w, h), clicked_frame = game.click.call_args.args
+                        self.assertEqual(clicked_frame, screenshot)
+                        self.assertAlmostEqual(x + w / 2, 1139, delta=3)
+                        self.assertAlmostEqual(y + h / 2, 44, delta=3)
+                    else:
+                        game.click.assert_not_called()
+
     def test_event_menu_arrow_is_clicked_only_in_top_left(self):
         # Actual event-menu corner supplied by the user, including its background.
         corner = cv2.imread(str(Path(__file__).parent / "fixtures/unknown_menu_back.png"))

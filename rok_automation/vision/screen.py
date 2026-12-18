@@ -876,6 +876,34 @@ class ScreenDetector:
         )
 
     @classmethod
+    def locate_top_right_close_x(cls, frame: Any, template_path: Path) -> TemplateHit | None:
+        """Match the close glyph's edges inside the top-right menu header."""
+        frame_h, frame_w = frame.shape[:2]
+        left = round(frame_w * 0.80)
+        corner = frame[:int(frame_h * 0.12), left:]
+        if not corner.size:
+            return None
+
+        template = cls._edge_magnitude(_load_gray_template(template_path))
+        frame_scale = frame_w / 1280
+        score, (x, y, scale) = cls._best_scale_match(
+            cls._edge_magnitude(corner), template,
+            minimum_scale=max(0.35, 0.65 * frame_scale), maximum_scale=1.20 * frame_scale,
+        )
+        if score < 0.85:
+            return None
+        height, width = cls._scaled_size(template, scale)
+        return TemplateHit(score, (left + x, y, width, height))
+
+    @staticmethod
+    def _edge_magnitude(gray: Any) -> Any:
+        # The absolute gradient gives a light or dark X the same profile.
+        blurred = cv2.GaussianBlur(gray, (3, 3), 0.65)
+        dx = cv2.Sobel(blurred, cv2.CV_32F, 1, 0)
+        dy = cv2.Sobel(blurred, cv2.CV_32F, 0, 1)
+        return cv2.convertScaleAbs(cv2.magnitude(dx, dy), alpha=0.25)
+
+    @classmethod
     def _locate_in_frame(
         cls,
         frame: Any,

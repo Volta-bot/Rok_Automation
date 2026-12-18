@@ -11,10 +11,11 @@ from rok_automation.vision.screen import (
 
 _NAVIGATION = Path(__file__).resolve().parents[2] / "templates" / "navigation"
 _BACK_BUTTON = _NAVIGATION.parent / "daily_reward" / "back_button.png"
+_EVENT_CLOSE = _NAVIGATION / "unknown_menu_close_gold.png"
 _CENTERED_PANEL_CLOSE = _NAVIGATION.parent / "daily_reward" / "vip_close_x.png"
 _UNKNOWN_MENU_CONTROLS = (
     (_BACK_BUTTON, "Back arrow", 0.82),
-    (_NAVIGATION / "unknown_menu_close_gold.png", "X button", 0.88),
+    (_EVENT_CLOSE, "X button", 0.88),
     (_NAVIGATION / "unknown_menu_close_light.png", "X button", 0.88),
     (_CENTERED_PANEL_CLOSE, "X button", 0.90),
 )
@@ -106,6 +107,9 @@ def locate_unknown_menu_control(
                 and y + height <= frame_height * bottom_limit):
             continue
         return label, hit
+    hit = detector.locate_top_right_close_x(frame, _EVENT_CLOSE)
+    if isinstance(hit, TemplateHit):
+        return "X button", hit
     return None
 
 
