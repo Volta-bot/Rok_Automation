@@ -431,10 +431,7 @@ class FarmingController:
                     (f"Gmail {completed_gmail}; switching Gmail account" if skip_current else
                      f"Finished {characters} RoK account(s) in this Gmail; switching Gmail account"),
                 )
-                result = switcher.switch_to_next(
-                    rotation, visit_only=not self.farm_resources,
-                    keep_settings_open=not self.switch_rok_accounts,
-                )
+                result = switcher.switch_to_next(rotation, visit_only=not self.farm_resources)
                 known_current = result.identity
                 self.signed_in_accounts.verify_many(rotation.farmed)
                 if result.run_complete:

@@ -22,9 +22,9 @@ The farming worker SHALL support character traversal within a Gmail account and 
 - **AND** it selects the first character only if a different character is loaded
 - **AND** it continues to the next Gmail without traversing the character list
 
-#### Scenario: Gmail verification leaves Settings visible before first-character farming
+#### Scenario: The initial Gmail lookup leaves Settings visible before first-character farming
 
-- **WHEN** the worker verifies a pending Gmail with RoK switching disabled and the User Center closes to Settings
+- **WHEN** the worker reads a pending Gmail at startup with RoK switching disabled and the User Center closes to Settings
 - **THEN** it opens the character list directly from that Settings screen
 
 #### Scenario: The first starred character cannot be established
@@ -68,7 +68,7 @@ The worker SHALL use the starred list and its selected marker to traverse charac
 
 ### Requirement: Verify login transitions
 
-The worker SHALL verify the selected account using the exact Lilith account ID (UID) when available, or a complete normalized Gmail address when the UID is unavailable. It SHALL confirm the expected UID after login when known and observe a loaded City or World Map before declaring the switch complete.
+The worker SHALL verify the selected account using the exact Lilith account ID (UID) when available, or a complete normalized Gmail address when the UID is unavailable. It SHALL observe a loaded City or World Map before declaring the switch complete.
 
 #### Scenario: The Gmail address is shortened in the switch menu
 
@@ -81,9 +81,14 @@ The worker SHALL verify the selected account using the exact Lilith account ID (
 - **WHEN** the worker can read neither the target row's UID nor a complete Gmail address
 - **THEN** it stops the switch and reports the account it could not verify
 
-#### Scenario: The UID cannot be confirmed after login
+#### Scenario: The User Center closes automatically after login
 
-- **WHEN** the worker chose a target with a known UID and the User Center shows a different UID or the expected UID cannot be read after retries
+- **WHEN** the selected Gmail login closes the User Center and City or World Map loads
+- **THEN** the worker continues from the game without reopening the User Center to verify the account
+
+#### Scenario: The UID cannot be confirmed in the User Center after login
+
+- **WHEN** the worker chose a target with a known UID and the User Center remains open after login but shows a different UID or the expected UID cannot be read after retries
 - **THEN** the worker stops before farming the destination account or recording a successful switch
 
 #### Scenario: The Gmail field changes during login

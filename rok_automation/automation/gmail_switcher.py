@@ -643,7 +643,6 @@ class GmailSwitcher:
         visit_only: bool = False,
         keep_settings_open: bool | Callable[[GmailIdentity], bool] = False,
         leave_open_for_switch: bool | Callable[[GmailIdentity], bool] = False,
-        require_uid: bool = False,
     ) -> GmailSwitchResult:
         """Record the current Gmail as farmed and log into the next one.
 
@@ -651,13 +650,10 @@ class GmailSwitcher:
         the bottom account is the run's first Gmail (we switch back to it so
         the next run starts from the same place) or only one Gmail exists.
         keep_settings_open can leave RoK Settings open for the next action
-        when the current identity is read or verified after login.
+        after a read-only account lookup.
         leave_open_for_switch can keep the account screen open after a read
         so the following switch starts there. A callable can decide from the identity.
         """
-
-        def wants_settings(identity: GmailIdentity) -> bool:
-            return keep_settings_open(identity) if callable(keep_settings_open) else keep_settings_open
 
         def finish_read(
             screenshot: Path, lilith: _LilithScreen, identity: GmailIdentity,
@@ -667,7 +663,8 @@ class GmailSwitcher:
                 if callable(leave_open_for_switch) else leave_open_for_switch
             )
             if not leave_open:
-                self._close_lilith_ui(screenshot, lilith, keep_settings_open=wants_settings(identity))
+                keep_settings = keep_settings_open(identity) if callable(keep_settings_open) else keep_settings_open
+                self._close_lilith_ui(screenshot, lilith, keep_settings_open=keep_settings)
             return GmailSwitchResult(identity=identity, run_complete=False)
 
         deadline = time.monotonic() + _SWITCH_TIMEOUT
@@ -769,7 +766,7 @@ class GmailSwitcher:
                 # the dimmed overlay still shows the current Gmail.
                 background = self._read_user_center(frame)
                 if (background is not None and background.current is not None
-                        and (background.current.uid or (not require_uid and email_key(background.current.email)))):
+                        and (background.current.uid or email_key(background.current.email))):
                     current = background.current
                     self._log(f"Signed in as {current.label()}")
                     if not observe_only:
@@ -789,7 +786,7 @@ class GmailSwitcher:
             if lilith.state == "user_center":
                 if current is None:
                     if lilith.current is not None and (
-                        lilith.current.uid or (not require_uid and email_key(lilith.current.email))
+                        lilith.current.uid or email_key(lilith.current.email)
                     ):
                         current = lilith.current
                     else:
@@ -798,13 +795,10 @@ class GmailSwitcher:
                             # The web view may still be rendering the email row.
                             self.game.wait(_ACTION_RETRY_DELAY * 2)
                             continue
-                        if (lilith.current is None or require_uid
-                                or email_key(lilith.current.email) is None):
-                            raise RuntimeError(
-                                "Could not read the current Gmail address or UID "
-                                "in Trung Tâm Người Dùng"
-                            )
-                        current = lilith.current
+                        raise RuntimeError(
+                            "Could not read the current Gmail address or UID "
+                            "in Trung Tâm Người Dùng"
+                        )
                     self._log(f"Signed in as {current.label()}")
                     if not observe_only:
                         self._record_rotation_current(rotation, current, visit_only=visit_only)
@@ -916,11 +910,8 @@ class GmailSwitcher:
                         f"Logging into {target.label()}"
                         + self._retry_note(clicks["login"])
                     )
-                    keep_open = not returning_to_first and not rotation.is_farmed(target) and wants_settings(target)
                     self.game.click(lilith.login_button, screenshot)
-                    self._wait_for_login(
-                        target, selected_label=lilith.field_email, keep_settings_open=keep_open,
-                    )
+                    self._wait_for_login(target, selected_label=lilith.field_email)
                     if target.email is None and lilith.field_email:
                         target = GmailIdentity(email=lilith.field_email, uid=target.uid)
                     rotation.current = target
@@ -1170,15 +1161,12 @@ class GmailSwitcher:
         self.game.drag((center_x, start_y), (center_x, end_y), screenshot)
         self.game.wait(_SCROLL_SETTLE_DELAY)
 
-    def _wait_for_login(
-        self, target: GmailIdentity, *, selected_label: str | None = None, keep_settings_open: bool = False,
-    ) -> None:
-        """Wait for the game to load and confirm the expected UID when known."""
+    def _wait_for_login(self, target: GmailIdentity, *, selected_label: str | None = None) -> None:
+        """Wait for the game to load after logging into the selected account."""
 
         deadline = time.monotonic() + _LOGIN_UI_TIMEOUT
         last_login_click = time.monotonic()
         user_center_since: float | None = None
-        confirmed_uid = False
         extra_clicks = 0
         # RoK can briefly expose stale settings/character menus while the
         # account switch is loading. Let the transition settle before detection.
@@ -1216,7 +1204,7 @@ class GmailSwitcher:
                         if lilith.field_email == selected_label:
                             self.game.wait(_LOGIN_SETTLE_DELAY)
                             continue
-                        raise RuntimeError("Gmail selection changed while waiting for UID verification")
+                        raise RuntimeError("Gmail selection changed while waiting for login")
                     extra_clicks += 1
                     if extra_clicks > _MAX_ACTION_ATTEMPTS:
                         raise RuntimeError(
@@ -1255,7 +1243,8 @@ class GmailSwitcher:
                             f"{lilith.current.label()} instead of {target.label()}"
                         )
                     if lilith.user_center_close is not None:
-                        confirmed_uid = bool(target.uid)
+                        if target.uid:
+                            self._log(f"Verified signed-in Gmail UID {target.uid}")
                         self._log("Closing Trung Tâm Người Dùng after Gmail switch")
                         self._close_lilith_ui(screenshot, lilith)
                         break
@@ -1268,17 +1257,6 @@ class GmailSwitcher:
 
         self._log("Gmail login screen closed; waiting for RoK to load")
         self.rok_menus._wait_for_game(target.email or target.label())
-        if target.uid and not confirmed_uid:
-            observed = self.switch_to_next(
-                GmailRotation(), observe_only=True, require_uid=True,
-                keep_settings_open=(lambda identity: identity.uid == target.uid) if keep_settings_open else False,
-            ).identity
-            if observed.uid != target.uid:
-                raise RuntimeError(
-                    f"Gmail login did not switch: expected UID {target.uid}, found UID {observed.uid}"
-                )
-        if target.uid:
-            self._log(f"Verified signed-in Gmail UID {target.uid}")
 
     def _close_lilith_ui(
         self,

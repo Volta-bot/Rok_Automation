@@ -8,13 +8,11 @@ from unittest.mock import MagicMock, patch
 import cv2
 import numpy as np
 
-from rok_automation.automation.account_switcher import AccountSwitcher
 from rok_automation.automation.gmail_switcher import (
     GmailIdentity,
     GmailAccountRegistry,
     GMAIL_PROGRESS_UPDATED,
     GmailRotation,
-    GmailSwitchResult,
     GmailSwitcher,
     _LilithScreen,
     _DropdownEntry,
@@ -119,55 +117,51 @@ class TestGmailLoginSettle(unittest.TestCase):
                 switcher._close_lilith_ui.assert_not_called()
                 switcher.rok_menus._wait_for_game.assert_called_once_with("target@gmail.com")
 
-    def test_loaded_game_keeps_settings_open_only_after_confirming_the_exact_uid(self):
+    def test_loaded_game_finishes_login_without_reopening_the_user_center(self):
         target = GmailIdentity(email="long.address@gmai...", uid="1171782")
+        game = MagicMock()
+        switcher = GmailSwitcher(game, MagicMock(), log=lambda _: None)
+        with patch.object(switcher, "_capture", return_value=(Path("world.png"), None)), \
+             patch.object(switcher, "_read_lilith_screen", return_value=None), \
+             patch.object(switcher.rok_menus, "_detect_menu_state", return_value=("map_or_city", None, 1.0)), \
+             patch.object(switcher.rok_menus, "_wait_for_game") as wait, \
+             patch.object(switcher, "switch_to_next") as observe:
+            switcher._wait_for_login(target)
+        wait.assert_called_once_with(target.email)
+        observe.assert_not_called()
+        game.click.assert_not_called()
+
+    def test_user_center_that_stays_open_still_checks_the_signed_in_uid(self):
+        target = GmailIdentity("target@gmail.com", "1171782")
+        screenshot = Path("center.png")
         for uid in (target.uid, "1171783"):
             with self.subTest(uid=uid):
-                switcher = GmailSwitcher(MagicMock(), MagicMock(), log=lambda _: None)
-                observed = GmailIdentity(email=target.email, uid=uid)
-                with patch.object(switcher, "_capture", return_value=(Path("world.png"), None)), \
-                     patch.object(switcher, "_read_lilith_screen", return_value=None), \
-                     patch.object(switcher.rok_menus, "_detect_menu_state",
-                                  return_value=("map_or_city", None, 1.0)), \
-                     patch.object(switcher.rok_menus, "_wait_for_game"), \
-                     patch.object(switcher, "switch_to_next",
-                                  return_value=GmailSwitchResult(observed, False)) as observe:
+                elapsed = [0.0]
+                game = MagicMock()
+                game.timing.poll_interval = 0.05
+                game.wait.side_effect = lambda seconds: elapsed.__setitem__(0, elapsed[0] + seconds)
+                switcher = GmailSwitcher(game, MagicMock(), log=lambda _: None)
+                center = _LilithScreen(
+                    state="user_center", current=GmailIdentity(target.email, uid),
+                    user_center_close=(40, 40, 30, 30),
+                )
+                with patch("rok_automation.automation.gmail_switcher.time.monotonic",
+                           side_effect=lambda: elapsed[0]), \
+                     patch.object(switcher, "_capture", return_value=(screenshot, None)), \
+                     patch.object(switcher, "_read_lilith_screen", return_value=center), \
+                     patch.object(switcher, "_close_lilith_ui") as close, \
+                     patch.object(switcher.rok_menus, "_wait_for_game") as wait, \
+                     patch.object(switcher, "switch_to_next") as observe:
                     if uid == target.uid:
-                        switcher._wait_for_login(target, keep_settings_open=True)
+                        switcher._wait_for_login(target)
+                        close.assert_called_once_with(screenshot, center)
+                        wait.assert_called_once_with(target.email)
                     else:
-                        with self.assertRaisesRegex(RuntimeError, "expected UID 1171782"):
-                            switcher._wait_for_login(target, keep_settings_open=True)
-                options = observe.call_args.kwargs
-                self.assertTrue(options["observe_only"])
-                self.assertTrue(options["require_uid"])
-                self.assertEqual(options["keep_settings_open"](observed), uid == target.uid)
-
-    def test_post_login_uid_check_continues_into_the_character_list_from_settings(self):
-        game = DummyGame()
-        game.timing = MagicMock(scaled=lambda seconds: seconds)
-        switcher = GmailSwitcher(game, MagicMock(), log=lambda _: None)
-        target = GmailIdentity("target@gmail.com", "1171782")
-        portrait, settings, account, back, characters = (
-            (10, 10, 30, 30), (20, 20, 30, 30), (30, 30, 30, 30), (40, 40, 30, 30), (50, 50, 30, 30),
-        )
-        center = _LilithScreen(state="user_center", current=target, user_center_close=back)
-        capture = (Path("screen.png"), np.zeros((720, 1280, 3), dtype=np.uint8))
-        with patch.object(switcher, "_capture", return_value=capture), \
-             patch.object(switcher, "_find_account_button", return_value=account), \
-             patch.object(switcher, "_wait_for_state_change"), \
-             patch.object(switcher, "_read_lilith_screen", side_effect=[None, None, None, None, center, None]), \
-             patch.object(switcher.rok_menus, "_wait_for_game"), \
-             patch.object(switcher.rok_menus, "_capture", return_value=capture), \
-             patch.object(switcher.rok_menus, "_wait_for_menu_state_change"), \
-             patch.object(switcher.rok_menus, "_detect_menu_state", side_effect=[
-                 ("map_or_city", portrait, 1.0), ("map_or_city", portrait, 1.0),
-                 ("governor_profile", settings, 1.0), ("settings_menu", characters, 1.0),
-                 ("settings_menu", characters, 1.0), ("settings_menu", characters, 1.0),
-                 ("character_list", None, 1.0),
-             ]):
-            switcher._wait_for_login(target, keep_settings_open=True)
-            self.assertEqual(switcher.rok_menus._open_character_list(), "character_list")
-        self.assertEqual(game.clicks, [portrait, settings, account, back, characters])
+                        with self.assertRaisesRegex(RuntimeError, "Gmail login did not switch"):
+                            switcher._wait_for_login(target)
+                        close.assert_not_called()
+                        wait.assert_not_called()
+                observe.assert_not_called()
 
 
 class TestGmailIdentity(unittest.TestCase):
@@ -465,11 +459,11 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
                           side_effect=[center, dropdown, dropdown, dropdown, popup]), \
              patch.object(switcher, "_wait_for_state_change"), \
              patch.object(switcher, "_wait_for_login") as wait:
-            result = switcher.switch_to_next(rotation, keep_settings_open=True)
+            result = switcher.switch_to_next(rotation)
 
         self.assertEqual(result.identity, target)
         self.assertEqual(rotation.current, target)
-        wait.assert_called_once_with(target, selected_label="thanhdanhngocthach0811200@g...", keep_settings_open=True)
+        wait.assert_called_once_with(target, selected_label="thanhdanhngocthach0811200@g...")
         self.assertEqual(
             game.clicks,
             [center.switch_link, (475, 452, 170, 78), popup.login_button],
@@ -510,9 +504,9 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
             screen = switcher._read_user_center(frame)
         self.assertEqual(screen.current, GmailIdentity("long.address@gmai...", "1171782"))
 
-    def test_clipped_target_is_saved_only_after_login_uid_verification(self):
-        for verify in (True, False):
-            with self.subTest(verify=verify):
+    def test_clipped_target_is_saved_only_after_login_succeeds(self):
+        for succeeded in (True, False):
+            with self.subTest(succeeded=succeeded):
                 game = DummyGame()
                 switcher = GmailSwitcher(game, ScreenDetector(), log=lambda _: None)
                 current = GmailIdentity("current@gmail.com", "1171781")
@@ -526,16 +520,16 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
                      patch.object(switcher, "_read_lilith_screen", side_effect=[center, dropdown, dropdown, dropdown, popup]), \
                      patch.object(switcher, "_wait_for_state_change"), \
                      patch.object(switcher, "_wait_for_login",
-                                  side_effect=None if verify else RuntimeError("UID mismatch")) as wait:
-                    if verify:
+                                  side_effect=None if succeeded else RuntimeError("UID mismatch")) as wait:
+                    if succeeded:
                         self.assertEqual(switcher.switch_to_next(rotation).identity, target.identity)
                     else:
                         with self.assertRaisesRegex(RuntimeError, "UID mismatch"):
                             switcher.switch_to_next(rotation)
-                wait.assert_called_once_with(target.identity, selected_label=popup.field_email, keep_settings_open=False)
+                wait.assert_called_once_with(target.identity, selected_label=popup.field_email)
                 self.assertIn(login, game.clicks)
-                self.assertEqual(rotation.current, target.identity if verify else current)
-                self.assertEqual(rotation.switches, int(verify))
+                self.assertEqual(rotation.current, target.identity if succeeded else current)
+                self.assertEqual(rotation.switches, int(succeeded))
 
     def test_recovers_the_same_uid_above_the_bottom_after_reopening(self):
         game = DummyGame()
@@ -560,7 +554,7 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
             result = switcher.switch_to_next(GmailRotation())
 
         self.assertEqual(result.identity, target.identity)
-        wait.assert_called_once_with(target.identity, selected_label=target.email, keep_settings_open=False)
+        wait.assert_called_once_with(target.identity, selected_label=target.email)
         self.assertEqual([start[1] < end[1] for start, end in game.drags], [False, True])
         self.assertNotIn(other.bounds, game.clicks)
 
