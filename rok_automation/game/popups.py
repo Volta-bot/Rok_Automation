@@ -13,12 +13,12 @@ _NAVIGATION = Path(__file__).resolve().parents[2] / "templates" / "navigation"
 _BACK_BUTTON = _NAVIGATION.parent / "daily_reward" / "back_button.png"
 _EVENT_CLOSE = _NAVIGATION / "unknown_menu_close_gold.png"
 _CENTERED_PANEL_CLOSE = _NAVIGATION.parent / "daily_reward" / "vip_close_x.png"
-_UNKNOWN_MENU_CONTROLS = (
-    (_BACK_BUTTON, "Back arrow", 0.82),
-    (_EVENT_CLOSE, "X button", 0.88),
-    (_NAVIGATION / "unknown_menu_close_light.png", "X button", 0.88),
-    (_CENTERED_PANEL_CLOSE, "X button", 0.90),
+_UNKNOWN_MENU_CLOSE_TEMPLATES = (
+    (_EVENT_CLOSE, 0.88),
+    (_NAVIGATION / "unknown_menu_close_light.png", 0.88),
+    (_CENTERED_PANEL_CLOSE, 0.90),
 )
+_EVENT_CLOSE_SHAPES = (_EVENT_CLOSE, _NAVIGATION / "unknown_menu_close_parchment.png")
 
 
 def locate_view_toggle(
@@ -82,9 +82,7 @@ def locate_unknown_menu_control(
     if frame is None:
         return None
     frame_height, frame_width = frame.shape[:2]
-    for template, label, confidence in _UNKNOWN_MENU_CONTROLS:
-        if close_only and template == _BACK_BUTTON:
-            continue
+    for template, confidence in _UNKNOWN_MENU_CLOSE_TEMPLATES:
         hit = detector.locate_template(
             screenshot, template, confidence_threshold=confidence,
         )
@@ -92,9 +90,7 @@ def locate_unknown_menu_control(
             continue
         x, y, width, height = hit.bounds
         bottom_limit = 0.12
-        if template == _BACK_BUTTON:
-            in_corner = x + width <= frame_width * 0.10
-        elif template == _CENTERED_PANEL_CLOSE:
+        if template == _CENTERED_PANEL_CLOSE:
             # City building info and VIP use the same inset header and X.
             in_corner = (x >= frame_width * 0.78 and x + width <= frame_width * 0.96
                          and y >= frame_height * 0.06)
@@ -106,10 +102,19 @@ def locate_unknown_menu_control(
                 and x + width <= frame_width
                 and y + height <= frame_height * bottom_limit):
             continue
-        return label, hit
-    hit = detector.locate_top_right_close_x(frame, _EVENT_CLOSE)
+        return "X button", hit
+    hit = detector.locate_top_right_close_x(frame, _EVENT_CLOSE_SHAPES)
     if isinstance(hit, TemplateHit):
         return "X button", hit
+    if close_only:
+        return None
+
+    # A modal's X takes priority over navigation visible through its backdrop.
+    back = detector.locate_template(screenshot, _BACK_BUTTON, confidence_threshold=0.82)
+    if isinstance(back, TemplateHit):
+        x, y, width, height = back.bounds
+        if 0 <= x and x + width <= frame_width * 0.10 and 0 <= y and y + height <= frame_height * 0.12:
+            return "Back arrow", back
     return None
 
 

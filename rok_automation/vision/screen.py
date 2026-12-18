@@ -876,7 +876,7 @@ class ScreenDetector:
         )
 
     @classmethod
-    def locate_top_right_close_x(cls, frame: Any, template_path: Path) -> TemplateHit | None:
+    def locate_top_right_close_x(cls, frame: Any, template_paths: tuple[Path, ...]) -> TemplateHit | None:
         """Match the close glyph's edges inside the top-right menu header."""
         frame_h, frame_w = frame.shape[:2]
         left = round(frame_w * 0.80)
@@ -884,16 +884,19 @@ class ScreenDetector:
         if not corner.size:
             return None
 
-        template = cls._edge_magnitude(_load_gray_template(template_path))
+        edges = cls._edge_magnitude(corner)
         frame_scale = frame_w / 1280
-        score, (x, y, scale) = cls._best_scale_match(
-            cls._edge_magnitude(corner), template,
-            minimum_scale=max(0.35, 0.65 * frame_scale), maximum_scale=1.20 * frame_scale,
-        )
-        if score < 0.85:
-            return None
-        height, width = cls._scaled_size(template, scale)
-        return TemplateHit(score, (left + x, y, width, height))
+        best = None
+        for path in template_paths:
+            template = cls._edge_magnitude(_load_gray_template(path))
+            score, (x, y, scale) = cls._best_scale_match(
+                edges, template,
+                minimum_scale=max(0.35, 0.65 * frame_scale), maximum_scale=1.20 * frame_scale,
+            )
+            if score >= 0.85 and (best is None or score > best.confidence):
+                height, width = cls._scaled_size(template, scale)
+                best = TemplateHit(score, (left + x, y, width, height))
+        return best
 
     @staticmethod
     def _edge_magnitude(gray: Any) -> Any:

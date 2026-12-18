@@ -130,6 +130,28 @@ class UnknownMenuTests(unittest.TestCase):
                     else:
                         game.click.assert_not_called()
 
+    def test_parchment_close_takes_priority_over_background_arrow(self):
+        back = cv2.imread(str(Path(__file__).parent / "fixtures/unknown_menu_back.png"))
+        close = cv2.imread(str(
+            Path(__file__).resolve().parents[1] / "templates/navigation/unknown_menu_close_parchment.png"
+        ))
+        frame = np.full((720, 1280, 3), 120, np.uint8)
+        frame[:back.shape[0], :back.shape[1]] = back
+        frame[21:62, 1090:1131] = close
+        with tempfile.TemporaryDirectory() as directory:
+            screenshot = Path(directory) / "parchment_popup.png"
+            cv2.imwrite(str(screenshot), frame)
+            game = MagicMock()
+
+            self.assertTrue(back_out_of_unknown_menu(
+                game, ScreenDetector(), screenshot, log=lambda _: None,
+            ))
+
+            game.click.assert_called_once()
+            (x, y, w, h), _ = game.click.call_args.args
+            self.assertAlmostEqual(x + w / 2, 1110, delta=3)
+            self.assertAlmostEqual(y + h / 2, 41, delta=3)
+
     def test_event_menu_arrow_is_clicked_only_in_top_left(self):
         # Actual event-menu corner supplied by the user, including its background.
         corner = cv2.imread(str(Path(__file__).parent / "fixtures/unknown_menu_back.png"))
