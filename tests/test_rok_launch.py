@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import Mock, call, patch
 
+from rok_automation.game.adb import AdbError
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.emulators.mumu import MuMuFamily, MuMuInitializationError
 from rok_automation.game.rok_launch import _launch_mumu, prepare_rok_instance
@@ -76,16 +77,50 @@ class TestRoKLaunch(unittest.TestCase):
     @patch("rok_automation.game.rok_launch.find_adb_executable", return_value="adb")
     @patch("rok_automation.game.rok_launch._run_global")
     @patch("rok_automation.game.rok_launch._run")
-    def test_running_emulator_is_reused_and_game_launch_error_is_reported(self, run, connect, find_adb, sleep, clear_ad):
+    @patch("rok_automation.game.rok_launch._wait_for_rok_view")
+    def test_game_launch_recovers_after_adb_error_and_android_timeout(
+        self, wait_for_view, run, connect, find_adb, sleep, clear_ad,
+    ):
+        self.family._port_is_open.return_value = True
+        component = b"com.rok.gp.vn/com.harry.engine.MainActivity"
+        run.side_effect = [
+            b"1\n",
+            component, AdbError("adb shell am start failed: exit code 1"),
+            component, b"Status: timeout\n",
+            component, b"Status: ok\n",
+        ]
+
+        self.assertEqual(prepare_rok_instance(self.family, self.instance, self.report), "127.0.0.1:16768")
+
+        launch_calls = [
+            command for command in run.call_args_list if command.args[2][:3] == ["shell", "am", "start"]
+        ]
+        self.assertEqual(len(launch_calls), 3)
+        self.assertTrue(all(command.args[1] == "127.0.0.1:16768" for command in launch_calls))
+        self.assertEqual(sleep.call_args_list, [call(2), call(4)])
+        self.report.assert_any_call("Rise of Kingdoms launch failed. Retrying in 2s…")
+        wait_for_view.assert_called_once()
+
+    @patch("rok_automation.game.rok_launch._clear_launch_ad")
+    @patch("rok_automation.game.rok_launch.time.sleep")
+    @patch("rok_automation.game.rok_launch.find_adb_executable", return_value="adb")
+    @patch("rok_automation.game.rok_launch._run_global")
+    @patch("rok_automation.game.rok_launch._run")
+    def test_running_emulator_is_reused_and_last_game_launch_error_is_reported(
+        self, run, connect, find_adb, sleep, clear_ad,
+    ):
         self.family._port_is_open.return_value = True
         component = "com.lilithgame.roc.gp/com.lilithgame.roc.MainActivity"
-        run.side_effect = [b"1\n", b"No activity found\n", component.encode(), b"Error: Activity not started"]
+        resolve = [b"No activity found\n", component.encode()]
+        failed_attempt = [*resolve, b"Status: timeout\n"]
+        run.side_effect = [b"1\n", *(failed_attempt * 3), *resolve, b"Error: Activity not started"]
 
         with self.assertRaisesRegex(EmulatorError, "Activity not started"):
             prepare_rok_instance(self.family, self.instance, self.report)
         self.family.launch_instance.assert_not_called()
         self.assertEqual(run.call_args.args[2][-1], component)
-        sleep.assert_not_called()
+        self.assertEqual(run.call_count, 13)
+        self.assertEqual(sleep.call_args_list, [call(2), call(4), call(8)])
 
     @patch("rok_automation.game.rok_launch.time.monotonic", side_effect=[0, 180])
     @patch("rok_automation.game.rok_launch.find_adb_executable", return_value="adb")

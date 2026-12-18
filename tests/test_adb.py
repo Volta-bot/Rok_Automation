@@ -17,6 +17,7 @@ import numpy as np
 from rok_automation.game.adb import (
     AdbError,
     AdbInput,
+    _run,
     find_adb_device,
 )
 from rok_automation.game.interface import TimingConfig
@@ -206,6 +207,20 @@ class TestStaleConnectionRecovery(unittest.TestCase):
                 interface._input(["shell", "input", "tap", "10", "20"])
         run.assert_called_once()
         reconnect.assert_not_called()
+
+
+class TestAdbCommandErrors(unittest.TestCase):
+    def test_failure_with_empty_stderr_reports_shell_output_or_exit_code(self) -> None:
+        cases = (
+            (["shell", "am", "start"], b"Error type 3\n", "Error type 3"),
+            (["shell", "am", "start"], b"", "exit code 1"),
+            (["exec-out", "screencap", "-p"], b"\x89PNG", "exit code 1"),
+        )
+        for args, stdout, message in cases:
+            with self.subTest(args=args, stdout=stdout), patch("rok_automation.game.adb.run_hidden") as run:
+                run.return_value = subprocess.CompletedProcess([], 1, stdout, b"")
+                with self.assertRaisesRegex(AdbError, message):
+                    _run("adb", "emulator-5554", args)
 
 
 class TestTimeoutScaling(unittest.TestCase):

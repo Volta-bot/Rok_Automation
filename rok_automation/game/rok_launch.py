@@ -27,6 +27,7 @@ _BOOT_TIMEOUT = 180.0
 _READY_VIEWS = {ScreenState.CITY, ScreenState.WORLD_MAP}
 _MUMU_LAUNCH_LOCK = Lock()
 _MUMU_RETRY_DELAYS = (2, 4, 8)
+_ROK_RETRY_DELAYS = (2, 4, 8)
 
 
 def prepare_rok_instance(
@@ -60,7 +61,15 @@ def prepare_rok_instance(
         capture = partial(_clear_launch_ad, adb, serial, report, startup_dir / "pause.flag")
         capture()
         report("Opening Rise of Kingdoms…")
-        _start_rok(adb, serial)
+        for delay in (*_ROK_RETRY_DELAYS, None):
+            try:
+                _start_rok(adb, serial)
+                break
+            except (AdbError, EmulatorError):
+                if delay is None:
+                    raise
+                report(f"Rise of Kingdoms launch failed. Retrying in {delay}s…")
+                time.sleep(delay)
         report("Waiting for the game…")
         _wait_for_rok_view(capture, startup_dir / "startup.png")
     return serial

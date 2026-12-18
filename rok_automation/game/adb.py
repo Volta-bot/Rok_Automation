@@ -135,6 +135,9 @@ def _run(
         error = AdbError
         if re.fullmatch(r"(?:adb: error: |error: )?(?:device offline|no devices/emulators found|device '[^']+' not found)", message):
             error = AdbDeviceUnavailable
+        if not message and args and args[0] == "shell":
+            message = result.stdout.decode("utf-8", "replace").strip()
+        message = message or f"exit code {result.returncode}"
         raise error(f"adb {' '.join(args)} failed: {message}")
     return result.stdout
 
