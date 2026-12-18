@@ -86,6 +86,12 @@ The worker SHALL verify the selected account using the exact Lilith account ID (
 - **WHEN** a login retry is needed and the field no longer matches the chosen Gmail
 - **THEN** the worker reports the mismatch and stops the switch
 
+#### Scenario: The chosen account has moved out of view
+
+- **WHEN** the dropdown is open but the previously chosen Gmail is no longer visible
+- **THEN** the worker looks for that same account toward the top and, if needed, toward the bottom
+- **AND** if neither direction reveals the chosen account, it reports the missing target and stops the switch with saved progress available
+
 #### Scenario: The game is still loading
 
 - **WHEN** the game shows the loading logo or the character list is still open

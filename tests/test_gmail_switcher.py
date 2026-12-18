@@ -389,6 +389,49 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
                 self.assertEqual(rotation.current, target.identity if verify else current)
                 self.assertEqual(rotation.switches, int(verify))
 
+    def test_recovers_the_same_uid_above_the_bottom_after_reopening(self):
+        game = DummyGame()
+        switcher = GmailSwitcher(game, ScreenDetector(), log=lambda _: None)
+        current = GmailIdentity("current@gmail.com", "1171781")
+        target = _DropdownEntry("long.address@gmai...", "1171782", (475, 455, 189, 23))
+        other = _DropdownEntry(target.email, "1171783", (475, 485, 189, 23))
+        login = (440, 380, 312, 45)
+        field = (475, 302, 200, 25)
+        center = _LilithScreen(state="user_center", current=current, switch_link=(260, 150, 140, 20))
+        initial = _LilithScreen(state="dropdown_open", entries=[target], field_email=current.email)
+        wrong_popup = _LilithScreen(state="switch_popup", field_email=current.email, field_bounds=field)
+        bottom = _LilithScreen(state="dropdown_open", entries=[other], field_email=current.email)
+        recovered = _LilithScreen(state="dropdown_open", entries=[target, other], field_email=current.email)
+        popup = _LilithScreen(state="switch_popup", login_button=login, field_email=target.email)
+        with patch.object(switcher, "_capture", return_value=(Path("screen.png"), np.zeros((720, 1280, 3)))), \
+             patch.object(switcher, "_read_lilith_screen", side_effect=[
+                 center, initial, initial, initial, wrong_popup, bottom, recovered, popup,
+             ]), \
+             patch.object(switcher, "_wait_for_state_change"), \
+             patch.object(switcher, "_wait_for_login") as wait:
+            result = switcher.switch_to_next(GmailRotation())
+
+        self.assertEqual(result.identity, target.identity)
+        wait.assert_called_once_with(target.identity, selected_label=target.email)
+        self.assertEqual([start[1] < end[1] for start, end in game.drags], [False, True])
+        self.assertNotIn(other.bounds, game.clicks)
+
+    def test_missing_chosen_uid_stops_after_searching_both_directions(self):
+        game = DummyGame()
+        switcher = GmailSwitcher(game, ScreenDetector(), log=lambda _: None)
+        target = GmailIdentity("long.address@gmai...", "1171782")
+        other = _DropdownEntry(target.email, "1171783", (475, 455, 189, 23))
+        screen = _LilithScreen(state="dropdown_open", entries=[other])
+        frame = np.zeros((720, 1280, 3))
+        screenshot = Path("screen.png")
+        with patch.object(switcher, "_capture", return_value=(screenshot, frame)), \
+             patch.object(switcher, "_read_lilith_screen", return_value=screen):
+            with self.assertRaisesRegex(RuntimeError, "UID 1171782.*both directions"):
+                switcher._recover_dropdown_target(screenshot, frame, screen, target)
+
+        self.assertEqual([start[1] < end[1] for start, end in game.drags], [True, False])
+        self.assertEqual(game.clicks, [])
+
     def test_swipe_starts_and_ends_inside_dropdown_rows(self):
         game = DummyGame()
         switcher = GmailSwitcher(game, ScreenDetector(), log=lambda _: None)

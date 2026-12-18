@@ -676,7 +676,6 @@ class GmailSwitcher:
         selected_entry: _DropdownEntry | None = None
         previous_field: str | None = None
         returning_to_first = False
-        scroll_settled = False
         scrolls = 0
         # Identical consecutive readings seen since the last change; a
         # reading must repeat once before the click is trusted, because
@@ -815,11 +814,8 @@ class GmailSwitcher:
 
             if lilith.state == "dropdown_open":
                 self._record_verified_entries(lilith.entries)
-                if not scroll_settled:
-                    signature = tuple(
-                        (entry.uid or email_key(entry.email) or entry.email, round(entry.center_y / 15))
-                        for entry in lilith.entries
-                    )
+                if target is None:
+                    signature = self._dropdown_signature(lilith.entries)
                     unchanged = (
                         last_signature is not None and signature == last_signature
                     )
@@ -854,13 +850,11 @@ class GmailSwitcher:
                             stability_waits += 1
                             self.game.wait(_SCROLL_SETTLE_DELAY)
                             continue
-                    scroll_settled = True
                     self._log(
                         "Gmail dropdown is at the bottom; visible accounts: "
                         + ", ".join(entry.identity.label() for entry in lilith.entries)
                     )
 
-                if target is None:
                     choice = self._choose_target(rotation, current, lilith.entries)
                     if choice is None:
                         self._log(
@@ -881,17 +875,13 @@ class GmailSwitcher:
                         )
                     else:
                         self._log(f"Selecting bottom Gmail account: {target.label()}")
-
-                entry = self._entry_for(target, lilith.entries)
-                if entry is None:
-                    # The list moved (e.g. a drag was read as a tap); rescan.
-                    self._log("Target Gmail not visible in dropdown; re-scrolling")
-                    scroll_settled = False
-                    last_signature = None
-                    scrolls = 0
-                    stable_reads = 0
-                    stability_waits = 0
-                    continue
+                else:
+                    entry = self._entry_for(target, lilith.entries)
+                    if entry is None:
+                        recovered = self._recover_dropdown_target(screenshot, frame, lilith, target)
+                        if recovered is None:
+                            continue
+                        screenshot, lilith, entry = recovered
                 self._bump(clicks, "entry", "Gmail dropdown entry")
                 self.game.click(
                     self._entry_click_bounds(entry, lilith.entries),
@@ -939,11 +929,11 @@ class GmailSwitcher:
                 self._bump(clicks, "dropdown", "Gmail dropdown")
                 self.game.click(lilith.field_bounds, screenshot)
                 selected_entry = None
-                scroll_settled = False
-                last_signature = None
-                scrolls = 0
-                stable_reads = 0
-                stability_waits = 0
+                if target is None:
+                    last_signature = None
+                    scrolls = 0
+                    stable_reads = 0
+                    stability_waits = 0
                 self._wait_for_state_change("switch_popup")
                 continue
 
@@ -1048,6 +1038,13 @@ class GmailSwitcher:
         )
 
     @staticmethod
+    def _dropdown_signature(entries: list[_DropdownEntry]) -> tuple[tuple[str | None, int], ...]:
+        return tuple(
+            (entry.uid or email_key(entry.email) or entry.email, round(entry.center_y / 15))
+            for entry in entries
+        )
+
+    @staticmethod
     def _entry_click_bounds(
         entry: _DropdownEntry,
         entries: list[_DropdownEntry],
@@ -1104,28 +1101,56 @@ class GmailSwitcher:
     # Actions
     # ------------------------------------------------------------------ #
 
+    def _recover_dropdown_target(
+        self, screenshot: Path, frame: Any, screen: _LilithScreen, target: GmailIdentity,
+    ) -> tuple[Path, _LilithScreen, _DropdownEntry] | None:
+        """Find the chosen account again after the dropdown moved or reopened."""
+        self._log(f"Looking for {target.label()} toward the top of the Gmail dropdown")
+        for toward_bottom in (False, True):
+            for _ in range(_MAX_DROPDOWN_SCROLLS):
+                signature = self._dropdown_signature(screen.entries)
+                self._scroll_dropdown(
+                    screenshot, frame, screen.entries, screen.field_bounds,
+                    toward_bottom=toward_bottom,
+                )
+                screenshot, frame = self._capture()
+                observed = self._read_lilith_screen(frame)
+                if observed is None or observed.state != "dropdown_open" or not observed.entries:
+                    return None
+                screen = observed
+                entry = self._entry_for(target, screen.entries)
+                if entry is not None:
+                    return screenshot, screen, entry
+                if self._dropdown_signature(screen.entries) == signature:
+                    break
+        raise RuntimeError(f"Could not find {target.label()} after searching the Gmail dropdown in both directions")
+
     def _scroll_dropdown(
         self,
         screenshot: Path,
         frame: Any,
         entries: list[_DropdownEntry],
         field_bounds: Box | None,
+        *,
+        toward_bottom: bool = True,
     ) -> None:
-        """Drag the dropdown list upward to reveal accounts further down."""
+        """Start the swipe on a visible row and move toward the requested end."""
 
         height = frame.shape[0]
         first, last = entries[0], entries[-1]
         # With few accounts the list ends higher on screen. Starting below it
         # dismisses the dropdown, so put the initial touch on a visible row.
-        center_x = round(last.bounds[0] + last.bounds[2] / 2)
-        start_y = round(last.center_y)
-        end_y = round(first.center_y)
-        if field_bounds is not None:
-            _, field_y, _, field_height = field_bounds
-            end_y = min(end_y, field_y + field_height + round(height * 0.05))
-        # A single recognized row may still be part of a scrollable list.
-        # Keep enough travel to register a swipe, even if it ends above the row.
-        end_y = max(0, min(end_y, start_y - round(height * 0.08)))
+        start, end = (last, first) if toward_bottom else (first, last)
+        center_x = round(start.bounds[0] + start.bounds[2] / 2)
+        start_y, end_y = round(start.center_y), round(end.center_y)
+        minimum_swipe = round(height * 0.08)
+        if toward_bottom:
+            if field_bounds is not None:
+                _, field_y, _, field_height = field_bounds
+                end_y = min(end_y, field_y + field_height + round(height * 0.05))
+            end_y = max(0, min(end_y, start_y - minimum_swipe))
+        else:
+            end_y = min(height - 1, max(end_y, start_y + minimum_swipe))
 
         self.game.drag((center_x, start_y), (center_x, end_y), screenshot)
         self.game.wait(_SCROLL_SETTLE_DELAY)
