@@ -1828,12 +1828,15 @@ def _merge_wrapped_email_lines(
 
     def lines_are_adjacent(above: Box, below: Box) -> bool:
         gap = below[1] - (above[1] + above[3])
+        line_height = max(1, min(above[3], below[3]))
         overlaps_x = (
             below[0] < above[0] + above[2]
             and above[0] < below[0] + below[2]
         )
+        # OCR can draw slightly overlapping boxes for separate lines.
         return (
-            0 <= gap <= max(1, min(above[3], below[3]))
+            below[1] > above[1]
+            and -(line_height // 4) <= gap <= line_height
             and overlaps_x
         )
 

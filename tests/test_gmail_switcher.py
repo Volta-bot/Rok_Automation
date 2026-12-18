@@ -350,7 +350,7 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
         self.assertEqual([entry.uid for entry in screen.entries], ["1744392", "51486", None])
         self.assertEqual(screen.field_email, "first@gmail.com")
 
-    def test_merges_three_line_wrapped_email_with_its_exact_uid(self):
+    def test_merges_three_line_wrapped_email_with_overlapping_boxes_and_exact_uid(self):
         frame = np.full((712, 1275, 3), 245, dtype=np.uint8)
         detections = (
             ("Chuyển tài khoản", (558, 218, 159, 23), 0.99),
@@ -359,8 +359,8 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
             ("ID tài khoản: 1744392", (476, 406, 155, 18), 0.99),
             # The OCR splits the last letter of the local part onto the
             # next visual line, then wraps the domain onto a third line.
-            ("thanhdanhngocthac", (475, 452, 170, 20), 0.99),
-            ("h0811200@gmail", (475, 474, 150, 20), 0.99),
+            ("thanhdanhngocthac", (475, 452, 170, 25), 0.99),
+            ("h0811200@gmail", (475, 474, 150, 22), 0.99),
             (".com", (475, 496, 40, 20), 0.99),
             ("ID tài khoản: 1171782", (476, 530, 155, 18), 0.99),
         )
@@ -406,8 +406,8 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
             ("renyasettty@gmail.com", (475, 302, 200, 25), 0.99),
             ("ducxuannguyen131@gmail.com", (475, 374, 200, 21), 0.99),
             ("ID tài khoản: 1744392", (476, 406, 155, 18), 0.99),
-            ("thanhdanhngocthac", (475, 452, 170, 20), 0.99),
-            ("h0811200@gmail", (475, 474, 150, 20), 0.99),
+            ("thanhdanhngocthac", (475, 452, 170, 25), 0.99),
+            ("h0811200@gmail", (475, 474, 150, 22), 0.99),
             (".com", (475, 496, 40, 20), 0.99),
             ("ID tài khoản: 1171782", (476, 530, 155, 18), 0.99),
         )
