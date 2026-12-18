@@ -336,10 +336,11 @@ class FarmingController:
                     context.armies_dispatched = total_dispatched
                     context.dispatched_targets = self.session_targets[first_new_target:]
                     self._save_session_summary(status="error")
-                    if self.session_targets:
+                    if self.farm_resources:
                         self._log_resource_summary(
                             total_characters=total_characters,
                             gmail_accounts=gmail_accounts or 1,
+                            interrupted=True,
                         )
                     return context
                 if not skip_current:
@@ -467,6 +468,12 @@ class FarmingController:
                 errors.save(failure_type, reason=str(exc))
                 self._reported_exception = exc
             self._save_session_summary(status="error")
+            if self.farm_resources:
+                self._log_resource_summary(
+                    total_characters=total_characters,
+                    gmail_accounts=gmail_accounts or 1,
+                    interrupted=True,
+                )
             raise
         finally:
             self._log_character_failures()
@@ -2352,6 +2359,7 @@ class FarmingController:
         total_characters: int,
         gmail_accounts: int,
         stopped_early: bool = False,
+        interrupted: bool = False,
     ) -> None:
         """Log a formatted breakdown and grand total of all resources gathered."""
         totals = calculate_farmed_resources(self.session_targets)
@@ -2395,11 +2403,15 @@ class FarmingController:
                 f"  Status         : Force stopped by user after {total_characters} "
                 f"RoK character(s)"
             )
+        elif interrupted:
+            self._log("  Status         : Run interrupted")
         else:
             self._log(
                 f"  Accounts cleared: {total_characters} RoK character(s) "
                 f"across {gmail_accounts} Gmail account(s)"
             )
+        if not self.session_targets:
+            self._log("  No new gathering marches were confirmed. Totals count marches confirmed during this run.")
         self._log("=" * 62)
 
     def _log(self, message: str) -> None:

@@ -146,14 +146,37 @@ class TestControllerForceStop(unittest.TestCase):
         self.assertTrue(any("Failed to Collect Daily Rewards" in line for line in lines))
         self.assertEqual(saved.character_failures[0].actions, ["Collect Daily Rewards"])
 
-    def test_run_persists_error_status_after_an_exception(self) -> None:
+    def test_run_reports_confirmed_override_marches_when_account_switch_raises(self) -> None:
+        gold = SearchTarget(Resource.GOLD, 8)
+        lines: list[str] = []
+        self.controller.log = lines.append
+        self.controller.resource_override = Resource.GOLD
+
+        def dispatch_then_fail_switch():
+            self.controller.session_targets.append(gold)
+            raise RuntimeError("Could not determine the starred account count")
+
         with patch("rok_automation.automation.controller.GmailSwitcher"), patch.object(
-            self.controller, "_farm_linked_characters", side_effect=RuntimeError("capture failed"),
+            self.controller, "_farm_linked_characters", side_effect=dispatch_then_fail_switch,
         ):
-            with self.assertRaisesRegex(RuntimeError, "capture failed"):
+            with self.assertRaisesRegex(RuntimeError, "starred account count"):
                 self.controller.run()
         data = json.loads(self.summary_path.read_text(encoding="utf-8"))
         self.assertEqual(data["status"], "error")
+        self.assertEqual(data["grand_total"], 525_000)
+        self.assertTrue(any("GRAND TOTAL" in line and "525,000" in line for line in lines))
+        self.assertTrue(any("Run interrupted" in line for line in lines))
+
+    def test_completed_run_explains_zero_when_no_new_marches_were_confirmed(self) -> None:
+        lines: list[str] = []
+        self.controller.log = lines.append
+        self.controller.switch_rok_accounts = False
+        with patch.object(
+            self.controller, "_farm_linked_characters", return_value=(self.controller.context, 1, 0),
+        ):
+            self.controller.run()
+        self.assertTrue(any("GRAND TOTAL" in line and "across 0 armies" in line for line in lines))
+        self.assertTrue(any("No new gathering marches were confirmed" in line for line in lines))
 
     def test_force_stop_counts_only_marches_since_the_last_completed_run(self) -> None:
         food = SearchTarget(Resource.FOOD, 6)

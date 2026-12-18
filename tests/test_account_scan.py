@@ -111,6 +111,39 @@ class AccountBottomTraversalTests(unittest.TestCase):
         self.assertEqual(traversal.current_index, 1)
         switcher._scroll_all_the_way.assert_not_called()
 
+    def test_reads_six_starred_and_short_names_before_moving_the_first_page(self):
+        switcher = AccountSwitcher(MagicMock(), MagicMock(), log=lambda _: None)
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        first_name = (308, 225, 85, 22)
+        detections = [
+            ("[TAG]G8", first_name, 0.95),
+            ("[TAG]G 8", (778, 225, 85, 22), 0.95),
+            ("#1093 Kingdom", (308, 263, 150, 20), 0.95),
+            ("#1093 Kingdom", (778, 263, 150, 20), 0.95),
+        ]
+
+        def read_text(_frame, region, *, upscale):
+            if region[0] <= 1048 < region[0] + region[2] <= 1075:
+                return [("6", (1042, 163, 13, 21), 0.99)]
+            return detections
+
+        traversal = AccountTraversal()
+        initialized = MagicMock()
+        with patch.object(switcher, "_open_character_list"), \
+             patch.object(switcher, "_capture", return_value=("top", frame)), \
+             patch.object(switcher, "_starred_accounts_header_bounds", return_value=(162, 134, 388, 79)), \
+             patch.object(switcher, "_regular_accounts_header_bounds", return_value=None), \
+             patch.object(switcher, "_selected_account_bounds", return_value=first_name), \
+             patch.object(switcher, "_scroll_all_the_way") as scroll, \
+             patch.object(switcher, "_select_card_and_confirm_login"), \
+             patch.object(switcher, "_wait_for_game"), \
+             patch("rok_automation.automation.account_switcher.read_text_detections", side_effect=read_text):
+            self.assertEqual(switcher.switch_to_next(traversal, on_initialized=initialized), "[TAG]G 8")
+
+        initialized.assert_called_once_with(0, 6, 1)
+        self.assertEqual(traversal.current_index, 1)
+        scroll.assert_not_called()
+
     def test_middle_near_top_selects_first_and_records_already_farmed_account(self):
         switcher = self.make_switcher(1)
         traversal = AccountTraversal()
@@ -119,7 +152,7 @@ class AccountBottomTraversalTests(unittest.TestCase):
         initialized.assert_called_once_with(1, 12, 1)
         self.assertEqual(traversal.skipped_index, 1)
         self.assertEqual(traversal.current_index, 0)
-        self.assertFalse(switcher._scroll_all_the_way.call_args.kwargs['toward_list_end'])
+        switcher._scroll_all_the_way.assert_not_called()
 
     def test_middle_near_bottom_selects_last(self):
         switcher = self.make_switcher(8)
@@ -136,8 +169,9 @@ class AccountBottomTraversalTests(unittest.TestCase):
     def test_does_not_select_last_without_reaching_bottom(self):
         switcher = self.make_switcher(1)
         switcher._regular_accounts_header_bounds = lambda frame: None
+        traversal = AccountTraversal(direction=-1, current_index=1, total_accounts=12)
         with self.assertRaisesRegex(RuntimeError, 'bottom'):
-            switcher.switch_to_next(AccountTraversal())
+            switcher.switch_to_next(traversal, resume_target=11, completed_index=1)
         switcher._select_card_and_confirm_login.assert_not_called()
 
     def test_resume_switches_if_last_completed_character_is_still_active(self):

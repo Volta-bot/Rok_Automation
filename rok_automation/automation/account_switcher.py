@@ -185,9 +185,20 @@ class AccountSwitcher:
         screenshot, frame, top_down_cards, active_position = (
             self._read_page_and_active_position(traversal, max_attempts=1)
         )
+        at_top = self._starred_accounts_header_bounds(frame) is not None
+        if not at_top and traversal.total_accounts is None:
+            # A scrolled viewport can hide the count. Recover the header
+            # before using the bottom of the list to derive an index.
+            page = self._scroll_all_the_way(
+                traversal, toward_list_end=False, until_check_gone=False,
+                initial=(screenshot, frame, top_down_cards),
+            )
+            screenshot, frame, top_down_cards, active_position = self._read_page_and_active_position(
+                traversal, initial=page, max_attempts=1,
+            )
+            at_top = self._starred_accounts_header_bounds(frame) is not None
         total = traversal.total_accounts
         page_size = len(top_down_cards)
-        at_top = self._starred_accounts_header_bounds(frame) is not None
         at_bottom = self._regular_accounts_header_bounds(frame) is not None
 
         initializing = traversal.direction is None and resume_target is None
@@ -238,28 +249,28 @@ class AccountSwitcher:
         elif traversal.direction is None:
             # Locate the current character in the complete list before choosing
             # the nearest endpoint. It has already been farmed by the caller.
-            initial_index = active_position if at_top and active_position is not None else None
-            if not at_bottom:
-                screenshot, frame, top_down_cards = self._scroll_all_the_way(
-                    traversal, toward_list_end=True, until_check_gone=False,
-                    initial=(screenshot, frame, top_down_cards),
-                )
-                screenshot, frame, top_down_cards, bottom_active = self._read_page_and_active_position(
-                    traversal, initial=(screenshot, frame, top_down_cards), max_attempts=1,
-                )
-            else:
-                bottom_active = active_position
-            total = traversal.total_accounts
-            page_size = len(top_down_cards)
-            if self._regular_accounts_header_bounds(frame) is None:
-                raise RuntimeError("Could not reach the bottom of the starred accounts list")
-            if total is None:
-                if at_top and page_size == len(top_down_cards) and self._starred_accounts_header_bounds(frame) is not None:
+            initial_index = active_position if at_top else None
+            if initial_index is None or total is None:
+                if not at_bottom:
+                    screenshot, frame, top_down_cards = self._scroll_all_the_way(
+                        traversal, toward_list_end=True, until_check_gone=False,
+                        initial=(screenshot, frame, top_down_cards),
+                    )
+                    screenshot, frame, top_down_cards, active_position = self._read_page_and_active_position(
+                        traversal, initial=(screenshot, frame, top_down_cards), max_attempts=1,
+                    )
+                    at_top = self._starred_accounts_header_bounds(frame) is not None
+                    at_bottom = self._regular_accounts_header_bounds(frame) is not None
+                total = traversal.total_accounts
+                page_size = len(top_down_cards)
+                if not at_bottom:
+                    raise RuntimeError("Could not reach the bottom of the starred accounts list")
+                if total is None:
+                    if not at_top:
+                        raise RuntimeError("Could not determine the starred account count")
                     total = traversal.total_accounts = page_size
-                else:
-                    raise RuntimeError("Could not determine the starred account count")
-            if initial_index is None and bottom_active is not None:
-                initial_index = max(0, total - page_size) + bottom_active
+                if initial_index is None and active_position is not None:
+                    initial_index = max(0, total - page_size) + active_position
             if initial_index is None:
                 raise RuntimeError("Could not locate the current starred account")
             traversal.current_index = initial_index
@@ -278,9 +289,6 @@ class AccountSwitcher:
                 else:
                     traversal.direction = -1
                     target_index = total - 1
-            at_top = self._starred_accounts_header_bounds(frame) is not None
-            at_bottom = True
-            active_position = bottom_active
             self._log(f"Starting at the closest end of the starred list; {total} account(s)")
         else:
             saved_target = traversal.next_target_index()
@@ -370,6 +378,8 @@ class AccountSwitcher:
                 )
                 total = traversal.total_accounts
                 page_size = len(top_down_cards)
+                if self._regular_accounts_header_bounds(frame) is None:
+                    raise RuntimeError("Could not reach the bottom of the starred accounts list")
 
             bottom_start = (
                 max(0, total - page_size)
@@ -1032,7 +1042,7 @@ class AccountSwitcher:
             stripped = text.strip()
             folded = fold_account_text(stripped)
             x, y, _box_width, _box_height = bounds
-            if confidence < 0.35 or len(account_key(stripped)) < 3:
+            if confidence < 0.35 or not account_key(stripped):
                 continue
             if not (min_card_y <= y <= max_card_y):
                 continue
@@ -1121,26 +1131,17 @@ class AccountSwitcher:
 
         height, width = frame.shape[:2]
         _hx, hy, _hw, hh = header_bounds
-        detections = read_text_detections(
-            frame,
-            (
-                round(width * 0.72),
-                round(height * 0.16),
-                round(width * 0.25),
-                round(height * 0.18),
-            ),
-            upscale=2.5,
+        regions = (
+            # Keep the numeral separate from the chevron on the right.
+            (round(width * 0.79), hy + round(hh * 0.20), round(width * 0.044), round(hh * 0.62)),
+            (round(width * 0.72), round(height * 0.16), round(width * 0.25), round(height * 0.18)),
         )
-        for text, bounds, confidence in detections:
-            # OCR sometimes groups the chevron with the numeral (for example,
-            # "3^"), so accept a standalone one- or two-digit number inside
-            # the vertical band of the matched starred-accounts header.
-            count = re.search(r"(?<!\d)(\d{1,2})(?!\d)", text)
-            if count is None or confidence < 0.25:
-                continue
-            _x, y, _box_width, _box_height = bounds
-            if hy <= y <= hy + hh:
-                return int(count.group(1))
+        for region in regions:
+            for text, bounds, confidence in read_text_detections(frame, region, upscale=3.0):
+                # The wider scan can group the numeral and chevron ("3^").
+                count = re.search(r"(?<!\d)(\d{1,2})(?!\d)", text)
+                if count is not None and confidence >= 0.25 and hy <= bounds[1] <= hy + hh:
+                    return int(count.group(1))
         return None
 
     def _selected_account_bounds(
