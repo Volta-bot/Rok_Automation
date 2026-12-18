@@ -95,8 +95,8 @@ class TestVipShop(unittest.TestCase):
         paste(frame, template("building_popup_title"), 610, 280)
         self.assertIsNone(vision.find_building(frame))
 
-    def test_japan_and_maya_buildings_match_at_city_zoom_scales(self):
-        for civilization in ("japan", "maya"):
+    def test_building_templates_match_at_city_zoom_scales(self):
+        for civilization in ("japan", "maya", "spain"):
             for scale in (0.90, 1.05):
                 with self.subTest(civilization=civilization, scale=scale):
                     frame = np.full_like(self.frames["city"], 62)
