@@ -60,6 +60,7 @@ class TestMasterController(unittest.TestCase):
         self.master.options["opt_daily_reward"].set(True)
         self.master.options["opt_auto_forge"].set(True)
         self.master.options["opt_forge_material"].set("Iron")
+        self.master.options["opt_cuda_ocr"].set(True)
         self.master.options["opt_override_resource"].set(True)
         self.master.options["opt_override_resource_choice"].set("Stone")
 
@@ -74,6 +75,7 @@ class TestMasterController(unittest.TestCase):
              patch.object(ROKAutomationApp, "_run_subprocess_worker"):
             self.master.start()
             self.master.options["opt_forge_material"].set("Wood")
+            self.master.options["opt_cuda_ocr"].set(False)
             self.master.options["opt_override_resource"].set(False)
             self.master.options["opt_override_resource_choice"].set("Wood")
             self.master.start()
@@ -91,6 +93,7 @@ class TestMasterController(unittest.TestCase):
             self.assertEqual(controller._instance_index, index)
             self.assertEqual(str(controller.instance_selector.cget("state")), "disabled")
             self.assertEqual(controller.opt_forge_material.get(), "Iron")
+            self.assertTrue(controller.opt_cuda_ocr.get())
             self.assertTrue(controller.opt_override_resource.get())
             self.assertEqual(controller.opt_override_resource_choice.get(), "Stone")
             self.assertTrue(controller.opt_daily_reward.get())

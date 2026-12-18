@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import tkinter as tk
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from rok_automation.ui.app import (
     build_resource_override_dropdown,
     create_farming_options,
     hide_console_window,
+    save_cuda_ocr_option,
 )
 from rok_automation.ui.rounded import round_corners
 
@@ -98,10 +100,15 @@ class MasterController:
             for name, label, _ in group:
                 row = ttk.Frame(panel, style="Card.TFrame")
                 row.pack(fill=tk.X, pady=2)
-                ttk.Checkbutton(
+                checkbox = ttk.Checkbutton(
                     row, text=f"{label} (planned)" if name == "opt_train_troops" else label,
                     variable=self.options[name], style="Dark.TCheckbutton",
-                ).pack(side=tk.LEFT)
+                )
+                checkbox.pack(side=tk.LEFT)
+                if name == "opt_cuda_ocr":
+                    checkbox.config(command=lambda: save_cuda_ocr_option(self.options["opt_cuda_ocr"], self.root))
+                    if getattr(sys, "frozen", False):
+                        checkbox.state(["disabled"])
                 if name == "opt_override_resource":
                     build_resource_override_dropdown(row, self.options["opt_override_resource_choice"]).pack(
                         side=tk.LEFT, padx=(5, 0),

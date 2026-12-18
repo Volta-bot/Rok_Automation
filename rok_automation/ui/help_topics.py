@@ -26,6 +26,13 @@ HELP_TOPICS = (
                 "ROKauto captures the emulator in the background, using ADB as a fallback. It sends "
                 "taps through ADB, so you can cover the emulator window and keep using your mouse.",
             ),
+            (
+                "Use NVIDIA CUDA for OCR",
+                "The source app can use a compatible NVIDIA GPU for OCR. Set up the separate CUDA "
+                "worker described in README.md, then check the option under Core Farming Options. "
+                "It applies to the next run or diagnostic. The Output Console reports the active "
+                "backend, and ROKauto uses CPU OCR if CUDA is unavailable.",
+            ),
         ),
     ),
     (

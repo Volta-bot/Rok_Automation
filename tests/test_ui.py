@@ -1,6 +1,7 @@
 """Unit tests for the ROKauto Graphical User Interface."""
 
 import json
+from io import StringIO
 import queue
 import subprocess
 import tempfile
@@ -12,7 +13,8 @@ from unittest.mock import MagicMock, patch
 
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
-from rok_automation.ui.app import ModernColors, ROKAutomationApp
+from rok_automation.runtime import CUDA_OCR_ENV
+from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options, save_cuda_ocr_option
 from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
 
 
@@ -85,6 +87,49 @@ class TestForgePreference(unittest.TestCase):
                 self.assertEqual(_load_forge_preference(), "Iron")
                 path.write_text("invalid", encoding="utf-8")
                 self.assertEqual(_load_forge_preference(), "Leather")
+
+
+class TestCudaOcrPreference(unittest.TestCase):
+    def test_cuda_preference_starts_off_and_is_restored_after_reopen(self):
+        root = tk.Tcl()
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "rok_automation.game.flags._CUDA_OCR_PREFERENCE", Path(directory) / "cuda_ocr.flag",
+        ):
+            option = create_farming_options(root)["opt_cuda_ocr"]
+            self.assertFalse(option.get())
+            option.set(True)
+            save_cuda_ocr_option(option, root)
+            self.assertTrue(create_farming_options(root)["opt_cuda_ocr"].get())
+            option.set(False)
+            save_cuda_ocr_option(option, root)
+            self.assertFalse(create_farming_options(root)["opt_cuda_ocr"].get())
+
+    def test_worker_uses_cuda_python_and_environment_only_when_selected(self):
+        app = ROKAutomationApp.__new__(ROKAutomationApp)
+        app.root = tk.Tcl()
+        app.opt_cuda_ocr = tk.BooleanVar(app.root, False)
+        app.session_summary_path = None
+        app._state_path = lambda name: Path(name)
+        command = ["python.exe", "-u", "-m", "rok_automation", "--check-stockpiles"]
+        with patch("rok_automation.ui.app.subprocess.Popen") as popen, \
+             patch("rok_automation.ui.app.worker_command", return_value=["cuda-python.exe"]) as worker:
+            app._spawn_process(command)
+            self.assertEqual(popen.call_args.args[0], command)
+            self.assertEqual(popen.call_args.kwargs["env"][CUDA_OCR_ENV], "0")
+            worker.assert_not_called()
+
+            app.opt_cuda_ocr.set(True)
+            app._spawn_process(command)
+            self.assertEqual(popen.call_args.args[0], ["cuda-python.exe", *command[1:]])
+            self.assertEqual(popen.call_args.kwargs["env"][CUDA_OCR_ENV], "1")
+            worker.assert_called_once_with(cuda_ocr=True)
+
+    def test_native_output_cannot_hide_the_backend_message(self):
+        app = ROKAutomationApp.__new__(ROKAutomationApp)
+        app._output_queue = queue.Queue()
+        process = MagicMock(stdout=StringIO("\x00[Info] Using NVIDIA CUDA for OCR.\n"), returncode=0)
+        app._run_subprocess_worker(process)
+        self.assertEqual(app._output_queue.get_nowait(), "[Info] Using NVIDIA CUDA for OCR.")
 
 
 class TestConnectionRetry(unittest.TestCase):

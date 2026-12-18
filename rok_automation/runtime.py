@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+CUDA_OCR_ENV = "ROK_CUDA_OCR"
+
 _worker_state_dir: ContextVar[Path | None] = ContextVar("worker_state_dir", default=None)
 
 
@@ -43,9 +45,16 @@ def worker_state_file(default: Path) -> Path:
     return directory / default.name if directory is not None else default
 
 
-def worker_command() -> list[str]:
+def worker_command(*, cuda_ocr: bool = False) -> list[str]:
     if getattr(sys, "frozen", False):
         return [str(Path(sys.executable).with_name("ROKauto-worker.exe"))]
+    if cuda_ocr:
+        cuda_env = data_root() / "state" / "cuda-venv"
+        cuda_python = cuda_env / "Scripts" / "python.exe"
+        packages = cuda_env / "Lib" / "site-packages"
+        cuda_provider = packages / "onnxruntime" / "capi" / "onnxruntime_providers_cuda.dll"
+        if cuda_python.is_file() and cuda_provider.is_file() and (packages / "rapidocr" / "__init__.py").is_file():
+            return [str(cuda_python), "-u", "-m", "rok_automation"]
     exe = sys.executable
     if exe.lower().endswith("pythonw.exe"):
         candidate = str(Path(exe).with_name("python.exe"))

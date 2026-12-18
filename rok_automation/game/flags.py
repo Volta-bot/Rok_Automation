@@ -24,6 +24,7 @@ DEFAULT_VIP_SHOP_FLAG_PATH = _STATE_DIR / VIP_SHOP_FLAG_FILENAME
 DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
 DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
 DEFAULT_ALLIANCE_HELP_FLAG_PATH = _STATE_DIR / "alliance_help.flag"
+_CUDA_OCR_PREFERENCE = _STATE_DIR / "cuda_ocr.flag"
 
 
 def _flag_enabled(path: Path) -> bool:
@@ -39,6 +40,14 @@ def _set_flag(enabled: bool, path: Path) -> None:
         path.write_text("enabled", encoding="utf-8")
     else:
         path.unlink(missing_ok=True)
+
+
+def cuda_ocr_enabled() -> bool:
+    return _flag_enabled(_CUDA_OCR_PREFERENCE)
+
+
+def set_cuda_ocr_enabled(enabled: bool) -> None:
+    _set_flag(enabled, _CUDA_OCR_PREFERENCE)
 
 
 def alliance_help_enabled(path: Path | None = None) -> bool:

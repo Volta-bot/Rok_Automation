@@ -36,7 +36,7 @@ from rok_automation.automation.session_summary import (
     SessionSummary,
     character_failure_lines,
 )
-from rok_automation.runtime import data_root, instance_state_dir, worker_command
+from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, split_log
 from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
@@ -52,8 +52,10 @@ from rok_automation.game.error_screenshots import (
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     VIP_SHOP_FLAG_FILENAME,
+    cuda_ocr_enabled,
     set_alliance_help,
     set_city_resources,
+    set_cuda_ocr_enabled,
     set_daily_rewards,
     set_forge_material,
     set_vip_shop,
@@ -80,6 +82,7 @@ ERROR_PNG_LABEL = "Save Error PNGs"
 CORE_FARMING_OPTIONS = (
     ("opt_farm", "Auto Farm Resources", True),
     ("opt_alliance_resource", "Farm Alliance Resource Node", True),
+    ("opt_cuda_ocr", "Use NVIDIA CUDA for OCR", False),
     ("opt_switch_gmail", "Switch Gmail Accounts", True),
     ("opt_switch_rok", "Switch RoK Accounts", True),
     ("opt_override_resource", "Override Resource", False),
@@ -113,7 +116,16 @@ def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
     options["opt_forge_material"] = tk.StringVar(parent, value=_load_forge_preference())
     options["opt_override_resource_choice"] = tk.StringVar(parent, value=Resource.GOLD.value)
     options["opt_error_png"] = tk.BooleanVar(parent, value=False)
+    options["opt_cuda_ocr"].set(not getattr(sys, "frozen", False) and cuda_ocr_enabled())
     return options
+
+
+def save_cuda_ocr_option(option: tk.Variable, parent: tk.Misc) -> None:
+    try:
+        set_cuda_ocr_enabled(bool(option.get()))
+    except OSError as exc:
+        option.set(cuda_ocr_enabled())
+        messagebox.showerror("OCR settings", f"Could not save the OCR preference. {exc}", parent=parent)
 
 
 def build_resource_override_dropdown(parent: tk.Misc, choice: tk.Variable) -> ttk.Combobox:
@@ -720,6 +732,13 @@ class ROKAutomationApp:
             parent, text=f"{FARMING_OPTION_LABELS['opt_alliance_resource']} (1 march using preset #1)",
             variable=self.opt_alliance_resource,
             command=self._on_alliance_resource_toggled,
+            **checkbutton_style,
+        ).pack(fill=tk.X, pady=1)
+
+        tk.Checkbutton(
+            parent, text=FARMING_OPTION_LABELS["opt_cuda_ocr"], variable=self.opt_cuda_ocr,
+            state=tk.DISABLED if getattr(sys, "frozen", False) else tk.NORMAL,
+            command=lambda: save_cuda_ocr_option(self.opt_cuda_ocr, self.root),
             **checkbutton_style,
         ).pack(fill=tk.X, pady=1)
 
@@ -2079,6 +2098,10 @@ class ROKAutomationApp:
         env["PYTHONUTF8"] = "1"
         env["ROK_STATE_DIR"] = str(self._state_path(".").resolve())
         env["ROK_GUI_WORKER"] = "1"
+        use_cuda = bool(self.opt_cuda_ocr.get())
+        env[CUDA_OCR_ENV] = "1" if use_cuda else "0"
+        if use_cuda:
+            cmd = [worker_command(cuda_ocr=True)[0], *cmd[1:]]
         env[RUN_STARTED_AT_ENV] = error_run_start_time().isoformat()
         if self.session_summary_path is not None:
             env[SESSION_SUMMARY_PATH_ENV] = str(self.session_summary_path.resolve())
@@ -2096,6 +2119,7 @@ class ROKAutomationApp:
             errors="replace",
             bufsize=1,
             creationflags=creationflags,
+            cwd=data_root() if use_cuda and not getattr(sys, "frozen", False) else None,
             env=env,
         )
 
@@ -2210,7 +2234,8 @@ class ROKAutomationApp:
             if process.stdout is not None:
                 with process.stdout as stream:
                     for line in iter(stream.readline, ""):
-                        self._output_queue.put(line.rstrip("\r\n"))
+                        # Native Windows libraries can write UTF-16 to the merged worker stream.
+                        self._output_queue.put(line.replace("\x00", "").rstrip("\r\n"))
 
             process.wait()
             return_code = process.returncode

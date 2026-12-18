@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import unicodedata
 from threading import Lock
 from typing import Any
 
 import cv2
+from rok_automation.game.console import safe_print
 from rok_automation.performance import timed
 
 from rok_automation.logic.resource_selector import (
@@ -16,8 +18,10 @@ from rok_automation.logic.resource_selector import (
     account_name_without_guild,
     resource_for_account,
 )
+from rok_automation.runtime import CUDA_OCR_ENV
 
 _OCR_ENGINE: Any | None = None
+_OCR_USING_CUDA = False
 _OCR_LOCK = Lock()
 
 
@@ -32,34 +36,75 @@ def fold_account_text(text: str) -> str:
 def _get_ocr_engine() -> Any:
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
-        try:
-            from rapidocr import OCRVersion, RapidOCR
-        except ImportError as exc:
-            raise RuntimeError(
-                "World-map OCR is unavailable. Install project dependencies with: "
-                "python -m pip install -e ."
-            ) from exc
-
-        # RapidOCR defaults to INFO and emits a warning for normal empty OCR
-        # crops. Silence its dedicated logger before constructing the engine;
-        # the automation's own console messages remain unaffected.
-        logging.getLogger("RapidOCR").disabled = True
-        _OCR_ENGINE = RapidOCR(
-            params={
-                "Global.log_level": "critical",
-                "Det.lang_type": "ch",
-                "Det.ocr_version": OCRVersion.PPOCRV6,
-                "Rec.lang_type": "vi",
-                "Rec.ocr_version": OCRVersion.PPOCRV6,
-            }
-        )
+        _OCR_ENGINE = _create_ocr_engine(use_cuda=os.environ.get(CUDA_OCR_ENV) == "1")
     return _OCR_ENGINE
+
+
+def _create_ocr_engine(*, use_cuda: bool) -> Any:
+    global _OCR_USING_CUDA
+    _OCR_USING_CUDA = False
+    try:
+        from rapidocr import OCRVersion, RapidOCR
+    except ImportError as exc:
+        raise RuntimeError(
+            "World-map OCR is unavailable. Install project dependencies with: "
+            "python -m pip install -e ."
+        ) from exc
+
+    logging.getLogger("RapidOCR").disabled = True
+    params = {
+        "Global.log_level": "critical",
+        "Det.lang_type": "ch",
+        "Det.ocr_version": OCRVersion.PPOCRV6,
+        "Rec.lang_type": "vi",
+        "Rec.ocr_version": OCRVersion.PPOCRV6,
+    }
+    if use_cuda:
+        try:
+            engine = _initialize_cuda_ocr(RapidOCR, params)
+        except Exception as exc:
+            safe_print(f"[Warning] CUDA OCR unavailable ({exc}). Using CPU OCR.")
+        else:
+            _OCR_USING_CUDA = True
+            safe_print("[Info] Using NVIDIA CUDA for OCR.")
+            return engine
+    return RapidOCR(params=params)
+
+
+def _initialize_cuda_ocr(rapid_ocr, params: dict) -> Any:
+    import onnxruntime
+
+    provider = "CUDAExecutionProvider"
+    if provider not in onnxruntime.get_available_providers():
+        raise RuntimeError("the CUDA-enabled ONNX Runtime is required")
+    onnxruntime.preload_dlls(directory="")
+    # ONNX Runtime can warn about its plugin probe while using the bundled CUDA provider.
+    onnxruntime.set_default_logger_severity(3)
+    engine = rapid_ocr(params={
+        **params,
+        "EngineConfig.onnxruntime.use_cuda": True,
+        "EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search": "HEURISTIC",
+    })
+    for stage in (engine.text_det, engine.text_cls, engine.text_rec):
+        if stage.session.session.get_providers()[:1] != [provider]:
+            raise RuntimeError("ONNX Runtime could not activate CUDA for all OCR stages")
+    return engine
 
 
 def run_ocr(image: Any, *, detect_text: bool = True) -> Any:
     """Select each OCR stage explicitly because RapidOCR retains its call options."""
+    global _OCR_ENGINE
+    options = dict(use_det=detect_text, use_cls=detect_text, use_rec=True)
     with _OCR_LOCK:
-        return _get_ocr_engine()(image, use_det=detect_text, use_cls=detect_text, use_rec=True)
+        try:
+            return _get_ocr_engine()(image, **options)
+        except Exception as exc:
+            if not _OCR_USING_CUDA:
+                raise
+            safe_print(f"[Warning] CUDA OCR failed ({exc}). Retrying with CPU OCR.")
+        _OCR_ENGINE = None
+        _OCR_ENGINE = _create_ocr_engine(use_cuda=False)
+        return _OCR_ENGINE(image, **options)
 
 
 @timed("ocr")

@@ -39,6 +39,17 @@ Double-click `run_master.bat` to start several instances from one window. All di
 
 Each Single Controller has its own controls, account list, and console. You can close the master while its Single Controllers keep running. When Rise of Kingdoms is installed in both editions, startup opens the Vietnamese Gamota edition.
 
+### Optional NVIDIA CUDA OCR
+
+CPU OCR is the default. To enable CUDA on a Windows source checkout, install the optional worker in a separate Python environment from the repository root. It requires a compatible NVIDIA GPU and driver.
+
+```powershell
+python -m venv .\state\cuda-venv
+.\state\cuda-venv\Scripts\python.exe -m pip install 'numpy==1.26.4' 'opencv-python==4.11.0.86' 'rapidocr==3.9.2' 'onnxruntime-gpu[cuda,cudnn]==1.30.0'
+```
+
+Open the app as usual and enable **Use NVIDIA CUDA for OCR** under **Core Farming Options** in either controller. The preference is saved for future launches and applies to the next run or diagnostic. **Check Stockpiles** exercises OCR, and the Output Console reports when CUDA is active or the worker falls back to CPU. Each CUDA worker uses additional system RAM and GPU memory. The portable release uses CPU OCR.
+
 ## Portable Windows release
 
 Extract the release ZIP completely, then run `ROKauto.exe`. Python, OCR models,
