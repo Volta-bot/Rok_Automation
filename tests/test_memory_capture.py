@@ -25,7 +25,7 @@ class MemoryCaptureTests(unittest.TestCase):
         self.game.source = MagicMock()
         self.game.screenshot_path = self.path
 
-    def test_capture_writes_latest_pixels_to_png_and_cache(self):
+    def test_capture_keeps_latest_pixels_in_memory(self):
         cv2.imwrite(str(self.path), np.zeros((720, 1280, 3), np.uint8))
         frame = np.full((1080, 1920, 3), 72, np.uint8)
         self.game.source.capture.return_value = frame
@@ -34,7 +34,7 @@ class MemoryCaptureTests(unittest.TestCase):
         self.assertEqual(load_color_frame(handle).shape, (720, 1280, 3))
         self.assertTrue(np.all(load_color_frame(handle) == 72))
         self.assertTrue(np.all(load_gray_frame(handle) == 72))
-        self.assertTrue(np.all(cv2.imread(str(self.path)) == 72))
+        self.assertTrue(np.all(cv2.imread(str(self.path)) == 0))
 
     def test_invalid_capture_reconnects_and_publishes_a_fresh_frame(self):
         self.game.source.capture.side_effect = [None, np.full((720, 1280, 3), 76, np.uint8)]
@@ -58,19 +58,24 @@ class MemoryCaptureTests(unittest.TestCase):
         for game in games:
             game.screenshot_path = Path(self.directory.name).joinpath(*game.screenshot_path.parts[-3:])
         handles = [game.screenshot() for game in games]
-        _FRAME_CACHE.clear()
         for index, handle in enumerate(handles):
+            self.assertFalse(handle.parent.exists())
             self.assertTrue(np.all(load_color_frame(handle) == 40 + index))
+        games[0].source.capture.return_value = np.full((720, 1280, 3), 80, np.uint8)
+        games[0].screenshot()
+        self.assertTrue(np.all(load_color_frame(handles[0]) == 80))
+        self.assertTrue(np.all(load_color_frame(handles[2]) == 42))
 
     def test_export_then_capture_does_not_reuse_saved_pixels(self):
         self.game.source.capture.return_value = np.full((720, 1280, 3), 40, np.uint8)
         handle = self.game.screenshot()
-        self.assertTrue(self.path.exists())
+        self.assertFalse(self.path.exists())
         save_frame(handle)
         self.assertTrue(np.all(cv2.imread(str(self.path)) == 40))
         self.game.source.capture.return_value = np.full((720, 1280, 3), 80, np.uint8)
         self.game.screenshot()
         self.assertTrue(np.all(load_color_frame(handle) == 80))
+        self.assertTrue(np.all(cv2.imread(str(self.path)) == 40))
         export = self.path.with_name("diagnostic.png")
         save_frame(handle, export)
         self.assertTrue(np.all(cv2.imread(str(export)) == 80))

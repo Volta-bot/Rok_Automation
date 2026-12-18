@@ -128,7 +128,7 @@ class NativeInterface(AdbInput):
         )
         self.screenshot_path = (screenshot_path or _screenshot_path(instance, emulator)).expanduser().resolve()
         if self.log is not None:
-            self.log(f"ADB device {self.serial}; screenshot path: {self.screenshot_path}")
+            self.log(f"ADB device {self.serial}")
         self._measure_latency()
 
     def _measure_latency(self) -> None:
@@ -165,8 +165,9 @@ class NativeInterface(AdbInput):
                     self.log(f"Screenshot failed ({exc}); reconnecting and capturing again")
                 self.reconnect()
 
+    @timed("capture")
     def screenshot(self) -> Path:
-        """Capture the emulator and store a canonical 1280x720 frame."""
+        """Capture a fresh 1280x720 frame and return its in-memory handle."""
 
         was_native = isinstance(self.source, FallbackFrameSource) and self.source.primary is not None
         started = time.perf_counter()
@@ -178,12 +179,8 @@ class NativeInterface(AdbInput):
             self.timing = replace(self.timing, capture_latency=time.perf_counter() - started)
             if self.log is not None:
                 self.log(f"Screen timeouts scaled {self.timeout_scale:.1f}x for ADB capture")
-        destination = self.screenshot_path.expanduser()
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        resolved = destination.resolve()
-        if not cv2.imwrite(str(resolved), normalized):
-            raise OSError(f"Could not save screenshot: {resolved}")
-        cache_captured_frame(resolved, normalized)
+        resolved = self.screenshot_path.expanduser().resolve()
+        cache_captured_frame(resolved, normalized, memory_only=True)
         return resolved
 
     def _capture_normalized(self):

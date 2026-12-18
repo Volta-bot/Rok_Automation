@@ -61,7 +61,12 @@ The connection SHALL normalize screenshots to 1280×720 and use the correspondin
 #### Scenario: Two connections capture frames
 
 - **WHEN** independent sessions capture screenshots, even for the same emulator instance
-- **THEN** each writes its current PNG under its own `artifacts/<family>-<index>/<session>/` directory
+- **THEN** each keeps its latest normalized frame in memory under a distinct handle without writing a routine PNG
+
+#### Scenario: A diagnostic exports a capture
+
+- **WHEN** a screenshot diagnostic requests a PNG
+- **THEN** it writes the captured frame to the requested path or the session's default `artifacts/<family>-<index>/<session>/` directory
 
 #### Scenario: A click is requested on a detected control
 
