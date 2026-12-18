@@ -74,6 +74,12 @@ The desktop app SHALL show the local signed-in Gmail registry, support adding an
 - **WHEN** the user toggles a saved Gmail's farming status while idle
 - **THEN** the app saves the farmed or pending status for that instance and refreshes the account list
 
+#### Scenario: The account list shows a shortened Gmail address
+
+- **WHEN** the local registry has a shortened Gmail address linked to a UID
+- **THEN** the app displays the address with its trailing `...` and shows the progress associated with that UID
+- **AND** the row's displayed position follows the registry's order
+
 #### Scenario: The user resets progress
 
 - **WHEN** the user resets the selected instance's Gmail run while idle

@@ -63,7 +63,23 @@ The worker SHALL use the starred list and its selected marker to traverse charac
 
 ### Requirement: Verify login transitions
 
-The worker SHALL verify the selected Gmail before submitting login and observe a loaded City or World Map before declaring the game ready after a switch.
+The worker SHALL verify the selected account using the exact Lilith account ID (UID) when available, or a complete normalized Gmail address when the UID is unavailable. It SHALL confirm the expected UID after login when known and observe a loaded City or World Map before declaring the switch complete.
+
+#### Scenario: The Gmail address is shortened in the switch menu
+
+- **WHEN** the target row shows a shortened address ending in `...` and a readable UID
+- **THEN** the worker selects the row by its exact UID and uses the visible label to check the selection in the login field
+- **AND** rows with different UIDs remain distinct when their shortened labels are identical
+
+#### Scenario: The switch target cannot be identified
+
+- **WHEN** the worker can read neither the target row's UID nor a complete Gmail address
+- **THEN** it stops the switch and reports the account it could not verify
+
+#### Scenario: The UID cannot be confirmed after login
+
+- **WHEN** the worker chose a target with a known UID and the User Center shows a different UID or the expected UID cannot be read after retries
+- **THEN** the worker stops before farming the destination account or recording a successful switch
 
 #### Scenario: The Gmail field changes during login
 
@@ -79,6 +95,11 @@ The worker SHALL verify the selected Gmail before submitting login and observe a
 
 The worker SHALL use the bottom-most available non-current account in the signed-in list for Gmail rotation and persist the starting, current, and completed identities with character progress.
 
+#### Scenario: A known UID is shown with a shortened address
+
+- **WHEN** the UID matches a saved Gmail identity even though the displayed address has changed or is shortened
+- **THEN** the worker uses that account's saved completion mark, starred character position and total, and farmed character count for the requested scope
+
 #### Scenario: A pending run is resumed
 
 - **WHEN** the worker encounters a Gmail already marked complete in the saved run
@@ -91,7 +112,7 @@ The worker SHALL use the bottom-most available non-current account in the signed
 
 #### Scenario: The completed run has readable Gmail addresses
 
-- **WHEN** a successful full farming rotation has a readable email address for each completed identity
+- **WHEN** a successful full farming rotation has a complete readable email address for each completed identity
 - **THEN** the worker attempts to remove unmatched verified entries from the local registry and keeps unmatched manual entries that have not been verified
 
 #### Scenario: A run is stopped or fails
