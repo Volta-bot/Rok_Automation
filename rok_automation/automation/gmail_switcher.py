@@ -79,6 +79,10 @@ _POPUP_FIELD_CACHE: dict[tuple[int, int], Box] = {}
 
 _EMAIL_PATTERN = re.compile(r"([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})")
 _CLIPPED_EMAIL_PATTERN = re.compile(r"([a-z0-9._%+-]+@[a-z0-9.-]*?)(?:\.{2,}|…+)$")
+# OCR can drop the ellipsis from a field clipped by the UI width, leaving
+# just the visible prefix of the domain.
+_TRUNCATED_EMAIL_PATTERN = re.compile(r"([a-z0-9._%+-]+@[a-z0-9][a-z0-9.-]*)$")
+_EMAIL_FRAGMENT_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789._%+-@")
 _UID_PATTERN = re.compile(r"u[il1|]d\W*(\d{4,})")
 _ACCOUNT_ID_PATTERN = re.compile(r"idtaikho[a-z]*\W*(\d{4,})")
 
@@ -1764,7 +1768,13 @@ def _email_text(text: str) -> str:
 
 
 def _clipped_email_prefix(text: str) -> str | None:
-    match = _CLIPPED_EMAIL_PATTERN.search(_email_text(text))
+    compact = _email_text(text)
+    match = _CLIPPED_EMAIL_PATTERN.search(compact)
+    if match:
+        return match.group(1)
+    if _EMAIL_PATTERN.search(compact):
+        return None
+    match = _TRUNCATED_EMAIL_PATTERN.search(compact)
     return match.group(1) if match else None
 
 
@@ -1791,62 +1801,113 @@ def _visible_email_labels_match(field: str, row: str | None) -> bool:
 def _merge_wrapped_email_lines(
     detections: list[tuple[str, Box, float]],
 ) -> list[tuple[str, Box, float]]:
-    """Join the OCR lines of an e-mail row that wrapped onto two lines.
+    """Join the OCR lines of an e-mail row that wrapped onto several lines.
 
-    The dropdown draws long addresses on two lines (``...@gmail`` over
-    ``.com``), and no single line then matches the e-mail pattern, so
-    that account silently disappears from the reading. A line holding
-    the left part of an address (an ``@`` with no full domain) is merged
-    with the short line directly below it when they form a valid address.
+    The dropdown draws long addresses across two or three lines: a long
+    local part can wrap before the ``@`` line, and the domain can wrap
+    again (``thanhdanhngocthach`` / ``0811200@gmail`` / ``.com``). No
+    single line matches the e-mail pattern, so without joining the whole
+    wrapped block the row reads as a different address or disappears
+    from the list and the dropdown reading alternates between frames.
     """
 
-    merged: list[tuple[str, Box, float]] = []
-    skip_next = False
     ordered = sorted(detections, key=lambda item: (item[1][1], item[1][0]))
-    for index, (text, bounds, score) in enumerate(ordered):
-        if skip_next:
-            skip_next = False
+    claimed: set[int] = set()
+    groups: dict[int, tuple[str, Box, float]] = {}
+    skipped: set[int] = set()
+
+    def lines_are_adjacent(above: Box, below: Box) -> bool:
+        gap = below[1] - (above[1] + above[3])
+        overlaps_x = (
+            below[0] < above[0] + above[2]
+            and above[0] < below[0] + below[2]
+        )
+        return (
+            0 <= gap <= max(1, min(above[3], below[3]))
+            and overlaps_x
+        )
+
+    def joined_text(first: int, last: int) -> str:
+        return "".join(_email_text(ordered[i][0]) for i in range(first, last + 1))
+
+    def is_complete_email(text: str) -> bool:
+        compact = _email_text(text)
+        return bool(
+            _EMAIL_PATTERN.search(compact)
+            or _CLIPPED_EMAIL_PATTERN.search(compact)
+        )
+
+    for index, (text, _bounds, _score) in enumerate(ordered):
+        if index in claimed:
             continue
-        candidate = _email_text(text)
+        compact = _email_text(text)
         if (
-            "@" in candidate
-            and _EMAIL_PATTERN.search(candidate) is None
-            and _clipped_email_prefix(candidate) is None
-            and index + 1 < len(ordered)
+            not _is_wrapped_email_fragment(text)
+            or "@" not in compact
+            or _EMAIL_PATTERN.search(compact) is not None
+            or _CLIPPED_EMAIL_PATTERN.search(compact) is not None
         ):
-            next_text, next_bounds, next_score = ordered[index + 1]
-            fragment = _email_text(next_text)
-            gap = next_bounds[1] - (bounds[1] + bounds[3])
-            overlaps_x = (
-                next_bounds[0] < bounds[0] + bounds[2]
-                and bounds[0] < next_bounds[0] + next_bounds[2]
-            )
+            continue
+        start = end = index
+        # A local part that wrapped above the line holding the '@'
+        # belongs to the same address.
+        while start > 0 and start - 1 not in claimed:
+            prev_text, prev_bounds, _ = ordered[start - 1]
             if (
-                0 <= gap <= max(1, bounds[3])
-                and overlaps_x
-                and fragment
-                and "@" not in fragment
-                and len(fragment) <= 6
+                "@" in _email_text(prev_text)
+                or not _is_wrapped_email_fragment(prev_text)
+                or not lines_are_adjacent(prev_bounds, ordered[start][1])
             ):
-                joined = candidate + fragment
-                if _EMAIL_PATTERN.search(joined):
-                    x1 = min(bounds[0], next_bounds[0])
-                    y1 = min(bounds[1], next_bounds[1])
-                    x2 = max(
-                        bounds[0] + bounds[2],
-                        next_bounds[0] + next_bounds[2],
-                    )
-                    y2 = max(
-                        bounds[1] + bounds[3],
-                        next_bounds[1] + next_bounds[3],
-                    )
-                    merged.append(
-                        (joined, (x1, y1, x2 - x1, y2 - y1), min(score, next_score))
-                    )
-                    skip_next = True
-                    continue
-        merged.append((text, bounds, score))
+                break
+            start -= 1
+        # A domain wrapped below the '@' line (usually a short TLD
+        # fragment such as ``.com``) finishes the address.
+        while end + 1 < len(ordered) and end + 1 not in claimed:
+            if is_complete_email(joined_text(start, end)):
+                break
+            next_text, next_bounds, _ = ordered[end + 1]
+            if (
+                not _is_wrapped_email_fragment(next_text)
+                or not lines_are_adjacent(ordered[end][1], next_bounds)
+            ):
+                break
+            end += 1
+        if end <= start:
+            continue
+        joined = joined_text(start, end)
+        if not is_complete_email(joined):
+            continue
+        x1 = min(ordered[i][1][0] for i in range(start, end + 1))
+        y1 = min(ordered[i][1][1] for i in range(start, end + 1))
+        x2 = max(
+            ordered[i][1][0] + ordered[i][1][2]
+            for i in range(start, end + 1)
+        )
+        y2 = max(
+            ordered[i][1][1] + ordered[i][1][3]
+            for i in range(start, end + 1)
+        )
+        groups[start] = (
+            joined,
+            (x1, y1, x2 - x1, y2 - y1),
+            min(ordered[i][2] for i in range(start, end + 1)),
+        )
+        claimed.update(range(start, end + 1))
+        skipped.update(range(start + 1, end + 1))
+
+    merged: list[tuple[str, Box, float]] = []
+    for index, (text, bounds, score) in enumerate(ordered):
+        if index in groups:
+            merged.append(groups[index])
+        elif index not in skipped:
+            merged.append((text, bounds, score))
     return merged
+
+
+def _is_wrapped_email_fragment(text: str) -> bool:
+    compact = _email_text(text)
+    core = compact.rstrip(".…")
+    return bool(core) and all(char in _EMAIL_FRAGMENT_CHARS for char in core)
 
 
 def _is_account_label(text: str) -> bool:

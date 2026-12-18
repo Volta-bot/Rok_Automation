@@ -327,6 +327,101 @@ class TestRedesignedGmailDropdown(unittest.TestCase):
         self.assertEqual([entry.uid for entry in screen.entries], ["1744392", "51486", None])
         self.assertEqual(screen.field_email, "first@gmail.com")
 
+    def test_merges_three_line_wrapped_email_with_its_exact_uid(self):
+        frame = np.full((712, 1275, 3), 245, dtype=np.uint8)
+        detections = (
+            ("Chuyển tài khoản", (558, 218, 159, 23), 0.99),
+            ("current@gmail.com", (475, 302, 200, 25), 0.99),
+            ("ducxuannguyen131@gmail.com", (475, 374, 200, 21), 0.99),
+            ("ID tài khoản: 1744392", (476, 406, 155, 18), 0.99),
+            # The OCR splits the last letter of the local part onto the
+            # next visual line, then wraps the domain onto a third line.
+            ("thanhdanhngocthac", (475, 452, 170, 20), 0.99),
+            ("h0811200@gmail", (475, 474, 150, 20), 0.99),
+            (".com", (475, 496, 40, 20), 0.99),
+            ("ID tài khoản: 1171782", (476, 530, 155, 18), 0.99),
+        )
+        switcher = GmailSwitcher(DummyGame(), ScreenDetector(), log=lambda _: None)
+        with patch("rok_automation.automation.gmail_switcher.read_text_detections", return_value=detections):
+            screen = switcher._read_popup(frame)
+        self.assertEqual(screen.state, "dropdown_open")
+        self.assertEqual(
+            [(entry.email, entry.uid) for entry in screen.entries],
+            [
+                ("ducxuannguyen131@gmail.com", "1744392"),
+                ("thanhdanhngocthach0811200@gmail.com", "1171782"),
+            ],
+        )
+        bottom = screen.entries[-1]
+        self.assertEqual(bottom.bounds, (475, 452, 170, 64))
+
+    def test_ocr_dropped_ellipsis_on_clipped_field_still_matches_selected_account(self):
+        frame = np.full((712, 1275, 3), 245, dtype=np.uint8)
+        detections = (
+            ("Chuyển tài khoản", (558, 218, 159, 23), 0.99),
+            ("thanhdanhngocthach0811200@g", (475, 302, 220, 25), 0.99),
+        )
+        switcher = GmailSwitcher(DummyGame(), ScreenDetector(), log=lambda _: None)
+        with patch("rok_automation.automation.gmail_switcher.read_text_detections", return_value=detections), \
+             patch.object(switcher, "_find_red_login_button", return_value=(440, 400, 312, 45)):
+            screen = switcher._read_popup(frame)
+        self.assertEqual(screen.state, "switch_popup")
+        self.assertEqual(screen.field_email, "thanhdanhngocthach0811200@g...")
+        self.assertIsNone(email_key("thanhdanhngocthach0811200@g"))
+        target = GmailIdentity(email="thanhdanhngocthach0811200@gmail.com", uid="1171782")
+        entry = _DropdownEntry(target.email, target.uid, (475, 452, 170, 64))
+        self.assertTrue(
+            switcher._selection_matches(
+                screen.field_email, target, entry, "renyasettty@gmail.com",
+            )
+        )
+
+    def test_wrapped_bottom_account_is_selected_once_then_logged_in(self):
+        frame = np.full((712, 1275, 3), 245, dtype=np.uint8)
+        dropdown_detections = (
+            ("Chuyển tài khoản", (558, 218, 159, 23), 0.99),
+            ("renyasettty@gmail.com", (475, 302, 200, 25), 0.99),
+            ("ducxuannguyen131@gmail.com", (475, 374, 200, 21), 0.99),
+            ("ID tài khoản: 1744392", (476, 406, 155, 18), 0.99),
+            ("thanhdanhngocthac", (475, 452, 170, 20), 0.99),
+            ("h0811200@gmail", (475, 474, 150, 20), 0.99),
+            (".com", (475, 496, 40, 20), 0.99),
+            ("ID tài khoản: 1171782", (476, 530, 155, 18), 0.99),
+        )
+        popup_detections = (
+            ("Chuyển tài khoản", (558, 218, 159, 23), 0.99),
+            ("thanhdanhngocthach0811200@g", (475, 302, 220, 25), 0.99),
+        )
+        switcher = GmailSwitcher(DummyGame(), ScreenDetector(), log=lambda _: None)
+        with patch("rok_automation.automation.gmail_switcher.read_text_detections",
+                   return_value=dropdown_detections), \
+             patch.object(switcher, "_find_red_login_button", return_value=(440, 400, 312, 45)):
+            dropdown = switcher._read_popup(frame)
+        with patch("rok_automation.automation.gmail_switcher.read_text_detections",
+                   return_value=popup_detections), \
+             patch.object(switcher, "_find_red_login_button", return_value=(440, 400, 312, 45)):
+            popup = switcher._read_popup(frame)
+
+        current = GmailIdentity("renyasettty@gmail.com", "32990")
+        center = _LilithScreen(state="user_center", current=current, switch_link=(260, 150, 140, 20))
+        target = GmailIdentity("thanhdanhngocthach0811200@gmail.com", "1171782")
+        rotation = GmailRotation()
+        game = switcher.game
+        with patch.object(switcher, "_capture", return_value=(Path("screen.png"), frame)), \
+             patch.object(switcher, "_read_lilith_screen",
+                          side_effect=[center, dropdown, dropdown, dropdown, popup]), \
+             patch.object(switcher, "_wait_for_state_change"), \
+             patch.object(switcher, "_wait_for_login") as wait:
+            result = switcher.switch_to_next(rotation)
+
+        self.assertEqual(result.identity, target)
+        self.assertEqual(rotation.current, target)
+        wait.assert_called_once_with(target, selected_label="thanhdanhngocthach0811200@g...")
+        self.assertEqual(
+            game.clicks,
+            [center.switch_link, (475, 452, 170, 78), popup.login_button],
+        )
+
     def test_keeps_clipped_labels_and_distinguishes_dropdown_rows_by_uid(self):
         frame = np.full((712, 1275, 3), 245, dtype=np.uint8)
         detections = (
