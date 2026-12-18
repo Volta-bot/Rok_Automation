@@ -90,6 +90,11 @@ class SearchRetryTests(unittest.TestCase):
         self.assertEqual(result[1].state, ScreenState.RESOURCE_FOUND)
         self.assertLess(elapsed, 2)
 
+    def test_delayed_result_wins_while_the_search_menu_and_map_stay_unchanged(self):
+        result, elapsed = self.run_wait(map_changed=False, result_at=1.5)
+        self.assertEqual(result[1].state, ScreenState.RESOURCE_FOUND)
+        self.assertLess(elapsed, 2)
+
     def test_loading_without_search_button_keeps_full_transition_budget(self):
         result, elapsed = self.run_wait(menu_visible=False)
         self.assertIsInstance(result, FarmingError)

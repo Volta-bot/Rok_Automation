@@ -97,6 +97,20 @@ class FastDetectionTests(unittest.TestCase):
         self.assertIsNotNone(locate(moved))
         self.assertIsNotNone(locate(moved, fast=True))
 
+    def test_fast_scan_miss_skips_other_buttons(self):
+        detector = ScreenDetector()
+        frame = np.zeros((720, 1280), np.uint8)
+        with patch("rok_automation.vision.screen.load_gray_frame", return_value=frame), \
+             patch.object(detector, "_locate_in_frame", return_value=None) as locate:
+            result = detector.detect(
+                "frame", candidate_states={ScreenState.CHAT, ScreenState.NEW_TROOPS_PROMPT},
+                expected_states=(ScreenState.NEW_TROOPS_PROMPT,), fast_only=True,
+            )
+        self.assertEqual(result.state, ScreenState.UNKNOWN)
+        locate.assert_called_once()
+        self.assertEqual(locate.call_args.args[1].name, "new_troops_button.png")
+        self.assertTrue(locate.call_args.kwargs["fast_only"])
+
     def test_transition_rescans_before_recovering_an_unexpected_screen(self):
         game = MagicMock()
         game.timing = TimingConfig()
@@ -106,12 +120,29 @@ class FastDetectionTests(unittest.TestCase):
         with patch("rok_automation.automation.controller.time.monotonic", side_effect=lambda: next(ticks)), \
              patch.object(controller.detector, "detect", return_value=city) as check:
             result = controller._wait_for_dispatch_change(
-                ScreenState.RESOURCE_FOUND, timeout=2,
+                ScreenState.RESOURCE_FOUND, timeout=0,
                 expected_states=(ScreenState.NEW_TROOPS_PROMPT,),
             )
         self.assertEqual(result[1].state, ScreenState.CITY)
-        self.assertEqual(check.call_count, 6)
-        self.assertNotIn("fast_only", check.call_args_list[-1].kwargs)
+        self.assertEqual(game.screenshot.call_count, 6)
+        self.assertEqual([call.kwargs["fast_only"] for call in check.call_args_list],
+                         [False, True, False, True, True, False])
+        self.assertGreater(game.wait.call_args.args[0], game.timing.poll_interval)
+
+    def test_march_confirmation_keeps_full_screen_checks(self):
+        game = MagicMock(timing=TimingConfig())
+        detector = MagicMock()
+        controller = FarmingController(game, detector=detector, log=lambda _: None)
+        troops = ScreenDetection(ScreenState.TROOP_COMPOSITION, 0.95, "march button still visible")
+        world = ScreenDetection(ScreenState.WORLD_MAP, 0.95, "world map")
+        detector.detect.side_effect = [troops, troops, troops, world]
+        _, result = controller._wait_for_dispatch_change(
+            ScreenState.TROOP_COMPOSITION, timeout=2, expected_states=(ScreenState.WORLD_MAP,),
+        )
+        self.assertEqual(result.state, ScreenState.WORLD_MAP)
+        for call in detector.detect.call_args_list:
+            self.assertIn(ScreenState.TROOP_COMPOSITION, call.kwargs["candidate_states"])
+            self.assertFalse(call.kwargs["fast_only"])
 
     def test_each_army_reads_a_fresh_screen_even_with_a_recent_world_frame(self):
         for age in (0.0, 2.0):

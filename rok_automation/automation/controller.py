@@ -115,7 +115,10 @@ def _can_resume_character_traversal(saved: dict | None) -> bool:
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _SEARCH_TEMPLATES = _PROJECT_ROOT / "templates/search"
 _NAVIGATION_TEMPLATES = _PROJECT_ROOT / "templates/navigation"
-_SEARCH_SETTLE_SECONDS = 0.85
+# shortcut: a late result can outlast this window, use a verified no-result signal when available.
+_SEARCH_SETTLE_SECONDS = 1.75
+_RETRY_POLL_INTERVAL = 0.12
+_FULL_SCAN_INTERVAL = 3
 _SEARCH_MENU_READY_TIMEOUT = 2.5
 _CONTROL_READY_TIMEOUT = 2.5
 _LEVEL_SETTLE_DELAY = 0.12
@@ -2089,22 +2092,37 @@ class FarmingController:
             _MAP_TRANSITION_STATES if expected_states == (ScreenState.WORLD_MAP,)
             else FARMING_SCREEN_STATES
         )
+        can_check_expected_control = any(state in _DISPATCH_BUTTONS for state in expected_states)
         for _scan in screen_scan_attempts(deadline, clock=time.monotonic):
             screenshot = self.game.screenshot()
+            poll_delay = self._transition_poll_delay(_scan)
+            fast_only = can_check_expected_control and self._use_fast_scan(_scan, deadline, poll_delay)
             detection = self.detector.detect(
                 screenshot, read_account=False, candidate_states=candidates,
                 expected_states=expected_states, context_key=self._selected_resource,
-                resource_details=resource_details,
+                resource_details=resource_details, fast_only=fast_only,
             )
             if detection.state is not ScreenState.UNKNOWN:
                 if detection.state in expected_states or detection.state in {
                     ScreenState.CHAT, ScreenState.MAILBOX, ScreenState.MARCH_QUEUE_FULL,
                 }:
                     return screenshot, detection
-                if detection.state is not clicked_state and _scan >= MIN_SCREEN_SCANS:
+                if not fast_only and detection.state is not clicked_state and _scan >= MIN_SCREEN_SCANS:
                     return screenshot, detection
-            self.game.wait(self.game.timing.poll_interval)
+            self.game.wait(poll_delay)
         return None
+
+    def _transition_poll_delay(self, scan: int) -> float:
+        interval = self.game.timing.poll_interval
+        return max(interval, _RETRY_POLL_INTERVAL) if scan >= _FULL_SCAN_INTERVAL else interval
+
+    @staticmethod
+    def _use_fast_scan(scan: int, deadline: float, poll_delay: float) -> bool:
+        # Full checks run on scans 1, 3 and 6 even if the deadline has already passed.
+        return (
+            scan > 1 and scan % _FULL_SCAN_INTERVAL != 0
+            and (scan < MIN_SCREEN_SCANS or time.monotonic() + poll_delay < deadline)
+        )
 
     @staticmethod
     def _bounds_close(
@@ -2195,30 +2213,39 @@ class FarmingController:
         unsuccessful search leaves the menu and underlying map in place.
         """
 
-        deadline = time.monotonic() + self._budget(self.game.timing.transition_timeout)
         started = time.monotonic()
+        deadline = started + self._budget(self.game.timing.transition_timeout)
+        settle_until = started + self._budget(_SEARCH_SETTLE_SECONDS)
         unchanged_frames = 0
         last_detection: ScreenDetection | None = None
 
         for _scan in screen_scan_attempts(deadline, clock=time.monotonic):
             screenshot = self.game.screenshot()
-            last_detection = self.detector.detect(
+            poll_delay = self._transition_poll_delay(_scan)
+            map_settled = unchanged_frames >= _UNCHANGED_SEARCH_FRAMES and time.monotonic() >= settle_until
+            fast_only = not map_settled and self._use_fast_scan(_scan, deadline, poll_delay)
+            detection = self.detector.detect(
                 screenshot, read_account=False, context_key=self._selected_resource,
                 candidate_states={ScreenState.RESOURCE_FOUND, ScreenState.RESOURCE_SEARCH, ScreenState.MAILBOX},
-                resource_details={ScreenState.RESOURCE_FOUND},
+                expected_states=(ScreenState.RESOURCE_FOUND,),
+                resource_details={ScreenState.RESOURCE_FOUND}, fast_only=fast_only,
             )
-            if last_detection.state is ScreenState.MAILBOX:
+            if detection.state is ScreenState.MAILBOX:
                 self._recover_search_mailbox(screenshot)
-            if last_detection.state is ScreenState.RESOURCE_FOUND:
-                return screenshot, last_detection
-            if last_detection.state is ScreenState.RESOURCE_SEARCH:
+            if detection.state is ScreenState.RESOURCE_FOUND:
+                return screenshot, detection
+            if fast_only:
+                self.game.wait(poll_delay)
+                continue
+            last_detection = detection
+            if detection.state is ScreenState.RESOURCE_SEARCH:
                 if self._map_view_changed(before_search, screenshot):
                     unchanged_frames = 0
                 else:
                     unchanged_frames += 1
 
                 if (
-                    time.monotonic() - started >= self._budget(_SEARCH_SETTLE_SECONDS)
+                    time.monotonic() >= settle_until
                     and unchanged_frames >= _UNCHANGED_SEARCH_FRAMES
                     and _scan >= MIN_SCREEN_SCANS
                 ):
@@ -2226,12 +2253,12 @@ class FarmingController:
                         ScreenState.NO_RESULT,
                         1.0,
                         "Map view unchanged after search; no resource location found",
-                        last_detection.bounds,
+                        detection.bounds,
                     )
             else:
                 unchanged_frames = 0
 
-            self.game.wait(self.game.timing.poll_interval)
+            self.game.wait(poll_delay)
 
         observed = last_detection.state.value if last_detection else "no screen"
         raise FarmingError(

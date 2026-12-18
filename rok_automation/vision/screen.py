@@ -372,10 +372,12 @@ class ScreenDetector:
         expected_states: tuple[ScreenState, ...] = (),
         context_key: Any = None,
         resource_details: AbstractSet[ScreenState] = _RESOURCE_DETAIL_STATES,
+        fast_only: bool = False,
     ) -> ScreenDetection:
         """Classify one screenshot against the requested screens.
 
         Expected states are checked first for strong matches during transitions.
+        Fast scans only check for strong expected controls and their screen guards.
         Resource details and account reads can be limited for frequent polls.
         """
 
@@ -395,7 +397,7 @@ class ScreenDetector:
         best = self._classify_screen(
             image_path, frame,
             _SCREEN_STATES if candidate_states is None else candidate_states,
-            expected_states, context_key,
+            expected_states, context_key, fast_only=fast_only,
         )
         if best.state is ScreenState.RESOURCE_SEARCH and best.bounds is not None:
             slider = best.search_slider if best.state in resource_details else None
@@ -473,6 +475,8 @@ class ScreenDetector:
         candidates: AbstractSet[ScreenState],
         expected_states: tuple[ScreenState, ...],
         context_key: Any,
+        *,
+        fast_only: bool = False,
     ) -> ScreenDetection:
         loading_score = self._match_loading_logo(frame)
         if loading_score >= 0.85:
@@ -510,7 +514,7 @@ class ScreenDetector:
                 checked[state] = (
                     self._match_search_panel(image_path, frame, context_key)
                     if state is ScreenState.RESOURCE_SEARCH
-                    else self._match_screen_button(frame, state, context_key)
+                    else self._match_screen_button(frame, state, context_key, fast_only=fast_only)
                 )
             return checked[state]
 
@@ -519,6 +523,8 @@ class ScreenDetector:
                 hit = match(state)
                 if hit is not None and hit.confidence >= _STRONG_BUTTON_CONFIDENCE:
                     return hit
+        if fast_only:
+            return ScreenDetection(ScreenState.UNKNOWN, 0.0, "expected control not yet visible")
 
         if ScreenState.CHAT in candidates:
             chat = self._locate_in_frame(
@@ -598,7 +604,7 @@ class ScreenDetector:
         return False
 
     def _match_screen_button(
-        self, frame: Any, state: ScreenState, context_key: Any,
+        self, frame: Any, state: ScreenState, context_key: Any, *, fast_only: bool = False,
     ) -> ScreenDetection | None:
         template = _TEMPLATE_BY_STATE[state]
         confidence = self.confidence_threshold
@@ -606,10 +612,12 @@ class ScreenDetector:
             confidence = max(confidence, _DISPATCH_CONFIDENCE)
         hit = self._locate_in_frame(
             frame, template.path, confidence_threshold=confidence, context_key=context_key,
+            fast_only=fast_only,
         )
         if hit is None and state is ScreenState.RESOURCE_FOUND:
             hit = self._locate_in_frame(
                 frame, _ALLIANCE_GATHER_TEMPLATE, confidence_threshold=confidence,
+                fast_only=fast_only,
             )
         if hit is not None:
             return ScreenDetection(state, hit.confidence, template.name, hit.bounds)
