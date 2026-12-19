@@ -1,4 +1,4 @@
-"""Saved farming totals and character failures shared by the worker and UI."""
+"""Saved farming totals and character reports shared by the worker and UI."""
 
 from __future__ import annotations
 
@@ -30,14 +30,18 @@ class CharacterFailure:
     gmail: GmailIdentity | None
     index: int | None
     actions: list[str]
+    restart_count: int = 0
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "name": self.name,
             "gmail": self.gmail.to_dict() if self.gmail else None,
             "index": self.index,
             "actions": self.actions,
         }
+        if self.restart_count:
+            data["restart_count"] = self.restart_count
+        return data
 
 
 @dataclass
@@ -74,6 +78,7 @@ class SessionSummary:
                     gmail=GmailIdentity.from_dict(entry.get("gmail")),
                     index=entry.get("index"),
                     actions=entry["actions"],
+                    restart_count=entry.get("restart_count", 0),
                 )
                 for entry in data.get("character_failures", [])
             ]
@@ -89,6 +94,8 @@ class SessionSummary:
                 or (failure.index is not None and type(failure.index) is not int)
                 or not isinstance(failure.actions, list)
                 or not all(isinstance(action, str) for action in failure.actions)
+                or type(failure.restart_count) is not int
+                or failure.restart_count < 0
                 for failure in failures
             ):
                 raise ValueError("Invalid target or character failure")
@@ -99,11 +106,19 @@ class SessionSummary:
 
 def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
     if failures:
-        yield "[Error] RoK character action failures:"
+        if any(failure.restart_count for failure in failures):
+            yield "[Error] RoK character action failures and restarts:"
+        else:
+            yield "[Error] RoK character action failures:"
     for number, failure in enumerate(failures, start=1):
         gmail = "unknown Gmail"
         if failure.gmail is not None:
             gmail = failure.gmail.email or failure.gmail.label()
         position = failure.index + 1 if failure.index is not None else "?"
-        actions = ", ".join(failure.actions)
-        yield f"[Error] {number}. {failure.name} - {gmail} - position {position} - Failed to {actions}"
+        details = []
+        if failure.actions:
+            details.append(f"Failed to {', '.join(failure.actions)}")
+        if failure.restart_count:
+            times = "time" if failure.restart_count == 1 else "times"
+            details.append(f"Game restart required {failure.restart_count} {times} after an unrecognized screen")
+        yield f"[Error] {number}. {failure.name} - {gmail} - position {position} - {' - '.join(details)}"

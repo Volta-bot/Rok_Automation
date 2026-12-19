@@ -18,7 +18,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
-from typing import Any
+from typing import Any, Callable
 
 from rok_automation.automation.gmail_switcher import (
     GMAIL_PROGRESS_UPDATED,
@@ -50,13 +50,17 @@ from rok_automation.game.error_screenshots import (
 )
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
+    RESTART_ROK_PREFERENCE_ENV,
     VIP_SHOP_FLAG_FILENAME,
     cuda_ocr_enabled,
+    restart_rok_enabled,
+    restart_rok_preference_path,
     set_alliance_help,
     set_city_resources,
     set_cuda_ocr_enabled,
     set_daily_rewards,
     set_forge_material,
+    set_restart_rok_enabled,
     set_vip_shop,
     vip_shop_enabled,
     set_alliance_resource,
@@ -193,33 +197,124 @@ class ModernColors:
     LOG_PLANNED = "#c084fc"
 
 
-def _settings_menu(parent: tk.Misc) -> tk.Menu:
-    menu = tk.Menu(
-        parent, tearoff=False, font=("Segoe UI", 9),
-        bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
-        activebackground=ModernColors.BG_BORDER, activeforeground=ModernColors.TEXT_PRIMARY,
-    )
-    # Keep the window's Stop and Start shortcuts outside the open menu.
-    window = str(parent.winfo_toplevel())
-    menu.bindtags(tuple(tag for tag in menu.bindtags() if tag != window))
-    return menu
+def build_settings_button(
+    parent: tk.Misc, cuda_option: tk.Variable, *, display_scale: float,
+    action_tabs: tuple[tuple[str, tuple[tuple[str, Callable[[], None]], ...]], ...] = (),
+) -> tk.Button:
+    window: tk.Toplevel | None = None
 
+    def open_settings() -> None:
+        nonlocal window
+        if window is not None and window.winfo_exists():
+            window.deiconify()
+            window.lift()
+            window.focus_set()
+            return
 
-def build_settings_button(parent: tk.Misc, cuda_option: tk.Variable) -> tk.Menubutton:
-    button = tk.Menubutton(
+        owner = parent.winfo_toplevel()
+        window = tk.Toplevel(owner)
+        window.title("ROKauto Settings")
+        window.transient(owner)
+        window.configure(bg=ModernColors.BG_DARK, padx=18, pady=16)
+        window.bind("<Escape>", lambda _event: window.destroy())
+
+        style = ttk.Style(window)
+        border = ModernColors.BG_BORDER
+        style.configure(
+            "Settings.TNotebook", background=ModernColors.BG_DARK, borderwidth=1,
+            bordercolor=border, lightcolor=border, darkcolor=border, tabmargins=(0, 0, 0, 0),
+        )
+        style.configure(
+            "Settings.TNotebook.Tab", background=ModernColors.BG_CARD_LIGHT,
+            foreground=ModernColors.TEXT_SECONDARY, font=("Segoe UI", 9), padding=(11, 7),
+            bordercolor=border, lightcolor=border, darkcolor=border,
+        )
+        style.map(
+            "Settings.TNotebook.Tab",
+            background=[("selected", ModernColors.BG_CARD)],
+            foreground=[("selected", ModernColors.TEXT_PRIMARY)],
+            lightcolor=[("selected", border), ("!selected", border)],
+            padding=[("selected", (11, 7))],
+            expand=[("selected", (0, 0, 0, 0))],
+        )
+        style.configure(
+            "Settings.TButton", background=ModernColors.BG_CARD_LIGHT, foreground=ModernColors.TEXT_PRIMARY,
+            bordercolor=border, lightcolor=border, darkcolor=border, padding=(12, 8), relief=tk.FLAT,
+            focuscolor=ModernColors.ACCENT_BLUE,
+        )
+        style.map("Settings.TButton", background=[("active", ModernColors.BG_BORDER)])
+        style.configure(
+            "Settings.TCheckbutton", background=ModernColors.BG_CARD, foreground=ModernColors.TEXT_PRIMARY,
+            indicatorbackground=ModernColors.BG_CARD_LIGHT, indicatorforeground=ModernColors.TEXT_PRIMARY,
+            upperbordercolor=ModernColors.TEXT_MUTED, lowerbordercolor=ModernColors.TEXT_MUTED,
+            focuscolor=ModernColors.ACCENT_BLUE,
+        )
+        style.map(
+            "Settings.TCheckbutton", background=[("active", ModernColors.BG_CARD)],
+            indicatorbackground=[("selected", ModernColors.ACCENT_BLUE_HOVER)],
+            foreground=[("disabled", ModernColors.TEXT_MUTED)],
+        )
+        style.configure(
+            "Settings.Description.TLabel", background=ModernColors.BG_CARD,
+            foreground=ModernColors.TEXT_SECONDARY, font=("Segoe UI", 9),
+        )
+        tabs = ttk.Notebook(window, style="Settings.TNotebook")
+        tabs.pack(fill=tk.BOTH, expand=True)
+        tabs.enable_traversal()
+
+        preferences = ttk.Frame(tabs, style="Card.TFrame", padding=(16, 16))
+        tabs.add(preferences, text="Preferences")
+        restart_option = tk.BooleanVar(window, value=restart_rok_enabled())
+        window.bind("<FocusIn>", lambda _event: restart_option.set(restart_rok_enabled()))
+
+        def save_restart_option() -> None:
+            try:
+                set_restart_rok_enabled(bool(restart_option.get()))
+            except OSError as exc:
+                restart_option.set(restart_rok_enabled())
+                messagebox.showerror("Farming recovery", str(exc), parent=window)
+
+        ttk.Checkbutton(
+            preferences, text="Restart game on unrecognized screens", variable=restart_option,
+            command=save_restart_option, style="Settings.TCheckbutton",
+        ).pack(anchor="w")
+        ttk.Label(
+            preferences, text="Resume farming on the same character after the game reloads.",
+            style="Settings.Description.TLabel",
+        ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
+        tk.Frame(preferences, bg=border, height=1).pack(fill=tk.X, pady=(0, 12))
+        portable = getattr(sys, "frozen", False)
+        ttk.Checkbutton(
+            preferences, text="Use NVIDIA CUDA for OCR", variable=cuda_option,
+            state=tk.DISABLED if portable else tk.NORMAL, style="Settings.TCheckbutton",
+            command=lambda: save_cuda_ocr_option(cuda_option, window),
+        ).pack(anchor="w")
+        ttk.Label(
+            preferences, text="The portable build uses CPU OCR." if portable else "Applies to the next run or diagnostic.",
+            style="Settings.Description.TLabel",
+        ).pack(anchor="w", padx=(22, 0), pady=(3, 0))
+
+        for tab_label, actions in action_tabs:
+            panel = ttk.Frame(tabs, style="Card.TFrame", padding=(16, 16))
+            tabs.add(panel, text=tab_label)
+            panel.columnconfigure((0, 1), weight=1, uniform="actions")
+            for index, (label, command) in enumerate(actions):
+                ttk.Button(panel, text=label, command=command, style="Settings.TButton").grid(
+                    row=index // 2, column=index % 2, sticky="ew", padx=4, pady=4,
+                )
+
+        ttk.Button(window, text="Close", command=window.destroy, style="Settings.TButton").pack(anchor="e", pady=(14, 0))
+        window.update_idletasks()
+        window.minsize(max(window.winfo_reqwidth(), round(470 * display_scale)), window.winfo_reqheight())
+        window.lift()
+        window.focus_set()
+
+    return tk.Button(
         parent, text="⚙ Settings", font=("Segoe UI", 9, "bold"), takefocus=True,
         bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
         activebackground=ModernColors.BG_BORDER, activeforeground=ModernColors.TEXT_PRIMARY,
-        bd=0, relief=tk.FLAT, cursor="hand2", padx=10, pady=2,
+        bd=0, relief=tk.FLAT, cursor="hand2", padx=10, pady=2, command=open_settings,
     )
-    menu = _settings_menu(button)
-    menu.add_checkbutton(
-        label="Use NVIDIA CUDA for OCR", variable=cuda_option,
-        state=tk.DISABLED if getattr(sys, "frozen", False) else tk.NORMAL,
-        command=lambda: save_cuda_ocr_option(cuda_option, parent.winfo_toplevel()),
-    )
-    button.config(menu=menu)
-    return button
 
 
 def _emulator_label(key: str) -> str:
@@ -477,10 +572,26 @@ class ROKAutomationApp:
             pady=2,
         )
         self.btn_help.pack(side=tk.LEFT)
-        self.settings_button = build_settings_button(controls_row, self.opt_cuda_ocr)
+        self.settings_button = build_settings_button(
+            controls_row, self.opt_cuda_ocr, display_scale=self.display_scale,
+            action_tabs=(
+                ("Quick Tools & Diagnostics", (
+                    ("Screenshot", self.run_screenshot_test),
+                    ("Detect Screen", self.run_detect_screen_test),
+                    ("Check Stockpiles", self.run_check_stockpiles),
+                    ("Skip RoK account", lambda: self.request_account_skip("rok")),
+                    ("Skip Gmail account", lambda: self.request_account_skip("gmail")),
+                )),
+                ("Test Actions", (
+                    ("Daily Rewards", self._test_daily_rewards),
+                    ("Alliance Help", self._test_alliance_help),
+                    ("City Resources", lambda: self._test_city_task(False)),
+                    ("Forge Material", lambda: self._test_city_task(True)),
+                    ("Test VIP Shop", self._test_vip_shop),
+                )),
+            ),
+        )
         self.settings_button.pack(side=tk.LEFT, padx=(6, 0))
-        settings = self.settings_button.nametowidget(self.settings_button.cget("menu"))
-        self._add_settings_actions(settings)
 
         status_box = tk.Frame(controls_row, bg=ModernColors.BG_DARK)
         status_box.pack(side=tk.RIGHT)
@@ -530,25 +641,6 @@ class ROKAutomationApp:
             pady=2,
         )
         check_btn.pack(side=tk.LEFT)
-
-    def _add_settings_actions(self, menu: tk.Menu) -> None:
-        menu.add_separator()
-        tools = _settings_menu(menu)
-        tools.add_command(label="Screenshot", command=self.run_screenshot_test)
-        tools.add_command(label="Detect Screen", command=self.run_detect_screen_test)
-        tools.add_command(label="Check Stockpiles", command=self.run_check_stockpiles)
-        tools.add_separator()
-        tools.add_command(label="Skip RoK account", command=lambda: self.request_account_skip("rok"))
-        tools.add_command(label="Skip Gmail account", command=lambda: self.request_account_skip("gmail"))
-        menu.add_cascade(label="Quick Tools & Diagnostics", menu=tools)
-
-        tests = _settings_menu(menu)
-        tests.add_command(label="Daily Rewards", command=self._test_daily_rewards)
-        tests.add_command(label="Alliance Help", command=self._test_alliance_help)
-        tests.add_command(label="City Resources", command=lambda: self._test_city_task(False))
-        tests.add_command(label="Forge Material", command=lambda: self._test_city_task(True))
-        tests.add_command(label="Test VIP Shop", command=self._test_vip_shop)
-        menu.add_cascade(label="Test Actions", menu=tests)
 
     def open_help(self, _event: tk.Event | None = None) -> None:
         """Open the guide without taking control away from the main window."""
@@ -1943,6 +2035,7 @@ class ROKAutomationApp:
         env["PYTHONUTF8"] = "1"
         env["ROK_STATE_DIR"] = str(self._state_path(".").resolve())
         env["ROK_GUI_WORKER"] = "1"
+        env[RESTART_ROK_PREFERENCE_ENV] = str(restart_rok_preference_path().resolve())
         use_cuda = bool(self.opt_cuda_ocr.get())
         env[CUDA_OCR_ENV] = "1" if use_cuda else "0"
         if use_cuda:

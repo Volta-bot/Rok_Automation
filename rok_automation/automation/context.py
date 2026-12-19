@@ -21,6 +21,7 @@ class FarmContext:
     last_error: str | None = None
     dispatched_targets: list[SearchTarget] = field(default_factory=list)
     failed_actions: list[str] = field(default_factory=list)
+    restart_count: int = 0
 
     @property
     def total_farmed_resources(self) -> dict[Resource, int]:

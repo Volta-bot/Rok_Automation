@@ -10,6 +10,7 @@ a run is going: switching it on takes effect from the next account.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from rok_automation.runtime import base_state_dir, worker_state_file
@@ -25,6 +26,8 @@ DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
 DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
 DEFAULT_ALLIANCE_HELP_FLAG_PATH = _STATE_DIR / "alliance_help.flag"
 _CUDA_OCR_PREFERENCE = _STATE_DIR / "cuda_ocr.flag"
+RESTART_ROK_PREFERENCE_ENV = "ROK_RESTART_ROK_PREFERENCE"
+_RESTART_ROK_DISABLED = _STATE_DIR / "restart_rok_disabled.flag"
 
 
 def _flag_enabled(path: Path) -> bool:
@@ -48,6 +51,19 @@ def cuda_ocr_enabled() -> bool:
 
 def set_cuda_ocr_enabled(enabled: bool) -> None:
     _set_flag(enabled, _CUDA_OCR_PREFERENCE)
+
+
+def restart_rok_preference_path() -> Path:
+    override = os.environ.get(RESTART_ROK_PREFERENCE_ENV)
+    return Path(override) if override else _RESTART_ROK_DISABLED
+
+
+def restart_rok_enabled() -> bool:
+    return not _flag_enabled(restart_rok_preference_path())
+
+
+def set_restart_rok_enabled(enabled: bool) -> None:
+    _set_flag(not enabled, restart_rok_preference_path())
 
 
 def alliance_help_enabled(path: Path | None = None) -> bool:

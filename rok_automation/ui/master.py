@@ -62,7 +62,9 @@ class MasterController:
         title_row = tk.Frame(self.root, bg=Colors.BG_DARK)
         title_row.pack(fill=tk.X)
         ttk.Label(title_row, text="Master Controller", style="Title.TLabel").pack(side=tk.LEFT)
-        self.settings_button = build_settings_button(title_row, self.options["opt_cuda_ocr"])
+        self.settings_button = build_settings_button(
+            title_row, self.options["opt_cuda_ocr"], display_scale=self.display_scale,
+        )
         self.settings_button.pack(side=tk.RIGHT)
 
         instances = self._card(expand=True)

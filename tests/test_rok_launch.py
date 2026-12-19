@@ -10,7 +10,7 @@ from unittest.mock import Mock, call, patch
 from rok_automation.game.adb import AdbError
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.emulators.mumu import MuMuFamily, MuMuInitializationError
-from rok_automation.game.rok_launch import _launch_mumu, prepare_rok_instance
+from rok_automation.game.rok_launch import _launch_mumu, prepare_rok_instance, restart_rok
 from rok_automation.vision.screen import ScreenDetection, ScreenState
 
 
@@ -130,6 +130,32 @@ class TestRoKLaunch(unittest.TestCase):
         with self.assertRaisesRegex(EmulatorError, "Android startup timed out"):
             prepare_rok_instance(self.family, self.instance, self.report)
         run.assert_not_called()
+
+    def test_restart_force_stops_only_the_active_edition_on_the_bound_device(self):
+        package = "com.lilithgame.roc.gp"
+        component = f"{package}/.MainActivity"
+        game = Mock(adb_path="adb", serial="127.0.0.1:16768")
+        with patch("rok_automation.game.rok_launch._run", side_effect=[
+            f"topResumedActivity=ActivityRecord{{123 u0 {component} t56}}".encode(),
+            component.encode(), b"", b"Status: timeout\n", b"Status: ok\n",
+        ]) as run:
+            restart_rok(game)
+
+        self.assertTrue(all(command.args[1] == game.serial for command in run.call_args_list))
+        self.assertEqual(run.call_args_list[1].args[2][-1], package)
+        self.assertEqual(run.call_args_list[2].args[2], ["shell", "am", "force-stop", package])
+        self.assertEqual([command.args[2][-1] for command in run.call_args_list[3:]], [component] * 2)
+        self.assertEqual(game.wait.call_args_list, [call(0), call(0), call(2)])
+
+    def test_restart_requires_an_unambiguous_edition_from_outside_the_game(self):
+        game = Mock(adb_path="adb", serial="127.0.0.1:16768")
+        with patch("rok_automation.game.rok_launch._run", side_effect=[
+            b"topResumedActivity=ActivityRecord{123 u0 com.android.launcher/.Home t56}",
+            b"com.rok.gp.vn/.MainActivity", b"com.lilithgame.roc.gp/.MainActivity",
+        ]) as run:
+            with self.assertRaisesRegex(EmulatorError, "which Rise of Kingdoms edition"):
+                restart_rok(game)
+        self.assertEqual(run.call_count, 3)
 
     def test_mumu_manager_targets_requested_index(self):
         manager_dir = Path("mumu") / "nx_main"

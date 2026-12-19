@@ -1,14 +1,18 @@
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, Mock, patch
 
 import cv2
 import numpy as np
 
 from rok_automation.game.screen_retry import screen_scan_attempts
 from rok_automation.game.interface import TimingConfig
+from rok_automation.game.emulators import EmulatorError
 from rok_automation.automation.controller import FarmingController, FarmingError
 from rok_automation.automation.daily_reward import DailyRewardClaimer
+from rok_automation.automation.gmail_switcher import GmailIdentity
+from rok_automation.automation.session_summary import SessionSummary
 from rok_automation.vision.screen import (
     ScreenDetection, ScreenDetector, ScreenState, cache_captured_frame, load_color_frame,
 )
@@ -86,6 +90,80 @@ class ScreenRetryTests(unittest.TestCase):
         self.assertIs(detector.detect(
             loading, read_account=False, candidate_states={ScreenState.CITY},
         ).state, ScreenState.UNKNOWN)
+
+    @patch("rok_automation.game.popups.close_extended_view", return_value=False)
+    @patch("rok_automation.game.popups.close_scout_manager", return_value=False)
+    @patch("rok_automation.game.popups.back_out_of_unknown_menu", return_value=False)
+    def test_restart_preserves_the_active_character_and_reports_before_relaunch(
+        self, back, _scout, _extended,
+    ):
+        game = MagicMock(timing=TimingConfig())
+        game.screenshot.side_effect = [Path("unknown")] * 6 + [Path("loading"), Path("city")]
+        unknown = ScreenDetection(ScreenState.UNKNOWN, 0, "unrecognized")
+        loading = ScreenDetection(ScreenState.LOADING, 0.99, "startup")
+        city = ScreenDetection(ScreenState.CITY, 0.99, "HUD")
+        detector = Mock()
+        detector.detect.side_effect = [unknown] * 6 + [loading, city]
+        with TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary.json"
+            restart = Mock()
+            controller = FarmingController(
+                game, detector=detector, restart_game=restart, session_summary_path=summary,
+                log=Mock(),
+            )
+            controller._current_gmail_for_progress = GmailIdentity(email="farm@example.com")
+            controller.context.account_name = "Farm"
+            controller.context.armies_dispatched = 2
+
+            def check_before_relaunch():
+                saved = SessionSummary.load(summary).current_run_failures[0]
+                self.assertEqual((saved.name, saved.index, saved.restart_count), ("Farm", 2, 1))
+                self.assertEqual(saved.gmail.email, "farm@example.com")
+                self.assertEqual(game.screenshot.call_count, 6)
+
+            def farm(**_):
+                self.assertEqual(controller._read_screen(), (Path("city"), city))
+                return controller.context
+
+            restart.side_effect = check_before_relaunch
+            with patch.object(controller, "_farm_account", side_effect=farm), \
+                 patch("rok_automation.automation.controller.restart_rok_enabled", return_value=True), \
+                 patch("rok_automation.automation.controller.time.monotonic", side_effect=range(0, 1000, 10)):
+                context, skip = controller._run_account_with_skip(expected_account_name="Farm", index=2)
+
+            self.assertIsNone(skip)
+            self.assertEqual(context.armies_dispatched, 2)
+            self.assertEqual(context.restart_count, 1)
+            self.assertEqual(back.call_count, 6)
+            restart.assert_called_once()
+            self.assertTrue(all(not call.kwargs["read_account"] for call in detector.detect.call_args_list))
+            controller._log_character_failures()
+            controller.log.assert_any_call(
+                "[Error] 1. Farm - farm@example.com - position 3 - "
+                "Game restart required 1 time after an unrecognized screen"
+            )
+
+    @patch("rok_automation.game.popups.close_extended_view", return_value=False)
+    @patch("rok_automation.game.popups.close_scout_manager", return_value=False)
+    @patch("rok_automation.game.popups.back_out_of_unknown_menu", return_value=False)
+    def test_restart_respects_the_preference_and_times_out_after_one_relaunch(self, *_):
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                game = MagicMock(timing=TimingConfig())
+                game.screenshot.return_value = Path("unknown")
+                detector, restart = Mock(), Mock()
+                unknown = ScreenDetection(ScreenState.UNKNOWN, 0, "unrecognized")
+                detector.detect.return_value = unknown
+                controller = FarmingController(game, detector=detector, restart_game=restart, log=lambda _: None)
+                with patch("rok_automation.automation.controller.restart_rok_enabled", return_value=enabled), \
+                     patch("rok_automation.automation.controller.time.monotonic", side_effect=range(0, 5000, 100)):
+                    if enabled:
+                        with self.assertRaisesRegex(EmulatorError, "after restarting Rise of Kingdoms"):
+                            controller._read_screen()
+                        restart.assert_called_once()
+                    else:
+                        self.assertEqual(controller._read_screen(), (Path("unknown"), unknown))
+                        restart.assert_not_called()
 
     def test_failed_campaign_menu_does_not_proceed_to_next_step(self):
         claimer = DailyRewardClaimer(MagicMock(), detector=MagicMock(), log=lambda _: None)

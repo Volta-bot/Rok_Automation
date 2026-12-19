@@ -4,6 +4,7 @@ import tempfile
 import tkinter as tk
 import unittest
 from pathlib import Path
+from tkinter import ttk
 from unittest.mock import Mock, patch
 
 import cv2
@@ -610,14 +611,16 @@ class TestVipShopDesktop(unittest.TestCase):
         self._select(1)
         self.assertTrue(self.app.opt_vip_shop.get())
 
-    def test_test_menu_runs_purchase_on_the_selected_instance_with_option_off(self):
+    def test_settings_test_runs_purchase_on_the_selected_instance_with_option_off(self):
         self._select(2)
-        button = self.app.settings_button
-        settings = button.nametowidget(button.cget("menu"))
-        actions = settings.nametowidget(settings.entrycget("Test Actions", "menu"))
+        self.app.settings_button.invoke()
+        settings = next(widget for widget in self.app.root.winfo_children() if isinstance(widget, tk.Toplevel))
+        tabs = next(widget for widget in settings.winfo_children() if isinstance(widget, ttk.Notebook))
+        actions = settings.nametowidget(next(tab for tab in tabs.tabs() if tabs.tab(tab, "text") == "Test Actions"))
+        button = next(widget for widget in actions.winfo_children() if widget.cget("text") == "Test VIP Shop")
         with patch.object(self.app, "_spawn_process") as spawn, \
              patch.object(self.app, "_run_subprocess_worker"):
-            actions.invoke("Test VIP Shop")
+            button.invoke()
         command = spawn.call_args.args[0]
         self.assertIn("--test-vip-shop", command)
         self.assertEqual(command[-2:], ["--emulator-index", "2"])

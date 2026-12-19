@@ -5,6 +5,7 @@ import time
 import tkinter as tk
 import unittest
 from pathlib import Path
+from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
@@ -62,11 +63,17 @@ class TestMasterController(unittest.TestCase):
         self.master.options["opt_forge_material"].set("Iron")
         button = self.master.settings_button
         self.assertEqual(button.cget("text"), "⚙ Settings")
-        menu = button.nametowidget(button.cget("menu"))
-        self.assertEqual(menu.entrycget(0, "label"), "Use NVIDIA CUDA for OCR")
+        button.invoke()
+        settings = next(widget for widget in self.root.winfo_children() if isinstance(widget, tk.Toplevel))
+        notebook = next(widget for widget in settings.winfo_children() if isinstance(widget, ttk.Notebook))
+        self.assertEqual(tuple(notebook.tab(tab, "text") for tab in notebook.tabs()), ("Preferences",))
+        options = settings.nametowidget(notebook.tabs()[0]).winfo_children()
+        labels = {widget.cget("text"): widget for widget in options if isinstance(widget, ttk.Checkbutton)}
+        self.assertIn("Restart game on unrecognized screens", labels)
         self.master.options["opt_cuda_ocr"].set(False)
         with patch("rok_automation.game.flags._CUDA_OCR_PREFERENCE", self.state / "cuda_ocr.flag"):
-            menu.invoke(0)
+            labels["Use NVIDIA CUDA for OCR"].invoke()
+        settings.destroy()
         self.assertTrue((self.state / "cuda_ocr.flag").is_file())
         self.master.options["opt_override_resource"].set(True)
         self.master.options["opt_override_resource_choice"].set("Stone")

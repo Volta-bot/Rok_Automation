@@ -43,6 +43,7 @@ from rok_automation.automation.session_summary import (
 from rok_automation.automation.states import FarmState
 from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopRunner
 from rok_automation.game.console import safe_print, format_log
+from rok_automation.game.emulators import EmulatorError
 from rok_automation.game.error_screenshots import ErrorScreenshots, error_screenshot_run, report_failure
 from rok_automation.game.farmed_nodes import (
     load_recent_farmed_nodes,
@@ -52,6 +53,7 @@ from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     city_resources_enabled,
     forge_material_to_produce,
+    restart_rok_enabled,
     vip_shop_enabled,
     alliance_help_enabled,
     alliance_resource_enabled,
@@ -215,6 +217,7 @@ class FarmingController:
         alliance_resource: bool = False,
         farm_resources: bool = True,
         resource_override: Resource | None = None,
+        restart_game: Callable[[], None] | None = None,
         daily_rewards_flag_path: Path | None = DEFAULT_DAILY_REWARD_FLAG_PATH,
         switch_gmail: bool = True,
         switch_rok_accounts: bool = True,
@@ -233,6 +236,7 @@ class FarmingController:
         self.alliance_resource = alliance_resource
         self.farm_resources = farm_resources
         self.resource_override = resource_override if farm_resources else None
+        self._restart_game = restart_game if farm_resources else None
         self.daily_rewards_flag_path = (
             worker_state_file(daily_rewards_flag_path)
             if daily_rewards_flag_path is DEFAULT_DAILY_REWARD_FLAG_PATH else daily_rewards_flag_path
@@ -578,7 +582,7 @@ class FarmingController:
 
         def save_failure() -> None:
             nonlocal failure
-            if not context.failed_actions:
+            if not context.failed_actions and not context.restart_count:
                 return
             name = context.account_name or account_name_without_guild(expected_account_name or "")
             updated = CharacterFailure(
@@ -586,6 +590,7 @@ class FarmingController:
                 gmail=self._current_gmail_for_progress,
                 index=index,
                 actions=list(context.failed_actions),
+                restart_count=context.restart_count,
             )
             if failure is None:
                 failure = updated
@@ -593,6 +598,7 @@ class FarmingController:
             elif updated != failure:
                 failure.name = updated.name
                 failure.actions = updated.actions
+                failure.restart_count = updated.restart_count
             else:
                 return
             self._save_session_summary()
@@ -669,7 +675,7 @@ class FarmingController:
         def record_initial_position(index, total, direction):
             if self._character_errors is not None:
                 self._character_errors.identify(index=index)
-            if context.failed_actions:
+            if context.failed_actions or context.restart_count:
                 self._character_failures[-1].index = index
                 self._save_session_summary()
             record_position(index, total, direction)
@@ -1157,6 +1163,8 @@ class FarmingController:
             self.game.tap(384, 252)
             self.game.wait(_ACTION_RETRY_DELAY)
             screenshot, detection = self._read_screen()
+            if detection.state is ScreenState.CITY:
+                screenshot, detection = self._enter_world_map(screenshot, detection)
             if detection.state is ScreenState.WORLD_MAP:
                 return screenshot, detection
             if detection.state is not ScreenState.MARCH_QUEUE_FULL:
@@ -1677,7 +1685,10 @@ class FarmingController:
         )
         popup_closes = 0
         scans = 0
+        unknown_scans = 0
         waiting_for_load = False
+        restarting = False
+        poll_delay = self.game.timing.poll_interval
         while True:
             scans += 1
             detection = self.detector.detect(
@@ -1690,6 +1701,8 @@ class FarmingController:
                     deadline = time.monotonic() + ACCOUNT_LOAD_TIMEOUT
                     self._log("RoK is loading; waiting for City or World Map")
                 if time.monotonic() >= deadline:
+                    if restarting:
+                        break
                     raise FarmingError("Timed out waiting for RoK to finish loading")
                 previous = None
                 self.game.wait(max(_ACTION_RETRY_DELAY, self.game.timing.poll_interval))
@@ -1733,23 +1746,44 @@ class FarmingController:
                     screenshot = self.game.screenshot()
                     previous = None
                     continue
-            if (
-                detection.state is not ScreenState.UNKNOWN
-                and detection.confidence >= 0.80
-            ):
-                return screenshot, detection
             stable = (
                 previous is not None
                 and previous.state is detection.state
                 and self._bounds_close(previous.bounds, detection.bounds)
             )
+            eligible = detection.state in {ScreenState.CITY, ScreenState.WORLD_MAP} if restarting else (
+                detection.state is not ScreenState.UNKNOWN
+            )
+            if eligible and (detection.confidence >= 0.80 or stable):
+                if restarting:
+                    self._log("Rise of Kingdoms is ready. Resuming farming on the current character")
+                return screenshot, detection
+            if detection.state is ScreenState.UNKNOWN:
+                unknown_scans = unknown_scans + 1 if previous and previous.state is ScreenState.UNKNOWN else 1
+            else:
+                unknown_scans = 0
             previous = detection
-            if stable and detection.state is not ScreenState.UNKNOWN:
-                return screenshot, detection
             if time.monotonic() >= deadline and scans >= MIN_SCREEN_SCANS:
-                return screenshot, detection
-            self.game.wait(self.game.timing.poll_interval)
+                if restarting:
+                    break
+                if detection.state is not ScreenState.UNKNOWN or self._restart_game is None or not restart_rok_enabled():
+                    return screenshot, detection
+                if unknown_scans >= MIN_SCREEN_SCANS:
+                    self._log("Screen is still unrecognized. Restarting Rise of Kingdoms on this emulator")
+                    self.context.restart_count += 1
+                    if self._save_current_character_failure is not None:
+                        self._save_current_character_failure()
+                    self._restart_game()
+                    self._invalidate_observations()
+                    restarting = waiting_for_load = True
+                    deadline = time.monotonic() + ACCOUNT_LOAD_TIMEOUT
+                    previous = None
+                    popup_closes = scans = 0
+                    poll_delay = max(_ACTION_RETRY_DELAY, poll_delay)
+            self.game.wait(poll_delay)
             screenshot = self.game.screenshot()
+
+        raise EmulatorError("Timed out waiting for City or World Map after restarting Rise of Kingdoms")
 
     def _press_and_wait(
         self,

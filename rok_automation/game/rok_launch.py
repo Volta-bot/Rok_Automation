@@ -17,7 +17,7 @@ from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.emulators.mumu import MuMuFamily, MuMuInitializationError
 from rok_automation.game.frame import normalize_capture
 from rok_automation.game.mumu_ads import capture_without_mumu_ad
-from rok_automation.game.native import AdbFrameSource
+from rok_automation.game.native import AdbFrameSource, NativeInterface
 from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT
 from rok_automation.vision.screen import ScreenDetector, ScreenState
 
@@ -61,18 +61,48 @@ def prepare_rok_instance(
         capture = partial(_clear_launch_ad, adb, serial, report, startup_dir / "pause.flag")
         capture()
         report("Opening Rise of Kingdoms…")
-        for delay in (*_ROK_RETRY_DELAYS, None):
-            try:
-                _start_rok(adb, serial)
-                break
-            except (AdbError, EmulatorError):
-                if delay is None:
-                    raise
-                report(f"Rise of Kingdoms launch failed. Retrying in {delay}s…")
-                time.sleep(delay)
+        _retry_rok_launch(partial(_start_rok, adb, serial), time.sleep, report)
         report("Waiting for the game…")
         _wait_for_rok_view(capture, startup_dir / "startup.png")
     return serial
+
+
+def restart_rok(game: NativeInterface) -> None:
+    """Relaunch the active game edition on the worker's existing ADB connection."""
+    adb, serial = game.adb_path, game.serial
+    game.wait(0)
+    activities = _run(adb, serial, ["shell", "dumpsys", "activity", "activities"], timeout=10)
+    resumed = [line for line in activities.decode("utf-8", "replace").splitlines()
+               if "ResumedActivity" in line]
+    foreground = next((line for line in resumed if "topResumedActivity" in line), None)
+    if foreground:
+        resumed = [foreground]
+    active = tuple(package for package in _ROK_PACKAGES if any(f"{package}/" in line for line in resumed))
+    packages = active or _ROK_PACKAGES
+    components = [component for package in packages
+                  if (component := _resolve_rok_activity(adb, serial, package))]
+    if len(components) != 1:
+        raise EmulatorError("Could not identify which Rise of Kingdoms edition to restart on this emulator.")
+
+    component = components[0]
+    game.wait(0)
+    _run(adb, serial, ["shell", "am", "force-stop", component.split("/", 1)[0]], timeout=10)
+    _retry_rok_launch(partial(_open_rok_activity, adb, serial, component), game.wait, game.log)
+
+
+def _retry_rok_launch(
+    launch: Callable[[], None], wait: Callable[[float], None], report: Callable[[str], None] | None,
+) -> None:
+    for delay in (*_ROK_RETRY_DELAYS, None):
+        try:
+            launch()
+            return
+        except (AdbError, EmulatorError):
+            if delay is None:
+                raise
+            if report is not None:
+                report(f"Rise of Kingdoms launch failed. Retrying in {delay}s…")
+            wait(delay)
 
 
 def _launch_mumu(family: MuMuFamily, index: int, port: int, report: Callable[[str], None]) -> None:
@@ -130,22 +160,24 @@ def _wait_for_rok_view(capture: Callable[[], np.ndarray], screenshot: Path) -> N
 
 def _start_rok(adb: str, serial: str) -> None:
     for package in _ROK_PACKAGES:
-        result = _run(
-            adb, serial, ["shell", "cmd", "package", "resolve-activity", "--brief", *_LAUNCHER, package],
-            timeout=10,
-        )
-        component = next(
-            (line for line in result.decode("utf-8", "replace").splitlines()
-             if line.startswith(f"{package}/")),
-            None,
-        )
+        component = _resolve_rok_activity(adb, serial, package)
         if component:
-            result = _run(
-                adb, serial, ["shell", "am", "start", "-W", *_LAUNCHER, "-n", component],
-                timeout=45,
-            )
-            output = result.decode("utf-8", "replace").strip()
-            if "Status: ok" not in output.splitlines():
-                raise EmulatorError(f"Rise of Kingdoms did not open: {output or 'no Android response'}")
+            _open_rok_activity(adb, serial, component)
             return
     raise EmulatorError("Rise of Kingdoms was not found on this emulator.")
+
+
+def _resolve_rok_activity(adb: str, serial: str, package: str) -> str | None:
+    result = _run(
+        adb, serial, ["shell", "cmd", "package", "resolve-activity", "--brief", *_LAUNCHER, package],
+        timeout=10,
+    )
+    return next((line for line in result.decode("utf-8", "replace").splitlines()
+                 if line.startswith(f"{package}/")), None)
+
+
+def _open_rok_activity(adb: str, serial: str, component: str) -> None:
+    result = _run(adb, serial, ["shell", "am", "start", "-W", *_LAUNCHER, "-n", component], timeout=45)
+    output = result.decode("utf-8", "replace").strip()
+    if "Status: ok" not in output.splitlines():
+        raise EmulatorError(f"Rise of Kingdoms did not open: {output or 'no Android response'}")

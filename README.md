@@ -48,7 +48,7 @@ python -m venv .\state\cuda-venv
 .\state\cuda-venv\Scripts\python.exe -m pip install 'numpy==1.26.4' 'opencv-python==4.11.0.86' 'rapidocr==3.9.2' 'onnxruntime-gpu[cuda,cudnn]==1.30.0'
 ```
 
-Open the app as usual and choose **⚙ Settings → Use NVIDIA CUDA for OCR** in either controller. The preference is saved for future launches and applies to the next run or diagnostic. **Check Stockpiles** exercises OCR, and the Output Console reports when CUDA is active or the worker falls back to CPU. Each CUDA worker uses additional system RAM and GPU memory. The portable release uses CPU OCR.
+Open the app as usual and choose **⚙ Settings → Preferences → Use NVIDIA CUDA for OCR** in either controller. The preference is saved for future launches and applies to the next run or diagnostic. **Check Stockpiles** exercises OCR, and the Output Console reports when CUDA is active or the worker falls back to CPU. Each CUDA worker uses additional system RAM and GPU memory. The portable release uses CPU OCR.
 
 ## Portable Windows release
 

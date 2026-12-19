@@ -490,12 +490,15 @@ def _run_game_command(game, args) -> int:
         return 0 if success else 1
 
     if args.farm or args.account_tasks_only:
+        from rok_automation.game.rok_launch import restart_rok
+
         try:
             controller = FarmingController(
                 game,
                 daily_rewards=args.daily_reward,
                 alliance_resource=args.alliance_resource,
                 farm_resources=args.farm,
+                restart_game=lambda: restart_rok(game),
                 resource_override=Resource(args.resource_override.title()) if args.resource_override else None,
                 switch_gmail=not args.no_switch_gmail,
                 switch_rok_accounts=not args.current_rok_only,

@@ -231,7 +231,8 @@ class UnknownMenuTests(unittest.TestCase):
     def test_recovery_recaptures_and_detects_again(self, _close_extended):
         game = MagicMock(timing=TimingConfig())
         game.screenshot.side_effect = [Path("event"), Path("world")]
-        controller = FarmingController(game, log=lambda _: None)
+        restart = MagicMock()
+        controller = FarmingController(game, restart_game=restart, log=lambda _: None)
         unknown = ScreenDetection(ScreenState.UNKNOWN, 0.0, "event menu")
         world = ScreenDetection(ScreenState.WORLD_MAP, 0.95, "search button")
         with patch.object(controller.detector, "detect", side_effect=[unknown, world]) as classify, patch(
@@ -241,6 +242,7 @@ class UnknownMenuTests(unittest.TestCase):
         ) as back:
             self.assertEqual(controller._read_screen(), (Path("world"), world))
         back.assert_called_once()
+        restart.assert_not_called()
         self.assertEqual(classify.call_args_list[1].args[0], Path("world"))
 
     @patch("rok_automation.game.popups.close_extended_view", return_value=False)

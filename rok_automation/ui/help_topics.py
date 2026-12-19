@@ -29,7 +29,7 @@ HELP_TOPICS = (
             (
                 "Use NVIDIA CUDA for OCR",
                 "The source app can use a compatible NVIDIA GPU for OCR. Set up the separate CUDA "
-                "worker described in README.md, then check the option in the gear Settings menu. "
+                "worker described in README.md, then check the option in Settings → Preferences. "
                 "It applies to the next run or diagnostic. The Output Console reports the active "
                 "backend, and ROKauto uses CPU OCR if CUDA is unavailable.",
             ),
@@ -38,6 +38,13 @@ HELP_TOPICS = (
     (
         "Run Controls",
         (
+            (
+                "Restart game on unrecognized screens",
+                "This is on by default in Settings → Preferences. If farming stays stuck after "
+                "rescanning and trying to close the popup, ROKauto restarts the game on that "
+                "emulator and resumes on the same character once City or World Map returns. "
+                "The run summary lists the characters that required a restart.",
+            ),
             (
                 "Start Automation (F5)",
                 "The two switching options set the scope for farming and optional routines. "

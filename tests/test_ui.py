@@ -11,6 +11,7 @@ from pathlib import Path
 from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
+from rok_automation.game.flags import RESTART_ROK_PREFERENCE_ENV, restart_rok_enabled
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.runtime import CUDA_OCR_ENV
@@ -206,29 +207,61 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(self.app.btn_start.cget("state"), tk.NORMAL)
         self.assertEqual(self.app.btn_stop.cget("state"), tk.DISABLED)
 
-    def test_settings_menu_saves_and_clears_the_cuda_preference(self):
+    def _settings_window(self):
+        button = self.app.settings_button
+        button.invoke()
+        window = next(widget for widget in self.root.winfo_children()
+                      if isinstance(widget, tk.Toplevel) and widget.title() == "ROKauto Settings")
+        self.addCleanup(lambda: window.destroy() if window.winfo_exists() else None)
+        return window
+
+    def _settings_tab(self, label):
+        window = self._settings_window()
+        tabs = next(widget for widget in window.winfo_children() if isinstance(widget, ttk.Notebook))
+        return window.nametowidget(next(tab for tab in tabs.tabs() if tabs.tab(tab, "text") == label))
+
+    def _settings_control(self, tab, label):
+        return next(widget for widget in self._settings_tab(tab).winfo_children()
+                    if isinstance(widget, (ttk.Button, ttk.Checkbutton)) and widget.cget("text") == label)
+
+    def test_settings_window_saves_and_clears_the_cuda_preference(self):
         button = self.app.settings_button
         self.assertEqual(button.cget("text"), "⚙ Settings")
         self.assertIs(button.master, self.app.btn_help.master)
-        menu = button.nametowidget(button.cget("menu"))
-        self.assertNotIn(str(self.root), menu.bindtags())
-        self.assertEqual(menu.type(0), "checkbutton")
-        self.assertEqual(menu.entrycget(0, "label"), "Use NVIDIA CUDA for OCR")
+        window = self._settings_window()
+        self.assertIs(self._settings_window(), window)
+        self.assertEqual(str(window.transient()), str(self.root))
+        self.assertTrue(window.bind("<Escape>"))
+        option = self._settings_control("Preferences", "Use NVIDIA CUDA for OCR")
         with tempfile.TemporaryDirectory() as directory, patch(
             "rok_automation.game.flags._CUDA_OCR_PREFERENCE", Path(directory) / "cuda_ocr.flag",
         ):
             self.app.opt_cuda_ocr.set(False)
-            menu.invoke(0)
+            option.invoke()
             self.assertTrue(self.app.opt_cuda_ocr.get())
             self.assertTrue(create_farming_options(self.root)["opt_cuda_ocr"].get())
-            menu.invoke(0)
+            option.invoke()
             self.assertFalse(self.app.opt_cuda_ocr.get())
             self.assertFalse(create_farming_options(self.root)["opt_cuda_ocr"].get())
 
-    def _settings_submenu(self, label):
-        button = self.app.settings_button
-        menu = button.nametowidget(button.cget("menu"))
-        return menu.nametowidget(menu.entrycget(label, "menu"))
+    def test_restart_preference_defaults_on_and_is_shared_with_the_worker(self):
+        self.app._instance_index = 1
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "rok_automation.game.flags._RESTART_ROK_DISABLED", Path(directory) / "restart_rok_disabled.flag",
+        ) as path:
+            self.assertTrue(restart_rok_enabled())
+            option = self._settings_control("Preferences", "Restart game on unrecognized screens")
+            self.assertIn("selected", option.state())
+            option.invoke()
+            self.assertFalse(restart_rok_enabled())
+            with patch("rok_automation.ui.app.subprocess.Popen") as spawn:
+                self.app._spawn_process(["worker.exe", "--farm"])
+            self.assertEqual(spawn.call_args.kwargs["env"][RESTART_ROK_PREFERENCE_ENV], str(path.resolve()))
+            self._settings_window().destroy()
+            option = self._settings_control("Preferences", "Restart game on unrecognized screens")
+            self.assertNotIn("selected", option.state())
+            option.invoke()
+            self.assertTrue(restart_rok_enabled())
 
     def test_settings_lists_the_quick_tools_and_test_actions(self):
         cases = (
@@ -238,11 +271,8 @@ class TestROKAutomationApp(unittest.TestCase):
             ("Test Actions", ("Daily Rewards", "Alliance Help", "City Resources", "Forge Material", "Test VIP Shop")),
         )
         for label, expected in cases:
-            menu = self._settings_submenu(label)
-            self.assertEqual(tuple(
-                menu.entrycget(index, "label") for index in range(menu.index("end") + 1)
-                if menu.type(index) == "command"
-            ), expected)
+            panel = self._settings_tab(label)
+            self.assertEqual(tuple(widget.cget("text") for widget in panel.winfo_children()), expected)
         self.assertFalse(hasattr(self.app, "opt_train_troops"))
 
     def test_resource_override_is_last_and_matches_the_other_core_checkboxes(self):
@@ -349,7 +379,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertIn("Collect Daily Rewards set to ENABLED", content)
 
         with patch.object(self.app, "_launch_utility_command") as start:
-            self._settings_submenu("Test Actions").invoke("Daily Rewards")
+            self._settings_control("Test Actions", "Daily Rewards").invoke()
         self.assertIn("--daily-reward-only", start.call_args.args[0])
 
     def test_the_daily_reward_toggle_never_touches_the_real_flag(self) -> None:
@@ -516,12 +546,11 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertNotIn("--resource-override", command)
         resources.assert_called_once_with(True, self.app._state_path("city_resources.flag"))
 
-    def test_city_task_menu_entries_run_independently(self) -> None:
+    def test_city_task_settings_buttons_run_independently(self) -> None:
         self.app.opt_forge_material.set("Iron")
-        menu = self._settings_submenu("Test Actions")
         with patch.object(self.app, "_launch_utility_command") as launch:
-            menu.invoke("City Resources")
-            menu.invoke("Forge Material")
+            self._settings_control("Test Actions", "City Resources").invoke()
+            self._settings_control("Test Actions", "Forge Material").invoke()
         self.assertIn("--test-city-resources", launch.call_args_list[0].args[0])
         forge_command = launch.call_args_list[1].args[0]
         self.assertEqual(forge_command[-2:], ["--test-forge-material", "Iron"])
@@ -545,7 +574,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.app._instance_index = 1
         with patch.object(self.app, "_spawn_process") as spawn, \
              patch.object(self.app, "_run_subprocess_worker"):
-            self._settings_submenu("Test Actions").invoke("Alliance Help")
+            self._settings_control("Test Actions", "Alliance Help").invoke()
         command = spawn.call_args.args[0]
         self.assertIn("--test-alliance-help", command)
         self.assertEqual(command[-2:], ["--emulator-index", "1"])
@@ -583,6 +612,7 @@ class TestROKAutomationApp(unittest.TestCase):
                     "gmail": {"email": "farm@example.com"},
                     "index": 1,
                     "actions": ["Auto Forge Material", "Collect City Resources"],
+                    "restart_count": 2,
                 }],
             }), encoding="utf-8")
             self.app.session_summary_path = path
@@ -598,6 +628,7 @@ class TestROKAutomationApp(unittest.TestCase):
                 "Farm - farm@example.com - position 2 - Failed to Auto Forge Material, Collect City Resources",
                 self.app.txt_console.get("1.0", tk.END),
             )
+            self.assertIn("Game restart required 2 times", self.app.txt_console.get("1.0", tk.END))
 
     def test_stop_does_not_show_marches_or_failures_from_a_completed_run(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -653,10 +684,10 @@ class TestROKAutomationApp(unittest.TestCase):
         from rok_automation.ui.app import hide_console_window
         hide_console_window()  # Should not raise
 
-    def test_check_stockpiles_menu_item_launches_the_cli(self) -> None:
+    def test_check_stockpiles_settings_button_launches_the_cli(self) -> None:
         self.app.clear_console()
         with patch.object(self.app, "_start_worker") as mock_start:
-            self._settings_submenu("Quick Tools & Diagnostics").invoke("Check Stockpiles")
+            self._settings_control("Quick Tools & Diagnostics", "Check Stockpiles").invoke()
 
         mock_start.assert_called_once()
         cmd = mock_start.call_args[0][0]
@@ -680,7 +711,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.app._active_gmail_switch = True
         with patch("rok_automation.ui.app.request_skip") as skip, \
              patch.object(self.app, "toggle_pause") as resume:
-            self._settings_submenu("Quick Tools & Diagnostics").invoke("Skip Gmail account")
+            self._settings_control("Quick Tools & Diagnostics", "Skip Gmail account").invoke()
         skip.assert_called_once_with("gmail", self.app._state_path("skip_account.flag"))
         resume.assert_called_once_with()
 
