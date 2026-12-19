@@ -1773,6 +1773,7 @@ class FarmingController:
                     self.context.restart_count += 1
                     if self._save_current_character_failure is not None:
                         self._save_current_character_failure()
+                    report_failure(self.game, "unknown screen restart", screenshot=screenshot, log=self._log)
                     self._restart_game()
                     self._invalidate_observations()
                     restarting = waiting_for_load = True

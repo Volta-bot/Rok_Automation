@@ -28,9 +28,10 @@ _active: ContextVar[ErrorScreenshots | None] = ContextVar("error_screenshots", d
 _run: ContextVar[_ErrorRun | None] = ContextVar("error_screenshot_run", default=None)
 RUN_STARTED_AT_ENV = "ROK_RUN_STARTED_AT"
 ERROR_PNG_FLAG_FILENAME = "error_png.flag"
-_ADDITIONAL_OPTION_ERRORS = frozenset({
+_ERROR_PNG_KINDS = frozenset({
     "daily rewards", "vip rewards", "campaign rewards", "reward exit",
     "city res", "city zoom", "forge", "vip shop", "alliance help",
+    "unknown screen restart",
 })
 
 
@@ -176,7 +177,7 @@ class ErrorScreenshots:
                 self.log(f"[Error] Could not update error PNG name ({exc})")
 
     def save(self, kind: str, screenshot: Path | None = None, *, reason: str | None = None) -> Path | None:
-        if kind not in _ADDITIONAL_OPTION_ERRORS or not error_png_enabled():
+        if kind not in _ERROR_PNG_KINDS or not error_png_enabled():
             return None
         frame = None
         for source in (screenshot, getattr(self.game, "screenshot_path", None)):

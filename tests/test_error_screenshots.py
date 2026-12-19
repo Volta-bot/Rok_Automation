@@ -11,14 +11,16 @@ import numpy as np
 
 from rok_automation.__main__ import main
 from rok_automation.automation.city_tasks import CityTaskRunner
+from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.vip_shop import VipShopResult
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.error_screenshots import (
     ERROR_PNG_FLAG_FILENAME, RUN_STARTED_AT_ENV, ErrorScreenshots,
     error_screenshot_run, report_failure, set_error_png_enabled,
 )
+from rok_automation.game.interface import TimingConfig
 from rok_automation.ui.app import ADDITIONAL_FARMING_OPTIONS, ROKAutomationApp, create_farming_options
-from rok_automation.vision.screen import TemplateHit, cache_captured_frame
+from rok_automation.vision.screen import ScreenDetection, ScreenState, TemplateHit, cache_captured_frame
 
 
 class TestErrorScreenshots(unittest.TestCase):
@@ -107,6 +109,46 @@ class TestErrorScreenshots(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.assertIsNone(errors.save(kind))
         self.assertFalse((self.root / "error").exists())
+
+    @patch("rok_automation.game.popups.close_extended_view", return_value=False)
+    @patch("rok_automation.game.popups.close_scout_manager", return_value=False)
+    @patch("rok_automation.game.popups.back_out_of_unknown_menu", return_value=False)
+    def test_automatic_restart_saves_the_original_frame_only_when_enabled(self, *_):
+        live = self.root / "live.png"
+        game = Mock(instance=EmulatorInstance(2, "Test"), screenshot_path=live, timing=TimingConfig())
+        game.screenshot.return_value = live
+        frame = np.full((8, 10, 3), 88, dtype=np.uint8)
+        city = ScreenDetection(ScreenState.CITY, 0.99, "HUD")
+        path = (self.root / "error" / "emulator-2" / self.folder_name
+                / "unknown screen restart - Farm - 3 - farm@example.test.png")
+
+        for enabled in (False, True):
+            with self.subTest(save_error_pngs=enabled):
+                set_error_png_enabled(enabled, self.flag)
+                cache_captured_frame(live, frame, memory_only=True)
+                detector = Mock()
+                detector.detect.return_value = ScreenDetection(ScreenState.UNKNOWN, 0, "unrecognized")
+
+                def restart():
+                    self.assertEqual(path.is_file(), enabled)
+                    cache_captured_frame(live, np.zeros_like(frame), memory_only=True)
+                    detector.detect.return_value = city
+
+                controller = FarmingController(game, detector=detector, restart_game=Mock(side_effect=restart),
+                                               log=self.log)
+                with error_screenshot_run(self.started_at), \
+                     patch("rok_automation.automation.controller.restart_rok_enabled", return_value=True), \
+                     patch("rok_automation.automation.controller.time.monotonic", side_effect=range(0, 1000, 10)):
+                    errors = ErrorScreenshots(game, self.log)
+                    errors.identify(account="Farm", index=2, gmail="farm@example.test")
+                    with errors.activate():
+                        self.assertEqual(controller._read_screen(), (live, city))
+
+                if enabled:
+                    self.assertEqual(list(path.parent.glob("*.png")), [path])
+                    np.testing.assert_array_equal(cv2.imread(str(path)), frame)
+                else:
+                    self.assertFalse((self.root / "error").exists())
 
     def test_controller_toggle_changes_what_the_running_worker_saves(self):
         options = create_farming_options(tk.Tcl())
