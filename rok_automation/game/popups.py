@@ -77,10 +77,13 @@ def close_extended_view(
 def locate_unknown_menu_control(
     detector: ScreenDetector, screenshot: Path, *, close_only: bool = False,
 ) -> tuple[str, TemplateHit] | None:
-    """Find a verified Back arrow or X on an unrecognized screen."""
+    """Find a verified decline or close control on an unrecognized screen."""
     frame = load_gray_frame(screenshot)
     if frame is None:
         return None
+    decline = detector.locate_confirmation_decline(screenshot, frame)
+    if isinstance(decline, TemplateHit):
+        return "Không button", decline
     frame_height, frame_width = frame.shape[:2]
     for template, confidence in _UNKNOWN_MENU_CLOSE_TEMPLATES:
         hit = detector.locate_template(
@@ -122,7 +125,7 @@ def back_out_of_unknown_menu(
     game: GameInterface, detector: ScreenDetector, screenshot: Path,
     *, log: Callable[[str], None],
 ) -> bool:
-    """Tap a matched Back arrow or X, including the inset panel header."""
+    """Dismiss an unrecognized menu using its verified exit control."""
     control = locate_unknown_menu_control(detector, screenshot)
     if control is None:
         return False

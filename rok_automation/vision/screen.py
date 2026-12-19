@@ -189,6 +189,7 @@ _TEMPLATE_ROIS: dict[str, tuple[float, float, float, float]] = {
     "chat_close_chevron.png": (0.53, 0.44, 0.60, 0.56),
     "unknown_menu_close_gold.png": (0.00, 0.00, 1.00, 0.12),
     "unknown_menu_close_light.png": (0.00, 0.00, 1.00, 0.12),
+    "confirmation_no.png": (0.13, 0.50, 0.51, 0.91),
     "scout_manager_title.png": (0.20, 0.00, 0.80, 0.20),
     "scout_manager_close.png": (0.80, 0.00, 1.00, 0.18),
     "world_search_button.png": (0.00, 0.56, 0.16, 0.88),
@@ -483,6 +484,9 @@ class ScreenDetector:
             if ScreenState.LOADING in candidates:
                 return ScreenDetection(ScreenState.LOADING, loading_score, "RoK loading logo")
             return ScreenDetection(ScreenState.UNKNOWN, 0.0, "RoK loading logo")
+
+        if self.locate_confirmation_decline(image_path, frame) is not None:
+            return ScreenDetection(ScreenState.UNKNOWN, 0.0, "Có/Không confirmation dialog")
 
         if candidates & {ScreenState.MARCH_QUEUE_FULL, ScreenState.WORLD_MAP}:
             queue_header = self._match_march_queue_header(frame)
@@ -874,6 +878,45 @@ class ScreenDetector:
             minimum_scale=minimum_scale,
             refine_scale=refine_scale,
         )
+
+    @classmethod
+    def locate_confirmation_decline(cls, image_path: Path, frame: Any) -> TemplateHit | None:
+        """Find Không after verifying the aligned Có label at the same scale."""
+        color = load_color_frame(image_path)
+        if color is None or color.ndim != 3 or color.shape[2] != 3:
+            return None
+        frame_height, frame_width = frame.shape[:2]
+        # Check the button colors sparsely before searching for the labels.
+        top, bottom = round(frame_height * 0.50), round(frame_height * 0.91)
+        middle = frame_width // 2
+        red_area = color[top:bottom:8, round(frame_width * 0.13):middle:8]
+        cyan_area = color[top:bottom:8, middle:round(frame_width * 0.86):8]
+        if not red_area.size or not cyan_area.size:
+            return None
+        red = cv2.inRange(red_area, (0, 0, 130), (120, 145, 255))
+        cyan = cv2.inRange(cyan_area, (130, 95, 0), (255, 255, 115))
+        if not np.any((np.count_nonzero(red, axis=1) >= 6) & (np.count_nonzero(cyan, axis=1) >= 6)):
+            return None
+
+        decline = cls._locate_in_frame(
+            frame, _NAVIGATION / "confirmation_no.png",
+            confidence_threshold=0.86, minimum_scale=0.50, refine_scale=True,
+        )
+        if decline is None:
+            return None
+
+        x, y, width, height = decline.bounds
+        top = max(0, y - round(height * 0.2))
+        bottom = min(frame_height, y + height + round(height * 0.2))
+        # The two templates have the same size. Limit Có to the row to the right of Không.
+        left = max((frame_width - width) // 2, x + round(width * 1.8))
+        right = min(frame_width, x + round(width * 3.4) + width)
+        template = _load_gray_template(_NAVIGATION / "confirmation_yes.png")
+        step = round(100 * width / template.shape[1])
+        score, _ = cls._match_at_scale(frame[top:bottom, left:right], template, step)
+        if score < 0.85:
+            return None
+        return TemplateHit(min(decline.confidence, score), decline.bounds)
 
     @classmethod
     def locate_top_right_close_x(cls, frame: Any, template_paths: tuple[Path, ...]) -> TemplateHit | None:

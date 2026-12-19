@@ -417,10 +417,11 @@ def _run_game_command(game, args) -> int:
                 f"(confidence={detection.confidence:.3f}, evidence={detection.evidence})"
             )
             if close_control is not None:
-                _, hit = close_control
+                label, hit = close_control
+                control_name = "Close X" if label == "X button" else label
                 x, y, width, height = hit.bounds
                 print(
-                    f"Close X detected at ({x + width // 2}, {y + height // 2}) "
+                    f"{control_name} detected at ({x + width // 2}, {y + height // 2}) "
                     f"(confidence={hit.confidence:.3f})"
                 )
             if detection.state.value == "world_map":

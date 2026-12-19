@@ -18,9 +18,10 @@ from rok_automation.vision.screen import ScreenDetection, ScreenDetector, Screen
 
 
 class UnknownMenuTests(unittest.TestCase):
-    def test_diagnostic_reports_inset_x_without_clicking(self):
+    def test_diagnostic_reports_modal_exit_without_clicking(self):
         fixtures = Path(__file__).parent / "fixtures"
         panel = fixtures / "unknown_menu_inset_close.png"
+        confirmation = fixtures / "unknown_menu_confirmation.png"
         city = fixtures / "forge_bone_stacked.png"
         back_corner = cv2.imread(str(fixtures / "unknown_menu_back.png"))
         frame = np.full((720, 1280, 3), 120, np.uint8)
@@ -29,8 +30,11 @@ class UnknownMenuTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             back_only = Path(directory) / "back_only.png"
             cv2.imwrite(str(back_only), frame)
-            for screenshot, expected_state, expected_close in (
-                (panel, "unknown", True), (back_only, "unknown", False), (city, "city", False),
+            for screenshot, expected_state, expected_exit in (
+                (panel, "unknown", r"Close X detected at \(10\d\d, \d+\) \(confidence=0\.\d{3}\)"),
+                (confirmation, "unknown", r"Không button detected at \(18\d, 31\d\)"),
+                (back_only, "unknown", None),
+                (city, "city", None),
             ):
                 with self.subTest(screenshot=screenshot.name):
                     game = MagicMock(screenshot_path=screenshot)
@@ -42,12 +46,59 @@ class UnknownMenuTests(unittest.TestCase):
                         self.assertEqual(main(), 0)
                     lines = [call.args[0] for call in output.call_args_list]
                     self.assertTrue(any(line.startswith(f"Screen: {expected_state} ") for line in lines))
-                    reported = [line for line in lines if line.startswith("Close X detected")]
-                    if expected_close:
+                    reported = [line for line in lines if line.startswith(("Close X detected", "Không button detected"))]
+                    if expected_exit:
                         self.assertEqual(len(reported), 1)
-                        self.assertRegex(reported[0], r"Close X detected at \(10\d\d, \d+\) \(confidence=0\.\d{3}\)")
+                        self.assertRegex(reported[0], expected_exit)
                     else:
                         self.assertFalse(reported)
+                    game.click.assert_not_called()
+
+    def test_farming_declines_the_confirmation_and_rescans_city(self):
+        fixtures = Path(__file__).parent / "fixtures"
+        popup = cv2.imread(str(fixtures / "unknown_menu_confirmation.png"))
+        city = fixtures / "forge_bone_stacked.png"
+        background = cv2.convertScaleAbs(cv2.imread(str(city)), alpha=0.25)
+        with tempfile.TemporaryDirectory() as directory:
+            for scale in (0.8, 1.28):
+                with self.subTest(scale=scale):
+                    modal = cv2.resize(popup, None, fx=scale, fy=scale)
+                    height, width = modal.shape[:2]
+                    left, top = (1280 - width) // 2, (720 - height) // 2
+                    frame = background.copy()
+                    frame[top:top + height, left:left + width] = modal
+                    screenshot = Path(directory) / f"confirmation_{scale}.png"
+                    cv2.imwrite(str(screenshot), frame)
+
+                    game = MagicMock(timing=TimingConfig())
+                    game.screenshot.side_effect = [screenshot, city]
+                    restart = MagicMock()
+                    controller = FarmingController(game, restart_game=restart, log=lambda _: None)
+                    shot, detection = controller._read_screen()
+
+                    self.assertEqual(shot, city)
+                    self.assertIs(detection.state, ScreenState.CITY)
+                    restart.assert_not_called()
+                    game.click.assert_called_once()
+                    (x, y, w, h), clicked_frame = game.click.call_args.args
+                    self.assertEqual(clicked_frame, screenshot)
+                    self.assertAlmostEqual(x + w / 2, left + 180 * scale, delta=5)
+                    self.assertAlmostEqual(y + h / 2, top + 314 * scale, delta=5)
+
+    def test_confirmation_recovery_requires_both_button_labels(self):
+        fixture = Path(__file__).parent / "fixtures" / "unknown_menu_confirmation.png"
+        popup = cv2.imread(str(fixture))
+        with tempfile.TemporaryDirectory() as directory:
+            for left, right in ((126, 234), (391, 499)):
+                with self.subTest(removed_label_x=left):
+                    frame = popup.copy()
+                    frame[295:332, left:right] = popup[295:332, left:left + 1]
+                    screenshot = Path(directory) / f"single_button_{left}.png"
+                    cv2.imwrite(str(screenshot), frame)
+                    game = MagicMock()
+                    self.assertFalse(back_out_of_unknown_menu(
+                        game, ScreenDetector(), screenshot, log=lambda _: None,
+                    ))
                     game.click.assert_not_called()
 
     def test_inset_gold_mine_close_recovers_and_rescans_city(self):

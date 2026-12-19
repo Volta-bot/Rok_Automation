@@ -15,6 +15,12 @@ Automatic restart SHALL default to enabled for resource farming. After the norma
 - **WHEN** a rescan or a verified popup dismissal identifies the screen
 - **THEN** the worker continues without a game restart
 
+#### Scenario: A confirmation dialog interrupts farming
+
+- **WHEN** a dialog with a verified **Không** and **Có** pair covers the game
+- **THEN** the detector treats the dialog as an unrecognized screen for recovery
+- **AND** recovery taps **Không** and checks a fresh screenshot before considering a restart
+
 #### Scenario: Automatic restart is disabled
 
 - **WHEN** the user disables automatic restart
