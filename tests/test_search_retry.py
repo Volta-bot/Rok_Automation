@@ -137,6 +137,19 @@ class SearchRetryTests(unittest.TestCase):
                         ), (shot, city))
                 game.click.assert_not_called()
 
+    def test_search_tap_uses_search_button_already_detected_on_current_frame(self):
+        shot = Path("world.png")
+        world = ScreenDetection(ScreenState.WORLD_MAP, .95, "search button", (30, 520, 45, 45))
+        game, detector = MagicMock(timing=TimingConfig()), MagicMock()
+        controller = FarmingController(game, detector=detector, log=lambda _: None)
+        with patch.object(controller, "_wait_for_dispatch_change", return_value=None):
+            controller._press_and_wait(
+                shot, world, Path("world_search_button.png"), confidence_threshold=.78,
+            )
+        game.click.assert_called_once_with(world.bounds, shot)
+        game.screenshot.assert_not_called()
+        detector.detect.assert_not_called()
+
     def test_city_to_world_retries_after_first_tap_does_not_change_screen(self):
         first, retry, landed = map(Path, ("city.png", "city-again.png", "world.png"))
         city = ScreenDetection(ScreenState.CITY, 0.99, "city map button")

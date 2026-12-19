@@ -1799,12 +1799,17 @@ class FarmingController:
 
         if change_timeout is None:
             change_timeout = self._budget(_STEP_CHANGE_TIMEOUT)
-        if screenshot is None:
-            screenshot = self.game.screenshot()
         opening_search = template_path.name == "world_search_button.png"
         opening_world = screen.state is ScreenState.CITY and template_path.name == "city_map_button.png"
         if opening_search:
             confidence_threshold = max(confidence_threshold, WORLD_SEARCH_MIN_CONFIDENCE)
+        # The World Map detection already includes the search button on this frame.
+        reuse_world = (
+            screenshot is not None and screen.state is ScreenState.WORLD_MAP
+            and screen.bounds is not None and screen.confidence >= confidence_threshold
+        )
+        if screenshot is None:
+            screenshot = self.game.screenshot()
         hit = None
         button_template = template_path
         for scan in range(MIN_SCREEN_SCANS):
@@ -1829,7 +1834,7 @@ class FarmingController:
                     button_template, hit = toggle
                     break
             elif opening_search:
-                view = self.detector.detect(
+                view = screen if scan == 0 and reuse_world else self.detector.detect(
                     screenshot, read_account=False,
                     candidate_states={ScreenState.CITY, ScreenState.WORLD_MAP},
                 )
