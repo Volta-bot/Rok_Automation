@@ -59,7 +59,7 @@ class FullMarchQueueWorkflowTests(unittest.TestCase):
     def test_rechecks_zero_after_opening_map_and_skips_alliance_if_one_slot_is_used(self):
         self.controller.alliance_resource = True
         one = ScreenDetection(
-            ScreenState.WORLD_MAP, .99, 'map', account_name='Vàng', preferred_resource=Resource.GOLD, armies_out=1,
+            ScreenState.WORLD_MAP, .99, 'map', armies_out=1,
         )
         self.detector.detect.side_effect = [self.world, one]
         with patch.object(self.controller, '_open_world_map_directly', return_value=('map.png', self.world)), \
@@ -67,7 +67,11 @@ class FullMarchQueueWorkflowTests(unittest.TestCase):
              patch.object(self.controller, '_run_enabled_city_tasks'), \
              patch('rok_automation.automation.controller.load_recent_farmed_nodes', return_value=[]), \
              patch('rok_automation.automation.alliance_resource.AllianceResourceFarmer') as alliance:
-            self.assertEqual(self.controller._farm_account().starting_armies_out, 1)
+            context = self.controller._farm_account()
+        self.assertEqual(context.starting_armies_out, 1)
+        self.assertEqual(context.account_name, 'Vàng')
+        self.assertIs(context.preferred_resource, Resource.GOLD)
+        self.assertFalse(self.detector.detect.call_args_list[1].kwargs['read_account'])
         alliance.assert_not_called()
         self.assertEqual([call.args[0] for call in farm.call_args_list], [2, 3, 4, 5])
 

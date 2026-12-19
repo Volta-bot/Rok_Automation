@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import cv2
+import numpy as np
 
 from rok_automation.automation.controller import FarmingController, FarmingError
 from rok_automation.game.interface import TimingConfig
@@ -14,6 +15,18 @@ from rok_automation.vision.screen import (
 
 
 class SearchRetryTests(unittest.TestCase):
+    def test_resource_coordinates_use_single_line_then_fall_back_to_the_panel(self):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with patch("rok_automation.vision.screen.read_text_region", return_value=("X:790 Y:703",)) as ocr:
+            self.assertEqual(ScreenDetector._read_resource_coordinates(frame), (790, 703))
+        self.assertEqual(ocr.call_count, 1)
+        self.assertFalse(ocr.call_args.kwargs["detect_text"])
+
+        with patch("rok_automation.vision.screen.read_text_region", side_effect=[("790",), ("X:790 Y:703",)]) as ocr:
+            self.assertEqual(ScreenDetector._read_resource_coordinates(frame), (790, 703))
+        self.assertEqual(ocr.call_count, 2)
+        self.assertGreater(ocr.call_args.args[1][2], ocr.call_args_list[0].args[1][2])
+
     def test_barbarian_panel_opens_search_and_switches_to_gold(self):
         screenshot = Path(__file__).parent / "fixtures" / "barbarian_search.png"
         game = MagicMock(timing=TimingConfig())

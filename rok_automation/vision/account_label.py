@@ -116,6 +116,7 @@ def read_text_region(
     bounds: tuple[int, int, int, int],
     *,
     upscale: float = 2.0,
+    detect_text: bool = True,
 ) -> tuple[str, ...]:
     """Read OCR lines from a selected screenshot region after enlarging it."""
 
@@ -138,7 +139,7 @@ def read_text_region(
         fy=upscale,
         interpolation=cv2.INTER_CUBIC,
     )
-    result = run_ocr(enlarged)
+    result = run_ocr(enlarged, detect_text=detect_text)
     return tuple(result.txts or ()) if result is not None else ()
 
 

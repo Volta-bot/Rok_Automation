@@ -822,6 +822,17 @@ class ScreenDetector:
         """Read X/Y from the resource-info panel, excluding map HUD coords."""
 
         frame_height, frame_width = frame.shape[:2]
+        pattern = r"\bX\s*[:：]?\s*(\d{1,5})\D{0,12}\bY\s*[:：]?\s*(\d{1,5})\b"
+        coordinate_line = (
+            round(frame_width * 0.67), round(frame_height * 0.254),
+            round(frame_width * 0.098), round(frame_height * 0.042),
+        )
+        lines = read_text_region(frame, coordinate_line, detect_text=False)
+        text = " ".join(lines).replace("Ｘ", "X").replace("Ｙ", "Y")
+        match = re.fullmatch(pattern, text.strip(), flags=re.IGNORECASE)
+        if match is not None:
+            return int(match.group(1)), int(match.group(2))
+
         lines = read_text_region(
             frame,
             (
@@ -834,7 +845,7 @@ class ScreenDetector:
         )
         text = " ".join(lines).replace("Ｘ", "X").replace("Ｙ", "Y")
         match = re.search(
-            r"\bX\s*[:：]?\s*(\d{1,5})\D{0,12}\bY\s*[:：]?\s*(\d{1,5})\b",
+            pattern,
             text,
             flags=re.IGNORECASE,
         )

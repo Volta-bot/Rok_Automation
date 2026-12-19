@@ -937,6 +937,7 @@ class FarmingController:
             read_armies=True,
             candidate_states={ScreenState.WORLD_MAP},
         )
+        observed_identity = None
         checked_after_settle = False
         for _attempt in range(_MAX_ACTION_ATTEMPTS - 1):
             if queue_was_full or detection.state is not ScreenState.WORLD_MAP:
@@ -944,21 +945,24 @@ class FarmingController:
             count = world_detection.armies_out if world_detection.state is ScreenState.WORLD_MAP else None
             if count is not None and (count > 0 or checked_after_settle):
                 break
+            if observed_identity is None and world_detection.account_name and world_detection.preferred_resource:
+                observed_identity = world_detection
             # The map button may appear before the right-side march list after login.
             self.game.wait(_MARCH_LIST_SETTLE_DELAY if count == 0 else _ACTION_RETRY_DELAY)
             checked_after_settle |= count == 0
             screenshot = self.game.screenshot()
             world_detection = self.detector.detect(
                 screenshot,
-                read_account=read_account,
+                read_account=read_account and observed_identity is None,
                 read_armies=True,
                 candidate_states={ScreenState.WORLD_MAP},
             )
 
         if world_detection.state is ScreenState.WORLD_MAP:
             if read_account:
-                self.context.account_name = world_detection.account_name
-                self.context.preferred_resource = world_detection.preferred_resource
+                identity = observed_identity or world_detection
+                self.context.account_name = identity.account_name
+                self.context.preferred_resource = identity.preferred_resource
             armies_out = world_detection.armies_out
         else:
             # Started mid-flow (e.g. search menu, gather prompt, or march screen
