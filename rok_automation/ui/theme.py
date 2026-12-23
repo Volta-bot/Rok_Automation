@@ -6,6 +6,7 @@ import tkinter as tk
 from itertools import count
 from math import hypot
 from tkinter import ttk
+from typing import Any
 
 from rok_automation.ui.rounded import round_corners
 
@@ -15,6 +16,7 @@ BOLD_FONT = (*BODY_FONT, "bold")
 SECTION_FONT = ("Segoe UI", 12, "bold")
 TITLE_FONT = ("Segoe UI", 22, "bold")
 _primary_styles = count()
+_WHEEL_EVENTS = ("<MouseWheel>", "<Button-4>", "<Button-5>")
 
 class ModernColors:
     """Dark palette theme colors for the UI."""
@@ -135,24 +137,74 @@ def add_workspace_tab(notebook: ttk.Notebook, pane: tk.Misc, *, text: str, image
     notebook.winfo_toplevel().bind(f"<Alt-Key-{text[0].lower()}>", activate, add=True)
 
 
+def embed_scrollable_content(canvas: tk.Canvas, content: tk.Widget) -> None:
+    window = canvas.create_window(0, 0, window=content, anchor="nw")
+    width = 0
+    size = (0, 0)
+
+    def resize_view(event: tk.Event) -> None:
+        nonlocal width
+        if width != event.width:
+            width = event.width
+            canvas.itemconfigure(window, width=width)
+
+    def resize_content(event: tk.Event) -> None:
+        nonlocal size
+        # Tk sends Configure when scrolling moves the embedded window as well.
+        if size != (event.width, event.height):
+            size = (event.width, event.height)
+            canvas.configure(scrollregion=(0, 0, *size))
+
+    canvas.bind("<Configure>", resize_view)
+    content.bind("<Configure>", resize_content)
+
+
+def _scroll_workspace_canvas(canvas: tk.Canvas, event: tk.Event) -> str:
+    step = canvas.winfo_pixels("30p")
+    if event.num == 4:
+        pixels = -step
+    elif event.num == 5:
+        pixels = step
+    else:
+        pixels = round(-event.delta * step / 120)
+    if pixels:
+        canvas.yview_scroll(pixels, "units")
+    return "break"
+
+
+def workspace_combobox(
+    parent: tk.Misc, *, scroll_target: tk.Canvas | None = None, **options: Any,
+) -> ttk.Combobox:
+    """Let the option panel scroll while the pointer is over a dropdown."""
+    combo = ttk.Combobox(parent, **options)
+    viewport = scroll_target if scroll_target is not None else parent
+    while viewport is not None and not isinstance(viewport, tk.Canvas):
+        viewport = viewport.master
+    if viewport is not None:
+        for sequence in _WHEEL_EVENTS:
+            combo.bind(sequence, lambda event: _scroll_workspace_canvas(viewport, event))
+    return combo
+
+
 def scrollable_workspace(parent: ttk.Frame, *, padding: int) -> ttk.Frame:
-    """Keep workspace controls reachable in short controller windows."""
+    """Fit a scrolling body below the workspace's fixed header row."""
     canvas = tk.Canvas(parent, bg=ModernColors.BG_CARD, highlightthickness=0, yscrollincrement=1)
     scroll = ttk.Scrollbar(parent, command=canvas.yview, style="Workspace.Vertical.TScrollbar")
-    scroll.pack(side=tk.RIGHT, fill=tk.Y)
-    canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    parent.columnconfigure(0, weight=1)
+    parent.rowconfigure(1, weight=1)
+    scroll.grid(row=1, column=1, sticky="ns")
+    canvas.grid(row=1, column=0, sticky="nsew")
     canvas.config(yscrollcommand=scroll.set)
-    content = ttk.Frame(canvas, style="Card.TFrame", padding=padding)
-    window = canvas.create_window(0, 0, window=content, anchor="nw")
-    canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
-    content.bind("<Configure>", lambda _event: canvas.config(scrollregion=canvas.bbox("all")))
+    content = ttk.Frame(canvas, style="Card.TFrame", padding=(padding, 0, padding, padding))
+    embed_scrollable_content(canvas, content)
 
-    def scroll_options(event: tk.Event) -> None:
+    def scroll_options(event: tk.Event) -> str | None:
         widget = event.widget
-        while isinstance(widget, tk.Misc) and widget is not canvas:
+        while isinstance(widget, tk.Misc) and widget is not parent:
             widget = widget.master
-        if widget is canvas:
-            canvas.yview_scroll(-20 * int(event.delta / 120), "units")
+        if widget is parent:
+            return _scroll_workspace_canvas(canvas, event)
+        return None
 
     def reveal_focused_option(event: tk.Event) -> None:
         widget = event.widget
@@ -167,8 +219,10 @@ def scrollable_workspace(parent: ttk.Frame, *, padding: int) -> ttk.Frame:
             elif height > 1 and bottom > canvas.canvasy(canvas.winfo_height()):
                 canvas.yview_moveto((bottom - canvas.winfo_height()) / height)
 
-    parent.winfo_toplevel().bind("<MouseWheel>", scroll_options, add=True)
-    parent.winfo_toplevel().bind("<FocusIn>", reveal_focused_option, add=True)
+    owner = parent.winfo_toplevel()
+    for sequence in _WHEEL_EVENTS:
+        owner.bind(sequence, scroll_options, add=True)
+    owner.bind("<FocusIn>", reveal_focused_option, add=True)
     return content
 
 

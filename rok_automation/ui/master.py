@@ -34,7 +34,10 @@ from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.rounded import round_corners
 from rok_automation.ui.theme import ModernColors as Colors
-from rok_automation.ui.theme import BODY_FONT, add_header_accent, add_workspace_tab, scrollable_workspace, style_primary_button
+from rok_automation.ui.theme import (
+    BODY_FONT, add_header_accent, add_workspace_tab, embed_scrollable_content, scrollable_workspace,
+    style_primary_button, workspace_combobox,
+)
 
 
 @dataclass
@@ -105,7 +108,7 @@ class MasterController:
             image=icon_image(self.workspace, "options", Colors.ACCENT_PURPLE),
         )
         round_corners(self.options_view, round(10 * self.display_scale))
-        self._build_options(scrollable_workspace(self.options_view, padding=12))
+        self._build_options(self.options_view)
 
     def _build_instances(self, instances: ttk.Frame) -> None:
         header = ttk.Frame(instances, style="Card.TFrame")
@@ -126,22 +129,20 @@ class MasterController:
         self.instance_canvas.configure(yscrollcommand=scroll.set)
         self.instance_list = ttk.Frame(self.instance_canvas, style="Card.TFrame")
         self.instance_list.columnconfigure(0, weight=1)
-        content = self.instance_canvas.create_window(0, 0, anchor="nw", window=self.instance_list)
-        self.instance_canvas.bind("<Configure>", lambda e: self.instance_canvas.itemconfigure(content, width=e.width))
-        self.instance_list.bind(
-            "<Configure>", lambda e: self.instance_canvas.configure(scrollregion=self.instance_canvas.bbox("all")),
-        )
+        embed_scrollable_content(self.instance_canvas, self.instance_list)
         self.instance_canvas.bind("<MouseWheel>", self._scroll_instances)
 
-    def _build_options(self, options: ttk.Frame) -> None:
+    def _build_options(self, parent: ttk.Frame) -> None:
+        padding = 12
+        options = scrollable_workspace(parent, padding=padding)
         options.columnconfigure((0, 2), weight=1)
         self.preset_controls = FarmingPresetControls(
-            options, create_farming_preset_store(), self.options,
+            parent, create_farming_preset_store(), self.options, scroll_target=options.master,
             warn=lambda message: self.status.configure(text=message), compact=True,
         )
-        self.preset_controls.grid(row=0, column=0, columnspan=3, sticky="ew")
+        self.preset_controls.grid(row=0, column=0, sticky="ew", padx=padding, pady=(padding, 0))
         tk.Frame(options, width=1, bg=Colors.BG_BORDER).grid(
-            row=1, column=1, sticky="ns", padx=14,
+            row=0, column=1, sticky="ns", padx=14,
         )
         groups = (
             ("Core Farming Options", CORE_FARMING_OPTIONS),
@@ -149,7 +150,7 @@ class MasterController:
         )
         for column, (title, group) in enumerate(groups):
             panel = ttk.Frame(options, style="Card.TFrame")
-            panel.grid(row=1, column=column * 2, sticky="nw")
+            panel.grid(row=0, column=column * 2, sticky="nw")
             ttk.Label(panel, text=title, style="CardTitle.TLabel").pack(anchor="w", pady=(0, 5))
             for name, label, _ in group:
                 row = ttk.Frame(panel, style="Card.TFrame")
@@ -163,7 +164,7 @@ class MasterController:
                         side=tk.LEFT, padx=(5, 0),
                     )
                 elif name == "opt_auto_forge":
-                    ttk.Combobox(
+                    workspace_combobox(
                         row, textvariable=self.options["opt_forge_material"], values=FORGE_MATERIALS,
                         state="readonly", width=8, style="Dark.TCombobox", font=BODY_FONT,
                     ).pack(side=tk.LEFT, padx=(5, 0))

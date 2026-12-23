@@ -8,6 +8,7 @@ import tempfile
 import time
 import tkinter as tk
 import unittest
+from concurrent.futures import Future, wait
 from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import ttk
@@ -48,7 +49,6 @@ class TestLiveGmailProgress(unittest.TestCase):
             app._active_farm_scope = "all"
             app.signed_in_accounts_rows = MagicMock()
             app.signed_in_accounts_rows.winfo_children.return_value = []
-            app._resize_signed_in_accounts_scroll_region = MagicMock()
             app.signed_in_accounts = GmailAccountRegistry(Path(folder) / 'accounts.json')
             app.signed_in_accounts.add_manual('sduy@gmail.com')
             app.gmail_state_path = Path(folder) / 'progress.json'
@@ -79,6 +79,8 @@ class TestLiveGmailProgress(unittest.TestCase):
         app = ROKAutomationApp.__new__(ROKAutomationApp)
         app.root = MagicMock()
         app._output_queue = queue.Queue()
+        app._instance_discovery = None
+        app._connection_probe = None
         app.refresh_signed_in_accounts = MagicMock()
         app.log = MagicMock()
         app._output_queue.put(f"[12:00:00] {GMAIL_PROGRESS_UPDATED}")
@@ -145,6 +147,8 @@ class TestConnectionRetry(unittest.TestCase):
         self.app.emulator_status_badge = MagicMock()
         self.app._instance_index = 1
         self.app._connection_retry_id = None
+        self.app._instance_discovery = None
+        self.app._connection_probe = None
         self.app.selected_emulator = MagicMock(return_value="mumu")
 
     def test_retries_once_every_five_seconds_until_connected(self):
@@ -157,12 +161,18 @@ class TestConnectionRetry(unittest.TestCase):
              patch("rok_automation.game.adb.find_adb_executable", return_value="adb"), \
              patch("rok_automation.game.adb._run_global"), \
              patch("rok_automation.game.adb.find_adb_device", return_value="127.0.0.1:16416"):
-            self.assertFalse(self.app.check_emulator_connection())
+            self.app.check_emulator_connection()
+            failed_probe = self.app._connection_probe[-1]
+            self.app.check_emulator_connection()
+            self.assertIs(self.app._connection_probe[-1], failed_probe)
+            self.app.root.after.assert_not_called()
+            wait([failed_probe], timeout=2)
+            self.app._poll_emulator_checks()
             self.app.root.after.assert_called_once_with(5000, self.app._retry_emulator_connection)
-            self.assertFalse(self.app.check_emulator_connection())
-            self.app.root.after.assert_called_once()
             family.discover.return_value = [EmulatorInstance(1, "farm2", running=True, details={"adb_port": "16416"})]
             self.app._retry_emulator_connection()
+            wait([self.app._connection_probe[-1]], timeout=2)
+            self.app._poll_emulator_checks()
             self.assertIsNone(self.app._connection_retry_id)
             self.assertIn("Connected", self.app.emulator_status_badge.config.call_args.kwargs["text"])
             self.app.root.after.assert_called_once()
@@ -170,9 +180,24 @@ class TestConnectionRetry(unittest.TestCase):
     def test_no_selection_cancels_pending_retry(self):
         self.app._connection_retry_id = "retry-1"
         self.app._instance_index = None
-        self.assertFalse(self.app.check_emulator_connection())
+        self.app.check_emulator_connection()
         self.app.root.after_cancel.assert_called_once_with("retry-1")
         self.assertIsNone(self.app._connection_retry_id)
+
+    def test_pending_probe_does_not_block_ui_and_a_changed_selection_ignores_old_result(self):
+        first, second = Future(), Future()
+        with patch("rok_automation.ui.app._query_emulator", side_effect=[first, second]):
+            self.app.check_emulator_connection()
+            self.app._poll_emulator_checks()
+            self.app._instance_index = 2
+            self.app.check_emulator_connection()
+
+        first.set_result(("127.0.0.1:16416", "adb"))
+        self.app._poll_emulator_checks()
+        self.assertIn("Checking", self.app.emulator_status_badge.config.call_args.kwargs["text"])
+        second.set_result(("127.0.0.1:16448", "adb"))
+        self.app._poll_emulator_checks()
+        self.assertIn("16448", self.app.emulator_status_badge.config.call_args.kwargs["text"])
 
 
 class TestROKAutomationApp(unittest.TestCase):
@@ -304,6 +329,37 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(tuple(selector.cget("values")), ("Daily",))
         self.assertEqual(selector.get(), "")
         self.assertFalse(app.opt_daily_reward.get())
+
+    def test_scrolling_over_preset_field_moves_options_without_switching_presets(self) -> None:
+        app = self.app
+        controls = app.preset_controls
+        options = controls.capture()
+        controls.store.create("First", options)
+        controls.store.create("Second", {**options, "opt_daily_reward": True})
+        controls._refresh_choices()
+        controls.selector.current(0)
+        controls.selector.event_generate("<<ComboboxSelected>>")
+        app._toggle_signed_in_accounts()
+        width, height = self.root.minsize()
+        self.root.geometry(f"{width}x{height}")
+        self.root.deiconify()
+        self.root.update_idletasks()
+        canvas, = app.options_view.grid_slaves(row=1, column=0)
+        top, bottom = canvas.yview()
+        self.assertLess(bottom, 1.0)
+        header_y = controls.winfo_y()
+
+        with patch.object(canvas, "configure", wraps=canvas.configure) as configure:
+            controls.selector.event_generate("<MouseWheel>", delta=-30)
+            self.root.update_idletasks()
+            self.assertGreater(canvas.yview()[0], top)
+            controls.selector.event_generate("<MouseWheel>", delta=-120)
+            self.root.update_idletasks()
+            configure.assert_not_called()
+
+        self.assertEqual(controls.selector.get(), "First")
+        self.assertFalse(app.opt_daily_reward.get())
+        self.assertEqual(controls.winfo_y(), header_y)
 
     def test_duplicate_preset_name_preserves_form_and_selection(self) -> None:
         app = self.app

@@ -112,6 +112,23 @@ def find_adb_device(
     return devices[0]
 
 
+def connect_instance_adb(family: EmulatorFamily, instance_index: int) -> tuple[str, str]:
+    """Connect to the selected instance and return its serial and ADB client."""
+    adb_path = find_adb_executable(family)
+    preferred = [
+        f"127.0.0.1:{item.details['adb_port']}" for item in family.discover()
+        if item.index == instance_index and item.running and item.details.get("adb_port")
+    ]
+    if family.key == "mumu":
+        if not preferred:
+            raise AdbError("No running MuMu instance was found")
+        _run_global(adb_path, ["connect", preferred[0]], timeout=25)
+    device = find_adb_device(adb_path, preferred=preferred)
+    if family.key == "mumu" and device not in preferred:
+        raise AdbError("MuMu is not connected to ADB")
+    return device, adb_path
+
+
 def _run(
     adb_path: str,
     serial: str,

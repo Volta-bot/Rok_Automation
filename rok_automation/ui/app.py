@@ -13,12 +13,13 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import Future
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 from uuid import uuid4
 
 from rok_automation.automation.city_tasks import COLLECT_EVENT_PUMPKIN
@@ -42,6 +43,7 @@ from rok_automation.automation.session_summary import (
     gui_summary_path,
 )
 from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
+from rok_automation.game.adb import connect_instance_adb
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, split_log
 from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
@@ -92,7 +94,8 @@ from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.rounded import round_corners
 from rok_automation.ui.theme import (
     BODY_FONT, BOLD_FONT, SECTION_FONT, TITLE_FONT, ModernColors,
-    add_header_accent, add_workspace_tab, configure_workspace_styles, scrollable_workspace, style_primary_button,
+    add_header_accent, add_workspace_tab, configure_workspace_styles, embed_scrollable_content,
+    scrollable_workspace, style_primary_button, workspace_combobox,
 )
 
 
@@ -161,7 +164,7 @@ def save_cuda_ocr_option(option: tk.Variable, parent: tk.Misc) -> None:
 
 
 def build_resource_override_dropdown(parent: tk.Misc, choice: tk.Variable) -> ttk.Combobox:
-    return ttk.Combobox(
+    return workspace_combobox(
         parent, textvariable=choice,
         values=RESOURCE_OVERRIDE_CHOICES,
         state="readonly", width=8, style="Dark.TCombobox", font=BODY_FONT,
@@ -335,6 +338,23 @@ def _default_emulator_key() -> str:
     return family.key
 
 
+_QueryResult = TypeVar("_QueryResult")
+
+
+def _query_emulator(query: Callable[[], _QueryResult]) -> Future[_QueryResult]:
+    """Run a probe without keeping the GUI alive or accessing Tk from the thread."""
+    result: Future[_QueryResult] = Future()
+
+    def run() -> None:
+        try:
+            result.set_result(query())
+        except Exception as exc:
+            result.set_exception(exc)
+
+    threading.Thread(target=run, daemon=True).start()
+    return result
+
+
 class ROKAutomationApp:
     """Main Application Window for ROKauto."""
 
@@ -366,6 +386,9 @@ class ROKAutomationApp:
         self._instance_lock = None
         self._connection_retry_id = None
         self._initial_refresh_id = None
+        self._instance_discovery: tuple[str, Future[list[EmulatorInstance]]] | None = None
+        self._connection_probe: tuple[str, int, Future[tuple[str, str]]] | None = None
+        self._report_adb_probe = False
         self._help_window: tk.Toplevel | None = None
         self.root.title("Rise of Kingdoms Automation — ROKauto")
         width = round(1060 * display_scale)
@@ -557,19 +580,20 @@ class ROKAutomationApp:
             self._on_auto_forge_toggled()
 
     def _build_options_view(self, parent: ttk.Frame) -> None:
-        content = scrollable_workspace(parent, padding=14)
+        padding = 14
+        content = scrollable_workspace(parent, padding=padding)
         content.columnconfigure(0, weight=3)
         content.columnconfigure(2, weight=2)
         self.preset_controls = FarmingPresetControls(
-            content, create_farming_preset_store(), self.farming_options,
+            parent, create_farming_preset_store(), self.farming_options, scroll_target=content.master,
             warn=self.log_warning, on_apply=self._sync_applied_farming_options,
         )
-        self.preset_controls.grid(row=0, column=0, columnspan=3, sticky="ew")
+        self.preset_controls.grid(row=0, column=0, sticky="ew", padx=padding, pady=(padding, 0))
         core = ttk.Frame(content, style="Card.TFrame")
-        core.grid(row=1, column=0, sticky="nsew", padx=(0, 14))
-        tk.Frame(content, width=1, bg=ModernColors.BG_BORDER).grid(row=1, column=1, sticky="ns")
+        core.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        tk.Frame(content, width=1, bg=ModernColors.BG_BORDER).grid(row=0, column=1, sticky="ns")
         additional = ttk.Frame(content, style="Card.TFrame")
-        additional.grid(row=1, column=2, sticky="nsew", padx=(14, 0))
+        additional.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
         self._build_farming_options(core)
         self._build_optional_options_card(additional)
 
@@ -983,17 +1007,7 @@ class ROKAutomationApp:
             self.signed_in_accounts_canvas,
             bg=ModernColors.BG_CARD_LIGHT,
         )
-        self._signed_in_accounts_window = self.signed_in_accounts_canvas.create_window(
-            (0, 0),
-            anchor="nw",
-            window=self.signed_in_accounts_rows,
-        )
-        self.signed_in_accounts_rows.bind(
-            "<Configure>", self._resize_signed_in_accounts_scroll_region
-        )
-        self.signed_in_accounts_canvas.bind(
-            "<Configure>", self._resize_signed_in_accounts_rows
-        )
+        embed_scrollable_content(self.signed_in_accounts_canvas, self.signed_in_accounts_rows)
         for widget in (list_box, self.signed_in_accounts_canvas, self.signed_in_accounts_rows, scrollbar):
             self._bind_account_scroll(widget)
         self.refresh_signed_in_accounts()
@@ -1003,13 +1017,16 @@ class ROKAutomationApp:
         widget.bind("<Button-4>", self._scroll_signed_in_accounts)
         widget.bind("<Button-5>", self._scroll_signed_in_accounts)
 
-    def _scroll_signed_in_accounts(self, event: tk.Event) -> str:
+    def _scroll_signed_in_accounts(self, event: tk.Event) -> str | None:
         if event.num == 4:
             units = -1
         elif event.num == 5:
             units = 1
         else:
             units = -int(event.delta / 120) if abs(event.delta) >= 120 else (-1 if event.delta > 0 else 1)
+        top, bottom = self.signed_in_accounts_canvas.yview()
+        if (units < 0 and top == 0.0) or (units > 0 and bottom == 1.0):
+            return None
         self.signed_in_accounts_canvas.yview_scroll(units, "units")
         return "break"
 
@@ -1033,8 +1050,13 @@ class ROKAutomationApp:
         if self._bound_instance is not None:
             self.check_emulator_connection()
             return
+        if self._instance_discovery is None:
+            emulator = self.selected_emulator()
+            self._instance_discovery = emulator, _query_emulator(lambda: get_family(emulator).discover())
+
+    def _finish_instance_discovery(self, discovery: Future[list[EmulatorInstance]]) -> None:
         try:
-            instances = get_family(self.selected_emulator()).discover()
+            instances = discovery.result()
             self._instances = {f"{item.name} (#{item.index})": item for item in instances}
             self.instance_selector["values"] = list(self._instances)
         except Exception as exc:
@@ -1081,17 +1103,6 @@ class ROKAutomationApp:
             self.log_warning("Select a MuMu instance first.")
             return False
         return True
-
-    def _resize_signed_in_accounts_scroll_region(self, _event: object = None) -> None:
-        self.signed_in_accounts_canvas.configure(
-            scrollregion=self.signed_in_accounts_canvas.bbox("all")
-        )
-
-    def _resize_signed_in_accounts_rows(self, event: tk.Event[tk.Misc]) -> None:
-        self.signed_in_accounts_canvas.itemconfigure(
-            self._signed_in_accounts_window,
-            width=event.width,
-        )
 
     def _add_signed_in_account(self, _event: object = None) -> None:
         """Save a manually supplied Gmail address as an unverified account."""
@@ -1208,7 +1219,6 @@ class ROKAutomationApp:
                 fg=ModernColors.TEXT_MUTED,
                 anchor="w",
             ).pack(fill=tk.X, padx=3, pady=4)
-            self._resize_signed_in_accounts_scroll_region()
             return
 
         for position, account in enumerate(accounts, start=1):
@@ -1286,7 +1296,6 @@ class ROKAutomationApp:
             self._bind_account_scroll(row)
             for widget in row.winfo_children():
                 self._bind_account_scroll(widget)
-        self._resize_signed_in_accounts_scroll_region()
 
     def _build_optional_options_card(self, parent: tk.Widget) -> None:
         """Build the optional automation controls."""
@@ -1316,7 +1325,7 @@ class ROKAutomationApp:
             cb.pack(side=tk.LEFT)
 
             if title == "Auto Forge Material":
-                self.combo_forge_material = ttk.Combobox(
+                self.combo_forge_material = workspace_combobox(
                     row,
                     textvariable=self.opt_forge_material,
                     values=FORGE_MATERIALS,
@@ -1562,41 +1571,13 @@ class ROKAutomationApp:
 
         self._check_adb_ready()
 
-    def _connected_adb(self) -> tuple[str, str]:
-        from rok_automation.game.adb import _run_global, find_adb_device, find_adb_executable
-
-        family = get_family(self.selected_emulator())
-        adb_path = find_adb_executable(family)
-        preferred = [
-            f"127.0.0.1:{item.details['adb_port']}" for item in family.discover()
-            if item.index == self._instance_index and item.running and item.details.get("adb_port")
-        ]
-        if family.key == "mumu":
-            if not preferred:
-                raise RuntimeError("No running MuMu instance was found")
-            _run_global(adb_path, ["connect", preferred[0]], timeout=25)
-        device = find_adb_device(adb_path, preferred=preferred)
-        if family.key == "mumu" and device not in preferred:
-            raise RuntimeError("MuMu is not connected to ADB")
-        return device, adb_path
-
     def _check_adb_ready(self) -> None:
         """Report whether the emulator accepts input over ADB."""
 
         if not self._require_instance():
             return
         self.log_info("MuMu uses native capture when available and ADB for input.")
-
-        try:
-            device, adb_path = self._connected_adb()
-        except Exception as exc:
-            self.log_error(
-                f"Input over ADB is not available: {exc}. Enable 'ADB "
-                "debugging' with a local connection in the emulator settings "
-                "and restart the emulator."
-            )
-            return
-        self.log_success(f"ADB ready: {device} via {adb_path}")
+        self.check_emulator_connection(report=True)
 
     def _cancel_connection_retry(self) -> None:
         if self._connection_retry_id is not None:
@@ -1607,19 +1588,48 @@ class ROKAutomationApp:
         self._connection_retry_id = None
         self.check_emulator_connection()
 
-    def check_emulator_connection(self) -> bool:
-        """Check if the emulator is reachable and update the status badge.
-
-        MuMu uses native capture when available and ADB for input.
-        """
-
-        if self._instance_index is None:
+    def check_emulator_connection(self, *, report: bool = False) -> None:
+        """Start an ADB probe and let the UI poll for the result."""
+        index = self._instance_index
+        if index is None:
             self._cancel_connection_retry()
+            self._connection_probe = None
             self.emulator_status_badge.config(text="Select an instance", fg=ModernColors.TEXT_SECONDARY, bg=ModernColors.BG_CARD_LIGHT)
-            return False
+            return
+        emulator = self.selected_emulator()
+        if self._connection_probe is not None and self._connection_probe[:2] == (emulator, index):
+            self._report_adb_probe |= report
+            return
+        self._cancel_connection_retry()
+        self._report_adb_probe = report
+        self._connection_probe = emulator, index, _query_emulator(
+            lambda: connect_instance_adb(get_family(emulator), index),
+        )
+        self.emulator_status_badge.config(
+            text="Emulator: Checking…", fg=ModernColors.TEXT_SECONDARY, bg=ModernColors.BG_CARD_LIGHT,
+        )
+
+    def _poll_emulator_checks(self) -> None:
+        if self._instance_discovery is not None:
+            emulator, discovery = self._instance_discovery
+            if discovery.done():
+                self._instance_discovery = None
+                if emulator == self.selected_emulator():
+                    self._finish_instance_discovery(discovery)
+                else:
+                    self._refresh_instances()
+        if self._connection_probe is None:
+            return
+        emulator, index, probe = self._connection_probe
+        if not probe.done():
+            return
+        self._connection_probe = None
+        if (emulator, index) != (self.selected_emulator(), self._instance_index):
+            return
+        report = self._report_adb_probe
         try:
-            device, _ = self._connected_adb()
-        except Exception:
+            device, adb_path = probe.result()
+        except Exception as exc:
             self.emulator_status_badge.config(
                 text="Instance not opened",
                 fg=ModernColors.ACCENT_RED,
@@ -1627,11 +1637,19 @@ class ROKAutomationApp:
             )
             if self._connection_retry_id is None:
                 self._connection_retry_id = self.root.after(5000, self._retry_emulator_connection)
-            return False
-        self.show_connected(device)
-        return True
+            if report:
+                self.log_error(
+                    f"Input over ADB is not available: {exc}. Enable 'ADB "
+                    "debugging' with a local connection in the emulator settings "
+                    "and restart the emulator."
+                )
+        else:
+            self.show_connected(device)
+            if report:
+                self.log_success(f"ADB ready: {device} via {adb_path}")
 
     def show_connected(self, device: str) -> None:
+        self._connection_probe = None
         self._cancel_connection_retry()
         self.emulator_status_badge.config(
             text=f"Emulator: Connected ({device})",
@@ -2111,6 +2129,7 @@ class ROKAutomationApp:
 
     def _poll_output_queue(self) -> None:
         """Drain lines from background worker queue into the console."""
+        self._poll_emulator_checks()
         self._drain_output_queue()
         self._output_poll_id = self.root.after(50, self._poll_output_queue)
 

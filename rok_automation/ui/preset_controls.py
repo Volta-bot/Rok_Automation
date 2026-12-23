@@ -8,7 +8,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from rok_automation.ui.branding import brand_window
 from rok_automation.ui.farming_presets import FarmingPreset, FarmingPresetStore
-from rok_automation.ui.theme import BODY_FONT, ModernColors
+from rok_automation.ui.theme import BODY_FONT, ModernColors, workspace_combobox
 
 
 class _PresetNameDialog(simpledialog.Dialog):
@@ -53,6 +53,7 @@ class FarmingPresetControls(ttk.Frame):
         store: FarmingPresetStore,
         options: Mapping[str, tk.Variable],
         *,
+        scroll_target: tk.Canvas,
         warn: Callable[[str], None],
         on_apply: Callable[[set[str]], None] | None = None,
         compact: bool = False,
@@ -76,8 +77,8 @@ class FarmingPresetControls(ttk.Frame):
         self.option_add("*farming_preset*Listbox.foreground", ModernColors.TEXT_PRIMARY)
         self.option_add("*farming_preset*Listbox.selectBackground", ModernColors.BG_FOCUS)
         self.option_add("*farming_preset*Listbox.selectForeground", ModernColors.TEXT_PRIMARY)
-        self.selector = ttk.Combobox(
-            self, name="farming_preset", state="readonly", style="Preset.Dark.TCombobox",
+        self.selector = workspace_combobox(
+            self, scroll_target=scroll_target, name="farming_preset", state="readonly", style="Preset.Dark.TCombobox",
             font=BODY_FONT, width=1 if compact else 22, postcommand=self._refresh_choices,
         )
         self.selector.grid(row=0, column=1, sticky="nsew")

@@ -12,7 +12,7 @@ Keep the preset snapshot tied to the existing farming variables and reuse the cu
 
 ### Share the preset row across both controllers
 
-Place the preset row across all three grid columns above both panels in Automation Options and Launch Options. Use the same dark combobox, buttons, divider, and name dialogs in both controllers. Let the name field resize and let Master use the button labels' natural widths to fit its compact layout. Bind `<<ComboboxSelected>>` to apply the snapshot in the current window. Keep the selection in that window so edits can be saved back to it. Saving and renaming update the selected name without replaying its saved values into the form.
+Keep the preset row fixed above the two scrolling panels in Automation Options and Launch Options. Use the same dark combobox, buttons, divider, and name dialogs in both controllers. Let the name field resize and let Master use the button labels' natural widths to fit its compact layout. Bind `<<ComboboxSelected>>` to apply the snapshot in the current window. Keep the selection in that window so edits can be saved back to it. Saving and renaming update the selected name without replaying its saved values into the form.
 
 ### Derive a snapshot from the farming controls
 
