@@ -10,7 +10,7 @@ from typing import Iterator
 
 from rok_automation.automation.gmail_switcher import GmailIdentity
 from rok_automation.logic.resource_selector import Resource, SearchTarget
-from rok_automation.runtime import base_state_dir, worker_state_file
+from rok_automation.runtime import base_state_dir, instance_state_dir, worker_state_file
 
 
 SESSION_SUMMARY_PATH_ENV = "ROK_SESSION_SUMMARY_PATH"
@@ -22,6 +22,10 @@ DEFAULT_SESSION_SUMMARY_PATH = Path(
 def worker_summary_path() -> Path:
     override = os.environ.get(SESSION_SUMMARY_PATH_ENV)
     return Path(override) if override else worker_state_file(DEFAULT_SESSION_SUMMARY_PATH)
+
+
+def gui_summary_path(index: int, primary: Path | None, state_dir: Path) -> Path | None:
+    return primary if index == 0 else instance_state_dir(state_dir, index) / "session_summary.json"
 
 
 @dataclass
@@ -54,6 +58,10 @@ class SessionSummary:
     @property
     def current_run_targets(self) -> list[SearchTarget]:
         return self.targets[self.completed_target_count:]
+
+    @property
+    def latest_run_targets(self) -> list[SearchTarget]:
+        return self.targets if self.status == "complete" else self.current_run_targets
 
     @property
     def current_run_failures(self) -> list[CharacterFailure]:

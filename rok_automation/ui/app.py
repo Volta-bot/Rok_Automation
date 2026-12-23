@@ -21,6 +21,7 @@ from tkinter import messagebox, ttk
 from typing import Any, Callable
 
 from rok_automation.automation.city_tasks import COLLECT_EVENT_PUMPKIN
+from rok_automation.automation.farming_history import FARMING_HISTORY_ENV, farming_history_path
 from rok_automation.automation.gmail_switcher import (
     GMAIL_PROGRESS_UPDATED,
     DEFAULT_GMAIL_STATE_PATH,
@@ -35,6 +36,7 @@ from rok_automation.automation.session_summary import (
     SESSION_SUMMARY_PATH_ENV,
     SessionSummary,
     character_failure_lines,
+    gui_summary_path,
 )
 from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
 from rok_automation.game.display import enable_dpi_awareness
@@ -79,7 +81,9 @@ from rok_automation.logic.resource_selector import (
     format_resource_amount,
 )
 from rok_automation.ui.help_topics import HELP_TOPICS
+from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.rounded import round_corners
+from rok_automation.ui.theme import ModernColors, add_header_accent, configure_workspace_styles
 
 
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
@@ -168,38 +172,6 @@ def _get_python_cli_executable() -> str:
         if os.path.isfile(candidate):
             return candidate
     return exe
-
-
-class ModernColors:
-    """Dark palette theme colors for the UI."""
-
-    BG_DARK = "#121316"
-    BG_CARD = "#1c1e24"
-    BG_CARD_LIGHT = "#252830"
-    BG_BORDER = "#2f333d"
-    BG_CONSOLE = "#0e0f12"
-
-    TEXT_PRIMARY = "#f3f4f6"
-    TEXT_SECONDARY = "#9ca3af"
-    TEXT_MUTED = "#6b7280"
-
-    ACCENT_GREEN = "#10b981"
-    ACCENT_GREEN_HOVER = "#059669"
-    ACCENT_RED = "#ef4444"
-    ACCENT_RED_HOVER = "#dc2626"
-    ACCENT_BLUE = "#3b82f6"
-    ACCENT_BLUE_HOVER = "#2563eb"
-    ACCENT_AMBER = "#f59e0b"
-    ACCENT_PURPLE = "#8b5cf6"
-
-    # Console syntax coloring
-    LOG_NORMAL = "#e5e7eb"
-    LOG_SUCCESS = "#34d399"
-    LOG_ERROR = "#f87171"
-    LOG_WARNING = "#fbbf24"
-    LOG_INFO = "#60a5fa"
-    LOG_TIMESTAMP = "#6b7280"
-    LOG_PLANNED = "#c084fc"
 
 
 def build_settings_button(
@@ -372,14 +344,11 @@ class ROKAutomationApp:
         self._instances = {}
         self._instance_lock = None
         self._connection_retry_id = None
+        self._initial_refresh_id = None
         self._help_window: tk.Toplevel | None = None
         self.root.title("Rise of Kingdoms Automation — ROKauto")
-        # Wide enough for the whole layout: the two option cards side by
-        # side need about 1160px, and the button row needs the rest.
-        # The size is given in physical pixels, so it is multiplied by the
-        # display scale to keep the same amount of room on a scaled screen.
-        width = round(1200 * display_scale)
-        height = round(820 * display_scale)
+        width = round(1060 * display_scale)
+        height = round(740 * display_scale)
         self.root.geometry(f"{width}x{height}")
         self.root.minsize(round(880 * display_scale), round(640 * display_scale))
         self.root.configure(bg=ModernColors.BG_DARK)
@@ -418,7 +387,7 @@ class ROKAutomationApp:
 
         # Check emulator status initially
         if bound_instance is None:
-            self.root.after(200, self._refresh_instances)
+            self._initial_refresh_id = self.root.after(200, self._refresh_at_startup)
         else:
             label = f"{bound_instance.name} (#{bound_instance.index})"
             self.instance_selector.config(values=(label,), state="disabled")
@@ -436,6 +405,8 @@ class ROKAutomationApp:
         except tk.TclError:
             pass
 
+        configure_workspace_styles(root, style)
+
         # Frame styles
         style.configure("Dark.TFrame", background=ModernColors.BG_DARK)
         style.configure("Card.TFrame", background=ModernColors.BG_CARD)
@@ -445,7 +416,7 @@ class ROKAutomationApp:
             "Title.TLabel",
             background=ModernColors.BG_DARK,
             foreground=ModernColors.TEXT_PRIMARY,
-            font=("Segoe UI", 14, "bold"),
+            font=("Segoe UI", 19, "bold"),
         )
         style.configure(
             "Subtitle.TLabel",
@@ -487,6 +458,8 @@ class ROKAutomationApp:
             foreground=ModernColors.TEXT_PRIMARY,
             arrowcolor=ModernColors.TEXT_PRIMARY,
             bordercolor=ModernColors.BG_BORDER,
+            lightcolor=ModernColors.BG_CARD_LIGHT,
+            darkcolor=ModernColors.BG_CARD_LIGHT,
             font=("Segoe UI", 9),
         )
         style.map(
@@ -494,6 +467,7 @@ class ROKAutomationApp:
             fieldbackground=[("readonly", ModernColors.BG_CARD_LIGHT)],
             background=[("readonly", ModernColors.BG_CARD_LIGHT)],
             foreground=[("readonly", ModernColors.TEXT_PRIMARY)],
+            bordercolor=[("focus", ModernColors.ACCENT_PURPLE)],
         )
 
     def _rounded_panel(self, parent: tk.Widget, **options: Any) -> tk.Frame:
@@ -507,62 +481,80 @@ class ROKAutomationApp:
         return button
 
     def _build_ui(self) -> None:
-        """Construct the UI layout."""
-        # Top Container
-        top_frame = tk.Frame(self.root, bg=ModernColors.BG_DARK, padx=16, pady=12)
-        top_frame.pack(fill=tk.X)
+        shell = ttk.Frame(self.root, style="Dark.TFrame", padding=(20, 15))
+        shell.pack(fill=tk.BOTH, expand=True)
+        self._build_header(shell)
+        add_header_accent(shell)
 
-        self._build_header(top_frame)
+        actions = ttk.Frame(shell, style="Card.TFrame", padding=(12, 7))
+        actions.pack(fill=tk.X, pady=(9, 8))
+        self._build_run_controls(actions)
+        self.resource_dashboard = ResourceDashboard(shell, "Selected emulator")
+        self.resource_dashboard.pack(fill=tk.X, pady=(0, 10))
 
-        # Middle Container: Options & Action Panels
-        middle_frame = tk.Frame(self.root, bg=ModernColors.BG_DARK, padx=16, pady=4)
-        middle_frame.pack(fill=tk.X)
+        self.workspace = ttk.Notebook(shell, style="Workspace.TNotebook")
+        self.workspace.pack(fill=tk.BOTH, expand=True)
+        self.workspace.enable_traversal()
+        live_log = ttk.Frame(self.workspace, style="Dark.TFrame", padding=(0, 6, 0, 0))
+        self.workspace.add(live_log, text="Live Log", underline=0)
+        self._build_console(live_log)
+        self.options_view = ttk.Frame(self.workspace, style="Card.TFrame")
+        self.workspace.add(self.options_view, text="Automation Options", underline=0)
+        self._build_options_view(self.options_view)
 
-        # Left Card: Main Execution Controls & Core Options
-        left_card = self._rounded_panel(
-            middle_frame,
-            bg=ModernColors.BG_CARD,
-            highlightthickness=1,
-            highlightbackground=ModernColors.BG_BORDER,
-            padx=14,
-            pady=12,
-        )
-        left_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 8))
-        self._build_execution_card(left_card)
+    def _build_options_view(self, parent: ttk.Frame) -> None:
+        canvas = tk.Canvas(parent, bg=ModernColors.BG_CARD, highlightthickness=0, yscrollincrement=20)
+        scroll = ttk.Scrollbar(parent, command=canvas.yview, style="Workspace.Vertical.TScrollbar")
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        canvas.config(yscrollcommand=scroll.set)
+        content = ttk.Frame(canvas, style="Card.TFrame", padding=14)
+        window = canvas.create_window(0, 0, window=content, anchor="nw")
+        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
+        content.bind("<Configure>", lambda _event: canvas.config(scrollregion=canvas.bbox("all")))
 
-        # Right Card: Additional Automation Options
-        right_card = self._rounded_panel(
-            middle_frame,
-            bg=ModernColors.BG_CARD,
-            highlightthickness=1,
-            highlightbackground=ModernColors.BG_BORDER,
-            padx=14,
-            pady=12,
-        )
-        right_card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 0))
-        self._build_optional_options_card(right_card)
+        def scroll_options(event: tk.Event) -> None:
+            widget = event.widget
+            while isinstance(widget, tk.Misc) and widget is not canvas:
+                widget = widget.master
+            if widget is canvas:
+                canvas.yview_scroll(-int(event.delta / 120), "units")
 
-        # Bottom Container: Console Output Area
-        console_frame = tk.Frame(self.root, bg=ModernColors.BG_DARK, padx=16, pady=8)
-        console_frame.pack(fill=tk.BOTH, expand=True)
-        self._build_console(console_frame)
+        def reveal_focused_option(event: tk.Event) -> None:
+            widget = event.widget
+            while isinstance(widget, tk.Misc) and widget is not content:
+                widget = widget.master
+            if widget is content:
+                top = event.widget.winfo_rooty() - content.winfo_rooty()
+                bottom = top + event.widget.winfo_height()
+                height = content.winfo_height()
+                if height > 1 and top < canvas.canvasy(0):
+                    canvas.yview_moveto(top / height)
+                elif height > 1 and bottom > canvas.canvasy(canvas.winfo_height()):
+                    canvas.yview_moveto((bottom - canvas.winfo_height()) / height)
+
+        self.root.bind("<MouseWheel>", scroll_options, add=True)
+        self.root.bind("<FocusIn>", reveal_focused_option, add=True)
+        content.columnconfigure(0, weight=3)
+        content.columnconfigure(2, weight=2)
+        core = ttk.Frame(content, style="Card.TFrame")
+        core.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        tk.Frame(content, width=1, bg=ModernColors.BG_BORDER).grid(row=0, column=1, sticky="ns")
+        additional = ttk.Frame(content, style="Card.TFrame")
+        additional.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
+        self._build_farming_options(core)
+        self._build_optional_options_card(additional)
 
     def _build_header(self, parent: tk.Widget) -> None:
         """Build top application header with title and emulator status."""
-        title_lbl = tk.Label(
-            parent,
-            text="Rise of Kingdoms Automation",
-            font=("Segoe UI", 15, "bold"),
-            bg=ModernColors.BG_DARK,
-            fg=ModernColors.TEXT_PRIMARY,
-        )
-        title_lbl.pack(anchor="w")
-
-        controls_row = tk.Frame(parent, bg=ModernColors.BG_DARK)
-        controls_row.pack(fill=tk.X, pady=(4, 0))
+        title_row = ttk.Frame(parent, style="Dark.TFrame")
+        title_row.pack(fill=tk.X)
+        ttk.Label(title_row, text="Single Controller", style="Title.TLabel").pack(side=tk.LEFT)
+        header_actions = ttk.Frame(title_row, style="Dark.TFrame")
+        header_actions.pack(side=tk.RIGHT)
 
         self.btn_help = self._rounded_button(
-            controls_row,
+            header_actions,
             text="Help",
             font=("Segoe UI", 9, "bold"),
             bg=ModernColors.BG_CARD_LIGHT,
@@ -578,7 +570,7 @@ class ROKAutomationApp:
         )
         self.btn_help.pack(side=tk.LEFT)
         self.settings_button = build_settings_button(
-            controls_row, self.opt_cuda_ocr, display_scale=self.display_scale,
+            header_actions, self.opt_cuda_ocr, display_scale=self.display_scale,
             action_tabs=(
                 ("Quick Tools & Diagnostics", (
                     ("Screenshot", self.run_screenshot_test),
@@ -598,8 +590,8 @@ class ROKAutomationApp:
         )
         self.settings_button.pack(side=tk.LEFT, padx=(6, 0))
 
-        status_box = tk.Frame(controls_row, bg=ModernColors.BG_DARK)
-        status_box.pack(side=tk.RIGHT)
+        status_box = ttk.Frame(parent, style="Dark.TFrame")
+        status_box.pack(fill=tk.X, pady=(7, 0))
 
         self.emulator_display = tk.StringVar(self.root, value=_emulator_label(self.opt_emulator.get()))
         self.combo_emulator = ttk.Combobox(
@@ -632,7 +624,7 @@ class ROKAutomationApp:
 
         check_btn = self._rounded_button(
             status_box,
-            text="↻ Refresh",
+            text="Refresh",
             font=("Segoe UI", 9),
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_SECONDARY,
@@ -705,111 +697,36 @@ class ROKAutomationApp:
             guide.configure(state=tk.DISABLED)
         notebook.focus_set()
 
-    def _build_execution_card(self, parent: tk.Widget) -> None:
-        """Build the main execution buttons and core configuration options."""
-        header_row = tk.Frame(parent, bg=ModernColors.BG_CARD)
-        header_row.pack(fill=tk.X, pady=(0, 8))
-
-        lbl = tk.Label(
-            header_row,
-            text="Execution Controls",
-            font=("Segoe UI", 11, "bold"),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_PRIMARY,
-        )
-        lbl.pack(side=tk.LEFT)
-
+    def _build_run_controls(self, parent: tk.Widget) -> None:
         self.lbl_run_state = tk.Label(
-            header_row,
-            text="● Idle",
-            font=("Segoe UI", 9, "bold"),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_MUTED,
+            parent, text="● Idle", font=("Segoe UI", 10, "bold"),
+            bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_MUTED, padx=10, pady=5,
         )
         self.lbl_run_state.pack(side=tk.RIGHT)
-
-        self.lbl_session_farmed = tk.Label(
-            header_row,
-            text="",
-            font=("Segoe UI", 9, "bold"),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.ACCENT_GREEN,
-        )
-        self.lbl_session_farmed.pack(side=tk.RIGHT, padx=(0, 10))
-
-        # Big Action Buttons Row (Start / Pause / Stop).
-        # A grid with uniform columns keeps the three buttons the same
-        # width and the same gaps, whatever the window size.
-        btn_box = tk.Frame(parent, bg=ModernColors.BG_CARD)
-        btn_box.pack(fill=tk.X, pady=(0, 10))
+        btn_box = ttk.Frame(parent, style="Card.TFrame")
+        btn_box.pack(side=tk.LEFT)
         self.btn_box = btn_box
-        # START keeps the most room, PAUSE and STOP share the rest evenly.
         btn_box.columnconfigure(0, weight=2)
-        btn_box.columnconfigure(1, weight=1, uniform="action_button")
-        btn_box.columnconfigure(2, weight=1, uniform="action_button")
-
-        self.btn_start = self._rounded_button(
-            btn_box,
-            text="▶  START AUTOMATION",
-            font=("Segoe UI", 11, "bold"),
-            bg=ModernColors.ACCENT_GREEN,
-            fg="#ffffff",
-            activebackground=ModernColors.ACCENT_GREEN_HOVER,
-            activeforeground="#ffffff",
-            disabledforeground="#aeb6c4",
-            bd=0,
-            relief=tk.FLAT,
-            cursor="hand2",
-            padx=16,
-            pady=8,
-            command=self.start_automation,
+        btn_box.columnconfigure((1, 2), weight=1, uniform="action_button")
+        self.btn_start = ttk.Button(btn_box, text="Start automation", style="Start.TButton", command=self.start_automation)
+        self.btn_start.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.btn_pause = ttk.Button(
+            btn_box, text="Pause", style="Workspace.TButton", state=tk.DISABLED, command=self.toggle_pause,
         )
-        self.btn_start.grid(row=0, column=0, sticky="ew", padx=5)
-
-        self.btn_pause = self._rounded_button(
-            btn_box,
-            text="⏸  PAUSE",
-            font=("Segoe UI", 10, "bold"),
-            bg=ModernColors.ACCENT_BLUE,
-            fg="#ffffff",
-            activebackground=ModernColors.ACCENT_BLUE_HOVER,
-            activeforeground="#ffffff",
-            disabledforeground="#aeb6c4",
-            bd=0,
-            relief=tk.FLAT,
-            cursor="hand2",
-            state=tk.DISABLED,
-            padx=10,
-            pady=8,
-            command=self.toggle_pause,
+        self.btn_pause.grid(row=0, column=1, sticky="ew", padx=(0, 8))
+        self.btn_stop = ttk.Button(
+            btn_box, text="Stop", style="Stop.TButton", state=tk.DISABLED, command=self.stop_automation,
         )
-        self.btn_pause.grid(row=0, column=1, sticky="ew", padx=5)
+        self.btn_stop.grid(row=0, column=2, sticky="ew")
 
-        self.btn_stop = self._rounded_button(
-            btn_box,
-            text="⏹  STOP",
-            font=("Segoe UI", 10, "bold"),
-            bg=ModernColors.ACCENT_RED,
-            fg="#ffffff",
-            activebackground=ModernColors.ACCENT_RED_HOVER,
-            activeforeground="#ffffff",
-            disabledforeground="#aeb6c4",
-            bd=0,
-            relief=tk.FLAT,
-            cursor="hand2",
-            state=tk.DISABLED,
-            padx=10,
-            pady=8,
-            command=self.stop_automation,
-        )
-        self.btn_stop.grid(row=0, column=2, sticky="ew", padx=5)
-
+    def _build_farming_options(self, parent: tk.Widget) -> None:
+        ttk.Label(parent, text="Core Farming Options", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 8))
         scope_box = tk.Frame(parent, bg=ModernColors.BG_CARD)
         scope_box.pack(fill=tk.X, pady=(0, 8))
 
         tk.Label(
             scope_box,
-            text="Quick Farm Scope:",
+            text="Run scope",
             font=("Segoe UI", 9, "bold"),
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_MUTED,
@@ -848,16 +765,6 @@ class ROKAutomationApp:
             pady=3,
         )
         self.btn_farm_current_rok.pack(side=tk.LEFT)
-
-        # Core Options Section
-        opts_lbl = tk.Label(
-            parent,
-            text="Core Farming Options",
-            font=("Segoe UI", 9, "bold"),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_SECONDARY,
-        )
-        opts_lbl.pack(anchor="w", pady=(2, 4))
 
         checkbutton_style = dict(
             font=("Segoe UI", 9),
@@ -1083,6 +990,10 @@ class ROKAutomationApp:
         base = self._base_accounts_path or DEFAULT_SIGNED_IN_ACCOUNTS_PATH
         return instance_state_dir(Path(base).parent, self._instance_index) / name
 
+    def _refresh_at_startup(self) -> None:
+        self._initial_refresh_id = None
+        self._refresh_instances()
+
     def _refresh_instances(self) -> None:
         if self._bound_instance is not None:
             self.check_emulator_connection()
@@ -1116,12 +1027,14 @@ class ROKAutomationApp:
         self.opt_event_pumpkin.set(event_pumpkin_enabled(self._state_path(EVENT_PUMPKIN_FLAG_FILENAME)))
         self.opt_error_png.set(error_png_enabled(self._state_path(ERROR_PNG_FLAG_FILENAME)))
         self.gmail_state_path = self._base_gmail_state_path if instance.index == 0 else self._state_path("gmail_rotation.json")
-        self.session_summary_path = self._base_summary_path if instance.index == 0 else self._state_path("session_summary.json")
+        account_base = self._base_accounts_path or DEFAULT_SIGNED_IN_ACCOUNTS_PATH
+        self.session_summary_path = gui_summary_path(instance.index, self._base_summary_path, account_base.parent)
         self.daily_reward_flag_path = self._base_daily_path if instance.index == 0 else self._state_path("daily_reward.flag")
         self.signed_in_accounts = GmailAccountRegistry(self._base_accounts_path if instance.index == 0 else self._state_path("signed_in_gmail_accounts.json"))
         saved = self._read_saved_farming_summary()
         self._session_targets = saved.current_run_targets if saved else []
-        self._update_farmed_badge()
+        self.resource_dashboard.set_history_scope(self.selected_emulator(), instance.index)
+        self._update_resource_dashboard(saved)
         self.root.title(f"ROKauto — {instance.name} (#{instance.index})")
         self.refresh_signed_in_accounts()
 
@@ -1195,10 +1108,10 @@ class ROKAutomationApp:
         finally:
             self._release_instance_lock()
         self._session_targets.clear()
-        self._update_farmed_badge()
+        self._update_resource_dashboard()
         self.refresh_signed_in_accounts()
         self.log_info("Gmail run progress reset. All signed-in accounts are pending.")
-        self.log_info("Farming totals and character action failures cleared.")
+        self.log_info("Current run totals and character action failures cleared.")
 
     def _toggle_gmail_progress(self, identity: GmailIdentity) -> None:
         """Toggle the saved completion mark while automation is stopped."""
@@ -1305,7 +1218,7 @@ class ROKAutomationApp:
                 row,
                 text="verified" if account.verified else "unknown",
                 font=("Segoe UI", 9, "bold"),
-                bg=("#064e3b" if account.verified else ModernColors.BG_BORDER),
+                bg=(ModernColors.BG_SUCCESS if account.verified else ModernColors.BG_BORDER),
                 fg=(
                     ModernColors.ACCENT_GREEN
                     if account.verified
@@ -1340,39 +1253,9 @@ class ROKAutomationApp:
 
     def _build_optional_options_card(self, parent: tk.Widget) -> None:
         """Build the optional automation controls."""
-        header_row = tk.Frame(parent, bg=ModernColors.BG_CARD)
-        header_row.pack(fill=tk.X, pady=(0, 4))
-
-        lbl = tk.Label(
-            header_row,
-            text="Additional Automation Options",
-            font=("Segoe UI", 11, "bold"),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_PRIMARY,
+        ttk.Label(parent, text="Additional Automation Options", style="CardTitle.TLabel").pack(
+            anchor="w", pady=(0, 8),
         )
-        lbl.pack(side=tk.LEFT)
-
-        badge = tk.Label(
-            header_row,
-            text="Optional",
-            font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD_LIGHT,
-            fg=ModernColors.ACCENT_PURPLE,
-            padx=6,
-            pady=1,
-        )
-        badge.pack(side=tk.RIGHT)
-
-        desc_lbl = tk.Label(
-            parent,
-            text="Configure optional routines to run for each RoK account:",
-            font=("Segoe UI", 9),
-            bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_MUTED,
-            anchor="w",
-            justify=tk.LEFT,
-        )
-        desc_lbl.pack(fill=tk.X, pady=(0, 6))
 
         for name, title, _ in ADDITIONAL_FARMING_OPTIONS:
             var = self.farming_options[name]
@@ -1410,28 +1293,11 @@ class ROKAutomationApp:
                     "<<ComboboxSelected>>", self._on_forge_material_changed
                 )
 
-            tag = tk.Label(
-                row,
-                text="Ready",
-                font=("Segoe UI", 9),
-                bg=ModernColors.BG_CARD,
-                fg=ModernColors.ACCENT_GREEN,
-            )
-            tag.pack(side=tk.LEFT, padx=4)
 
     def _build_console(self, parent: tk.Widget) -> None:
         """Build the bottom console area showing live application output."""
         header_bar = tk.Frame(parent, bg=ModernColors.BG_DARK)
         header_bar.pack(fill=tk.X, pady=(0, 4))
-
-        console_title = tk.Label(
-            header_bar,
-            text="Output Console",
-            font=("Segoe UI", 10, "bold"),
-            bg=ModernColors.BG_DARK,
-            fg=ModernColors.TEXT_PRIMARY,
-        )
-        console_title.pack(side=tk.LEFT)
 
         self.console_line_count = tk.Label(
             header_bar,
@@ -1445,7 +1311,7 @@ class ROKAutomationApp:
         # Right-side console toolbar buttons
         btn_copy = self._rounded_button(
             header_bar,
-            text="📋 Copy Log",
+            text="Copy Log",
             font=("Segoe UI", 9),
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_SECONDARY,
@@ -1462,7 +1328,7 @@ class ROKAutomationApp:
 
         btn_clear = self._rounded_button(
             header_bar,
-            text="🗑 Clear",
+            text="Clear",
             font=("Segoe UI", 9),
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_SECONDARY,
@@ -1512,7 +1378,7 @@ class ROKAutomationApp:
         )
         console_container.pack(fill=tk.BOTH, expand=True)
 
-        scrollbar = tk.Scrollbar(console_container, orient=tk.VERTICAL)
+        scrollbar = ttk.Scrollbar(console_container, orient=tk.VERTICAL, style="Workspace.Vertical.TScrollbar")
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
         console_font = self._pick_console_font()
@@ -1528,6 +1394,9 @@ class ROKAutomationApp:
             padx=10,
             pady=8,
             bd=0,
+            highlightthickness=1,
+            highlightbackground=ModernColors.BG_CONSOLE,
+            highlightcolor=ModernColors.ACCENT_PURPLE,
             relief=tk.FLAT,
         )
         self.txt_console.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -1551,16 +1420,12 @@ class ROKAutomationApp:
         self.txt_console.tag_configure(
             "planned", foreground=ModernColors.LOG_PLANNED
         )
-        self.txt_console.tag_configure(
-            "banner", foreground=ModernColors.ACCENT_GREEN, font=(console_font[0], console_font[1], "bold")
-        )
 
         for label, color in TAG_COLORS.items():
             self.txt_console.tag_configure(
                 f"label_{label}", foreground=color,
                 font=(console_font[0], console_font[1], "bold"),
             )
-        self._print_welcome_banner()
 
     def _pick_console_font(self) -> tuple[str, int]:
         """Return available monospace font for console."""
@@ -1569,17 +1434,6 @@ class ROKAutomationApp:
             if preferred in available:
                 return (preferred, 10)
         return ("Courier", 10)
-
-    def _print_welcome_banner(self) -> None:
-        """Print initial instructions and system greeting."""
-        banner = (
-            "========================================================================\n"
-            "  ROKauto — Rise of Kingdoms Automation Control Center\n"
-            "========================================================================\n"
-        )
-        self.log_raw(banner, tag="banner")
-        self.log_info("System ready. Ensure MuMu Player is running with Rise of Kingdoms open.")
-        self.log_info("Select options above and press [START AUTOMATION] or press F5 to begin.")
 
     def log_raw(self, message: str, tag: str | None = None) -> None:
         """Append raw line to console text widget."""
@@ -1732,7 +1586,7 @@ class ROKAutomationApp:
             self.emulator_status_badge.config(
                 text="Instance not opened",
                 fg=ModernColors.ACCENT_RED,
-                bg="#450a0a",
+                bg=ModernColors.BG_DANGER,
             )
             if self._connection_retry_id is None:
                 self._connection_retry_id = self.root.after(5000, self._retry_emulator_connection)
@@ -1745,7 +1599,7 @@ class ROKAutomationApp:
         self.emulator_status_badge.config(
             text=f"Emulator: Connected ({device})",
             fg=ModernColors.ACCENT_GREEN,
-            bg="#064e3b",
+            bg=ModernColors.BG_SUCCESS,
         )
 
     def _on_alliance_resource_toggled(self) -> None:
@@ -2036,7 +1890,7 @@ class ROKAutomationApp:
             saved = self._read_saved_farming_summary()
             if saved is not None:
                 self._session_targets = saved.current_run_targets
-                self._update_farmed_badge()
+                self._update_resource_dashboard()
         self.log_info(f"Starting automation with command: {' '.join(cmd)}")
         self._start_worker(cmd)
 
@@ -2052,6 +1906,7 @@ class ROKAutomationApp:
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONUTF8"] = "1"
         env["ROK_STATE_DIR"] = str(self._state_path(".").resolve())
+        env[FARMING_HISTORY_ENV] = str(farming_history_path().resolve())
         env["ROK_GUI_WORKER"] = "1"
         env[RESTART_ROK_PREFERENCE_ENV] = str(restart_rok_preference_path().resolve())
         use_cuda = bool(self.opt_cuda_ocr.get())
@@ -2222,7 +2077,7 @@ class ROKAutomationApp:
                 if line is None:
                     # Sentinel received: process finished
                     if self._active_farm_scope is not None and not self._active_account_tasks_only:
-                        self._sync_farmed_badge(self._read_saved_farming_summary())
+                        self._sync_farming_report(self._read_saved_farming_summary())
                     self._release_instance_lock()
                     self._set_running_state(False)
                     self.refresh_signed_in_accounts()
@@ -2239,16 +2094,9 @@ class ROKAutomationApp:
                         re.IGNORECASE,
                     )
                     if match:
-                        res_name = match.group(2).capitalize()
-                        lvl = int(match.group(3))
-                        try:
-                            target = SearchTarget(
-                                resource=Resource(res_name), level=lvl
-                            )
-                            self._session_targets.append(target)
-                            self._update_farmed_badge()
-                        except Exception:
-                            pass
+                        target = SearchTarget(Resource(match.group(2).capitalize()), int(match.group(3)))
+                        self._session_targets.append(target)
+                        self._update_resource_dashboard()
         except queue.Empty:
             pass
 
@@ -2265,11 +2113,7 @@ class ROKAutomationApp:
             self.lbl_run_state.config(
                 text="● Running...", fg=ModernColors.ACCENT_GREEN
             )
-            self.btn_pause.config(
-                text="⏸  PAUSE",
-                bg=ModernColors.ACCENT_BLUE,
-                activebackground=ModernColors.ACCENT_BLUE_HOVER,
-            )
+            self.btn_pause.config(text="Pause")
         else:
             set_paused(self._state_path("pause.flag"))
             self._is_paused = True
@@ -2277,11 +2121,7 @@ class ROKAutomationApp:
             self.lbl_run_state.config(
                 text="● Paused", fg=ModernColors.ACCENT_AMBER
             )
-            self.btn_pause.config(
-                text="▶  PLAY",
-                bg=ModernColors.ACCENT_AMBER,
-                activebackground=ModernColors.ACCENT_AMBER,
-            )
+            self.btn_pause.config(text="Resume")
 
     def stop_automation(self) -> None:
         """Stop the running automation process and show the resources farmed."""
@@ -2371,25 +2211,23 @@ class ROKAutomationApp:
             self.log_warning(f"Could not read the saved farming report: {exc}")
             return None
 
-    def _update_farmed_badge(self, *, stopped_early: bool = False) -> None:
-        text = ""
-        if self._session_targets:
-            total = sum(calculate_farmed_resources(self._session_targets).values())
-            suffix = " [Stopped]" if stopped_early else ""
-            text = f"Farmed: {format_resource_amount(total)} ({len(self._session_targets)} armies){suffix}"
-        self.lbl_session_farmed.config(text=text)
+    def _update_resource_dashboard(self, saved: SessionSummary | None = None) -> None:
+        if saved is not None and saved.status == "complete":
+            self.resource_dashboard.set_run_targets(saved.latest_run_targets)
+        else:
+            self.resource_dashboard.set_run_targets(self._session_targets)
 
-    def _sync_farmed_badge(self, saved: SessionSummary | None, *, stopped_early: bool = False) -> None:
+    def _sync_farming_report(self, saved: SessionSummary | None) -> None:
         if saved is not None:
             current_targets = saved.current_run_targets
             if saved.status == "complete" or len(current_targets) >= len(self._session_targets):
                 self._session_targets = current_targets
-        self._update_farmed_badge(stopped_early=stopped_early)
+        self._update_resource_dashboard(saved)
 
     def _display_farmed_resources_summary(self, *, stopped_early: bool = True) -> None:
         """Show the saved report after a forced stop."""
         saved = self._read_saved_farming_summary()
-        self._sync_farmed_badge(saved, stopped_early=stopped_early)
+        self._sync_farming_report(saved)
         if self._session_targets:
             self._log_farmed_resources_summary(self._session_targets, stopped_early=stopped_early)
         else:
@@ -2450,34 +2288,30 @@ class ROKAutomationApp:
         self._is_running = is_running
         self.instance_selector.config(state="disabled" if is_running or self._bound_instance else "readonly")
         if is_running:
-            self.btn_start.config(state=tk.DISABLED, bg=ModernColors.BG_CARD_LIGHT)
+            self.btn_start.config(state=tk.DISABLED)
             self.btn_farm_current_gmail.config(state=tk.DISABLED)
             self.btn_farm_current_rok.config(state=tk.DISABLED)
             self.btn_reset_gmail_progress.config(state=tk.DISABLED)
             self.btn_add_gmail_account.config(state=tk.DISABLED)
             self.entry_gmail_account.config(state=tk.DISABLED)
-            self.btn_stop.config(state=tk.NORMAL, bg=ModernColors.ACCENT_RED)
+            self.btn_stop.config(state=tk.NORMAL)
             self.btn_pause.config(state=tk.NORMAL)
             self.lbl_run_state.config(
                 text="● Running...", fg=ModernColors.ACCENT_GREEN
             )
             self.console_line_count.config(text="(Active)", fg=ModernColors.ACCENT_GREEN)
         else:
-            self.btn_start.config(state=tk.NORMAL, bg=ModernColors.ACCENT_GREEN)
+            self.btn_start.config(state=tk.NORMAL)
             self.btn_farm_current_gmail.config(state=tk.NORMAL)
             self.btn_farm_current_rok.config(state=tk.NORMAL)
             self.btn_reset_gmail_progress.config(state=tk.NORMAL)
             self.btn_add_gmail_account.config(state=tk.NORMAL)
             self.entry_gmail_account.config(state=tk.NORMAL)
-            self.btn_stop.config(state=tk.DISABLED, bg=ModernColors.BG_CARD_LIGHT)
+            self.btn_stop.config(state=tk.DISABLED)
             self.btn_pause.config(state=tk.DISABLED)
             # Reset the pause button so the next run starts unpaused.
             self._is_paused = False
-            self.btn_pause.config(
-                text="⏸  PAUSE",
-                bg=ModernColors.ACCENT_BLUE,
-                activebackground=ModernColors.ACCENT_BLUE_HOVER,
-            )
+            self.btn_pause.config(text="Pause")
             self.lbl_run_state.config(text="● Idle", fg=ModernColors.TEXT_MUTED)
             self.console_line_count.config(text="(Ready)", fg=ModernColors.TEXT_MUTED)
         self.refresh_signed_in_accounts()
@@ -2493,6 +2327,8 @@ class ROKAutomationApp:
                 return
             self.stop_automation()
         self._cancel_connection_retry()
+        if self._initial_refresh_id is not None:
+            self.root.after_cancel(self._initial_refresh_id)
         self.root.after_cancel(self._output_poll_id)
         self._release_instance_lock()
         self.root.destroy()

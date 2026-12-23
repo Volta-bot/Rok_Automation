@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from tkinter import ttk
 
+from rok_automation.automation.gmail_switcher import DEFAULT_SIGNED_IN_ACCOUNTS_PATH
+from rok_automation.automation.session_summary import DEFAULT_SESSION_SUMMARY_PATH, gui_summary_path
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.emulators.mumu import mumu
@@ -19,14 +21,14 @@ from rok_automation.ui.app import (
     CORE_FARMING_OPTIONS,
     ERROR_PNG_LABEL,
     FORGE_MATERIALS,
-    ModernColors as Colors,
     ROKAutomationApp,
     build_resource_override_dropdown,
     build_settings_button,
     create_farming_options,
     hide_console_window,
 )
-from rok_automation.ui.rounded import round_corners
+from rok_automation.ui.resource_dashboard import ResourceDashboard
+from rok_automation.ui.theme import ModernColors as Colors, add_header_accent
 
 
 @dataclass
@@ -49,9 +51,9 @@ class MasterController:
         self.closed = False
 
         root.title("ROKauto — Master Controller")
-        root.configure(bg=Colors.BG_DARK, padx=16, pady=12)
-        root.geometry(f"{round(560 * display_scale)}x{round(464 * display_scale)}")
-        root.minsize(round(510 * display_scale), round(430 * display_scale))
+        root.configure(bg=Colors.BG_DARK)
+        root.geometry(f"{round(740 * display_scale)}x{round(560 * display_scale)}")
+        root.minsize(round(592 * display_scale), round(460 * display_scale))
         root.protocol("WM_DELETE_WINDOW", self.close)
         ROKAutomationApp.setup_styles(root)
         self._build()
@@ -59,26 +61,52 @@ class MasterController:
         self._poll_id = root.after(50, self._poll_events)
 
     def _build(self) -> None:
-        title_row = tk.Frame(self.root, bg=Colors.BG_DARK)
+        shell = ttk.Frame(self.root, style="Dark.TFrame", padding=(18, 14))
+        shell.pack(fill=tk.BOTH, expand=True)
+        title_row = ttk.Frame(shell, style="Dark.TFrame")
         title_row.pack(fill=tk.X)
         ttk.Label(title_row, text="Master Controller", style="Title.TLabel").pack(side=tk.LEFT)
         self.settings_button = build_settings_button(
             title_row, self.options["opt_cuda_ocr"], display_scale=self.display_scale,
         )
         self.settings_button.pack(side=tk.RIGHT)
+        add_header_accent(shell)
 
-        instances = self._card(expand=True)
+        self.resource_dashboard = ResourceDashboard(
+            shell, "Discovered MuMu instances", history_scope_text="All recorded MuMu instances",
+        )
+        self.resource_dashboard.set_history_scope("mumu")
+        self.resource_dashboard.set_run_reports(())
+        self.resource_dashboard.pack(fill=tk.X, pady=(10, 10))
+
+        footer = ttk.Frame(shell, style="Dark.TFrame")
+        footer.pack(side=tk.BOTTOM, fill=tk.X, pady=(10, 0))
+        self._build_launch_controls(footer)
+
+        self.workspace = ttk.Notebook(shell, style="Workspace.TNotebook")
+        self.workspace.pack(fill=tk.BOTH, expand=True)
+        self.workspace.enable_traversal()
+        instances = ttk.Frame(self.workspace, style="Card.TFrame", padding=12)
+        self.workspace.add(instances, text="Instances", underline=0)
+        self._build_instances(instances)
+        self.options_view = ttk.Frame(self.workspace, style="Card.TFrame", padding=12)
+        self.workspace.add(self.options_view, text="Launch Options", underline=0)
+        self._build_options(self.options_view)
+
+    def _build_instances(self, instances: ttk.Frame) -> None:
         header = ttk.Frame(instances, style="Card.TFrame")
         header.pack(fill=tk.X)
         ttk.Label(header, text="MuMu instances", style="CardTitle.TLabel").pack(side=tk.LEFT)
-        self.refresh_button = ttk.Button(header, text="Refresh", command=self.refresh)
+        self.refresh_button = ttk.Button(header, text="Refresh", style="Workspace.TButton", command=self.refresh)
         self.refresh_button.pack(side=tk.RIGHT)
 
         body = ttk.Frame(instances, style="Card.TFrame")
         body.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
         self.instance_canvas = tk.Canvas(body, bg=Colors.BG_CARD, highlightthickness=0, height=70)
         self.instance_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scroll = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.instance_canvas.yview)
+        scroll = ttk.Scrollbar(
+            body, orient=tk.VERTICAL, command=self.instance_canvas.yview, style="Workspace.Vertical.TScrollbar",
+        )
         scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.instance_canvas.configure(yscrollcommand=scroll.set)
         self.instance_list = ttk.Frame(self.instance_canvas, style="Card.TFrame")
@@ -90,17 +118,18 @@ class MasterController:
         )
         self.instance_canvas.bind("<MouseWheel>", self._scroll_instances)
 
-        options = self._card()
-        columns = ttk.Frame(options, style="Card.TFrame")
-        columns.pack(fill=tk.X)
-        columns.columnconfigure((0, 1), weight=1)
+    def _build_options(self, options: ttk.Frame) -> None:
+        options.columnconfigure((0, 2), weight=1)
+        tk.Frame(options, width=1, bg=Colors.BG_BORDER).grid(
+            row=0, column=1, sticky="ns", padx=14,
+        )
         groups = (
             ("Core Farming Options", CORE_FARMING_OPTIONS),
             ("Additional Automation Options", ADDITIONAL_FARMING_OPTIONS),
         )
         for column, (title, group) in enumerate(groups):
-            panel = ttk.Frame(columns, style="Card.TFrame")
-            panel.grid(row=0, column=column, sticky="nw")
+            panel = ttk.Frame(options, style="Card.TFrame")
+            panel.grid(row=0, column=column * 2, sticky="nw")
             ttk.Label(panel, text=title, style="CardTitle.TLabel").pack(anchor="w", pady=(0, 5))
             for name, label, _ in group:
                 row = ttk.Frame(panel, style="Card.TFrame")
@@ -119,16 +148,9 @@ class MasterController:
                         state="readonly", width=8, style="Dark.TCombobox", font=("Segoe UI", 9),
                     ).pack(side=tk.LEFT, padx=(5, 0))
 
-        footer = tk.Frame(self.root, bg=Colors.BG_DARK)
-        footer.pack(fill=tk.X, pady=(10, 0))
-        self.start_button = tk.Button(
-            footer, text="Start", command=self.start, font=("Segoe UI", 10, "bold"),
-            bg=Colors.ACCENT_GREEN, fg=Colors.BG_DARK, activebackground=Colors.ACCENT_GREEN_HOVER,
-            activeforeground=Colors.BG_DARK, disabledforeground=Colors.TEXT_SECONDARY,
-            relief=tk.FLAT, padx=22, pady=7,
-        )
+    def _build_launch_controls(self, footer: ttk.Frame) -> None:
+        self.start_button = ttk.Button(footer, text="Start selected", style="Start.TButton", command=self.start)
         self.start_button.pack(side=tk.RIGHT)
-        round_corners(self.start_button, round(6 * self.display_scale))
         footer_info = tk.Frame(footer, bg=Colors.BG_DARK)
         footer_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.status = tk.Label(
@@ -142,15 +164,6 @@ class MasterController:
             selectcolor=Colors.BG_CARD, activebackground=Colors.BG_DARK,
             activeforeground=Colors.TEXT_PRIMARY,
         ).pack(anchor="w")
-
-    def _card(self, *, expand: bool = False) -> tk.Frame:
-        card = tk.Frame(
-            self.root, bg=Colors.BG_CARD, highlightthickness=1, highlightbackground=Colors.BG_BORDER,
-            padx=12, pady=9,
-        )
-        card.pack(fill=tk.BOTH, expand=expand, pady=(9, 0))
-        round_corners(card, round(10 * self.display_scale))
-        return card
 
     def _scroll_instances(self, event: tk.Event) -> str:
         self.instance_canvas.yview_scroll(-event.delta // 120, "units")
@@ -181,27 +194,43 @@ class MasterController:
         for widget in self.instance_list.winfo_children():
             widget.destroy()
         self.rows.clear()
+        if instances:
+            ttk.Label(self.instance_list, text="Instance", style="CardDesc.TLabel").grid(
+                row=0, column=0, sticky="w", pady=(0, 4),
+            )
+            ttk.Label(self.instance_list, text="Startup status", style="CardDesc.TLabel").grid(
+                row=0, column=1, sticky="e", padx=(10, 8), pady=(0, 4),
+            )
         for instance in instances:
             index = instance.index
             if index in self.rows:
                 continue
-            row = len(self.rows)
+            divider = len(self.rows) * 2 + 1
+            tk.Frame(self.instance_list, height=1, bg=Colors.BG_BORDER).grid(
+                row=divider, column=0, columnspan=2, sticky="ew", padx=(0, 6),
+            )
+            row = divider + 1
             selected = tk.BooleanVar(self.root, value=checked.get(index, True))
             checkbox = ttk.Checkbutton(
                 self.instance_list, text=f"{instance.name} (#{index})", variable=selected,
                 style="Dark.TCheckbutton", command=self._update_controls,
             )
-            checkbox.grid(row=row, column=0, sticky="w", pady=3)
+            checkbox.grid(row=row, column=0, sticky="w", pady=6)
             checkbox.bind("<FocusIn>", self._show_focused_row)
             checkbox.bind("<MouseWheel>", self._scroll_instances)
             status = ttk.Label(
                 self.instance_list, style="CardDesc.TLabel", foreground=Colors.TEXT_SECONDARY,
                 wraplength=round(205 * self.display_scale),
             )
-            status.grid(row=row, column=1, sticky="e", padx=(10, 4), pady=3)
+            status.grid(row=row, column=1, sticky="e", padx=(10, 8), pady=6)
             status.bind("<MouseWheel>", self._scroll_instances)
             self.rows[index] = InstanceRow(instance, selected, status)
             self._show_status(index, "Running" if instance.running else "Stopped")
+        paths = tuple(dict.fromkeys(
+            path for index in self.rows
+            if (path := gui_summary_path(index, DEFAULT_SESSION_SUMMARY_PATH, DEFAULT_SIGNED_IN_ACCOUNTS_PATH.parent)) is not None
+        ))
+        self.resource_dashboard.set_run_reports(paths)
         self._update_controls()
 
     def _show_focused_row(self, event: tk.Event) -> None:
@@ -215,9 +244,15 @@ class MasterController:
             canvas.yview_moveto((bottom - canvas.winfo_height()) / height)
 
     def _show_status(self, index: int, status: str, *, error: bool = False) -> None:
-        self.rows[index].status.config(
-            text=status, foreground=Colors.LOG_ERROR if error else Colors.TEXT_SECONDARY,
-        )
+        if error:
+            color = Colors.ACCENT_RED
+        elif status in {"Running", "Automation started"}:
+            color = Colors.ACCENT_GREEN
+        elif index in self.pending:
+            color = Colors.ACCENT_AMBER
+        else:
+            color = Colors.TEXT_SECONDARY
+        self.rows[index].status.config(text=status, foreground=color)
 
     def _update_controls(self) -> None:
         selected = sum(row.selected.get() for row in self.rows.values())

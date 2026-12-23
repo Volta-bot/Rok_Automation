@@ -32,13 +32,19 @@ python -m pip install -e .
 
 Start MuMu and open the game, then launch `run_gui.vbs` or `run_gui.bat`. Select a MuMu instance in the GUI before running a task. Instance names are read from MuMu; Refresh rediscovers instances. Each instance has its own saved account list and progress. The previous list and progress remain with instance #0. Open another GUI window to run a different instance; an instance can only have one active GUI worker at a time. Accounts are added manually or learned during rotation, not automatically read from Android on selection. `run.bat` offers a menu for the GUI or CLI farming.
 
-Click **Help** at the far left below the title, or press **F1**, to open the in-app guide. It covers setup, run controls, account rotation, optional tasks, diagnostics, and less obvious actions such as the Gmail-only cycle and the idle Skip tests.
+Click **Help** in the header, or press **F1**, to open the in-app guide. It covers setup, run controls, account rotation, optional tasks, diagnostics, and less obvious actions such as the Gmail-only cycle and the idle Skip tests.
 
 ### Master Controller
 
-Double-click `run_master.bat` to start several instances from one window. All discovered MuMu instances are checked initially. Uncheck any you want to skip, set the farming options, then click **Start**. The master opens the selected emulators as needed, waits for Android, opens Rise of Kingdoms, and starts automation in a separate Single Controller for each instance.
+Double-click `run_master.bat` to start several instances from one window. All discovered MuMu instances are checked initially. Uncheck any you want to skip in **Instances**, adjust the shared settings in **Launch Options**, then click **Start selected**. The master opens the selected emulators as needed, waits for Android, opens Rise of Kingdoms, and starts automation in a separate Single Controller for each instance.
 
 Each Single Controller has its own controls, account list, and console. You can close the master while its Single Controllers keep running. When Rise of Kingdoms is installed in both editions, startup opens the Vietnamese Gamota edition.
+
+### Farming dashboard
+
+Both controllers show estimated Food, Wood, Stone, Gold, and total yields from confirmed regular gathering dispatches. Use the period selector for the current or latest run, the past 7, 30, or 365 days, or all recorded time. In the Single Controller, totals follow the selected emulator. In the Master Controller, the run view combines discovered MuMu instances, and historical views include all locally recorded MuMu instances regardless of launch selection.
+
+History begins with the first dated dispatch recorded by this version. Earlier run reports are available in the current or latest run view. Resetting Gmail run progress clears the run report and keeps dated history.
 
 ### Optional NVIDIA CUDA OCR
 
@@ -49,7 +55,7 @@ python -m venv .\state\cuda-venv
 .\state\cuda-venv\Scripts\python.exe -m pip install 'numpy==1.26.4' 'opencv-python==4.11.0.86' 'rapidocr==3.9.2' 'onnxruntime-gpu[cuda,cudnn]==1.30.0'
 ```
 
-Open the app as usual and choose **⚙ Settings → Preferences → Use NVIDIA CUDA for OCR** in either controller. The preference is saved for future launches and applies to the next run or diagnostic. **Check Stockpiles** exercises OCR, and the Output Console reports when CUDA is active or the worker falls back to CPU. Each CUDA worker uses additional system RAM and GPU memory. The portable release uses CPU OCR.
+Open the app as usual and choose **⚙ Settings → Preferences → Use NVIDIA CUDA for OCR** in either controller. The preference is saved for future launches and applies to the next run or diagnostic. **Check Stockpiles** exercises OCR, and Live Log reports when CUDA is active or the worker falls back to CPU. Each CUDA worker uses additional system RAM and GPU memory. The portable release uses CPU OCR.
 
 ## Portable Windows release
 

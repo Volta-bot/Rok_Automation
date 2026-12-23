@@ -7,6 +7,8 @@ import cv2
 import numpy as np
 
 from rok_automation.automation.controller import FarmingController, FarmingError, UnconfirmedMarchError
+from rok_automation.game.emulators import EmulatorInstance
+from rok_automation.game.emulators.mumu import mumu
 from rok_automation.game.interface import TimingConfig
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 from rok_automation.performance import PerformanceStats, collect_performance, timed
@@ -18,7 +20,7 @@ from rok_automation.vision.screen import (
 
 class DispatchRecoveryTests(unittest.TestCase):
     def test_a_persistent_march_button_does_not_cause_a_second_dispatch(self):
-        game = MagicMock(timing=TimingConfig())
+        game = MagicMock(timing=TimingConfig(), emulator=mumu, instance=EmulatorInstance(0, "Farm"))
         screenshot = Path("march.png")
         game.screenshot.return_value = screenshot
         controller = FarmingController(game, log=lambda _: None)
@@ -26,11 +28,13 @@ class DispatchRecoveryTests(unittest.TestCase):
         march = ScreenDetection(ScreenState.TROOP_COMPOSITION, 0.98, "march", bounds)
         with patch.object(controller.detector, "detect", return_value=march), \
              patch.object(controller, "_wait_for_dispatch_change", return_value=None), \
-             patch("rok_automation.automation.controller.screen_scan_attempts", return_value=range(8)):
+             patch("rok_automation.automation.controller.screen_scan_attempts", return_value=range(8)), \
+             patch("rok_automation.automation.controller.record_dispatch") as record_dispatch:
             with self.assertRaises(UnconfirmedMarchError):
                 controller._dispatch_army(SearchTarget(Resource.GOLD, 8), 1)
         game.click.assert_called_once_with(bounds, screenshot)
         self.assertEqual(controller.context.armies_dispatched, 0)
+        record_dispatch.assert_not_called()
 
 
 class ReadingCacheTests(unittest.TestCase):

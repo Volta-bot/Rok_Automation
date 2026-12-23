@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import random
+import sqlite3
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable
+from uuid import uuid4
 
 import cv2
 
 from rok_automation.automation.alliance_help import run_alliance_help
 from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT, MIN_SCREEN_SCANS, screen_scan_attempts
 from rok_automation.automation.context import FarmContext
+from rok_automation.automation.farming_history import GatheringDispatch, farming_history_path, record_dispatch
 from rok_automation.automation.account_switcher import (
     AccountSwitcher,
     AccountTraversal,
@@ -45,7 +48,7 @@ from rok_automation.automation.session_summary import (
 from rok_automation.automation.states import FarmState
 from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopRunner
 from rok_automation.game.console import safe_print, format_log
-from rok_automation.game.emulators import EmulatorError
+from rok_automation.game.emulators import EmulatorError, EmulatorFamily, EmulatorInstance
 from rok_automation.game.error_screenshots import ErrorScreenshots, error_screenshot_run, report_failure
 from rok_automation.game.farmed_nodes import (
     load_recent_farmed_nodes,
@@ -2087,8 +2090,9 @@ class FarmingController:
                     self.context.armies_dispatched += 1
                     self.context.dispatched_targets.append(target)
                     self.session_targets.append(target)
-                    self._save_session_summary(status="running")
                     node_yield = resource_node_yield(target.resource, target.level)
+                    self._save_gathering_history(target.resource, node_yield)
+                    self._save_session_summary(status="running")
                     location = (
                         f"X:{coordinates[0]} Y:{coordinates[1]}"
                         if coordinates is not None
@@ -2440,6 +2444,17 @@ class FarmingController:
     def _transition(self, state: FarmState, message: str | None = None) -> None:
         self.context.current_state = state
         self._log(message or f"State: {state.value}")
+
+    def _save_gathering_history(self, resource: Resource, amount: int) -> None:
+        emulator = getattr(self.game, "emulator", None)
+        instance = getattr(self.game, "instance", None)
+        if not self.farm_resources or not isinstance(emulator, EmulatorFamily) or not isinstance(instance, EmulatorInstance):
+            return
+        dispatch = GatheringDispatch(uuid4().hex, datetime.now(UTC), emulator.key, instance.index, resource, amount)
+        try:
+            record_dispatch(farming_history_path(), dispatch)
+        except (OSError, sqlite3.Error) as exc:
+            self._log(f"[WARNING] Could not save farming history: {exc}")
 
     def _save_session_summary(self, *, status: str = "running") -> None:
         """Write current session yield to a JSON file for live tracking & force stop recovery."""

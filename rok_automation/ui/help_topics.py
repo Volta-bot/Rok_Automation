@@ -30,7 +30,7 @@ HELP_TOPICS = (
                 "Use NVIDIA CUDA for OCR",
                 "The source app can use a compatible NVIDIA GPU for OCR. Set up the separate CUDA "
                 "worker described in README.md, then check the option in Settings → Preferences. "
-                "It applies to the next run or diagnostic. The Output Console reports the active "
+                "It applies to the next run or diagnostic. Live Log reports the active "
                 "backend, and ROKauto uses CPU OCR if CUDA is unavailable.",
             ),
         ),
@@ -66,9 +66,9 @@ HELP_TOPICS = (
                 "the switching options for that run and use the same scope for enabled rewards and city tasks.",
             ),
             (
-                "Pause / Play and Stop (Esc)",
-                "Pause holds the worker at a safe checkpoint and changes the button to Play. "
-                "Stop ends the worker and prints estimated farming totals in the Output Console. "
+                "Pause / Resume and Stop (Esc)",
+                "Pause holds the worker at a safe checkpoint and changes the button to Resume. "
+                "Stop ends the worker and prints estimated farming totals in Live Log. "
                 "Saved rotation progress is available when you restart after a stop or failure.",
             ),
             (
@@ -81,6 +81,13 @@ HELP_TOPICS = (
     (
         "Farming",
         (
+            (
+                "Estimated resources",
+                "The dashboard uses estimated yields from confirmed regular gathering marches. "
+                "The period selector shows the current or latest run, the past 7, 30, or 365 days, "
+                "or all recorded time. Dated history begins with the first recorded march. "
+                "Older run reports are still available in the current or latest run view.",
+            ),
             (
                 "Auto Farm Resources",
                 "Fills available march slots, up to five. Searches from level 8 down to level 5 "
@@ -133,8 +140,8 @@ HELP_TOPICS = (
             ),
             (
                 "Reset Gmail Run Progress",
-                "While idle, reset Gmail and character progress and clear the saved farming totals "
-                "and character action failures. The account list stays saved. A full Gmail farming "
+                "While idle, reset Gmail and character progress and clear the current run totals "
+                "and character action failures. Dated history and the account list stay saved. A full Gmail farming "
                 "run automatically resets rotation progress and keeps the farming report.",
             ),
             (
@@ -194,7 +201,7 @@ HELP_TOPICS = (
             (
                 "Screenshot",
                 "Open Settings → Quick Tools & Diagnostics for Screenshot, Detect Screen, and Check Stockpiles. "
-                "Screenshot captures the selected emulator screen and saves a PNG. The Output Console shows "
+                "Screenshot captures the selected emulator screen and saves a PNG. Live Log shows "
                 "where the capture was saved.",
             ),
             (
@@ -208,7 +215,7 @@ HELP_TOPICS = (
                 "farming choice. Use it with the game's resource bar visible.",
             ),
             (
-                "Output Console",
+                "Live Log",
                 "Shows progress, diagnostic results, warnings and errors. Copy Log copies the entire "
                 "visible log to the clipboard. Clear empties the console display. Turn Auto-scroll "
                 "off to read older lines while new output arrives.",

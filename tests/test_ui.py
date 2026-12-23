@@ -5,18 +5,23 @@ from io import StringIO
 import queue
 import subprocess
 import tempfile
+import time
 import tkinter as tk
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
 from rok_automation.game.flags import RESTART_ROK_PREFERENCE_ENV, restart_rok_enabled
+from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
+from rok_automation.logic.resource_selector import Resource
 from rok_automation.runtime import CUDA_OCR_ENV
 from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
 from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
+from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 
 
 class TestLiveGmailProgress(unittest.TestCase):
@@ -204,8 +209,8 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertFalse(self.app.opt_alliance.get())
 
         self.assertFalse(self.app._is_running)
-        self.assertEqual(self.app.btn_start.cget("state"), tk.NORMAL)
-        self.assertEqual(self.app.btn_stop.cget("state"), tk.DISABLED)
+        self.assertEqual(str(self.app.btn_start.cget("state")), tk.NORMAL)
+        self.assertEqual(str(self.app.btn_stop.cget("state")), tk.DISABLED)
 
     def _settings_window(self):
         button = self.app.settings_button
@@ -347,13 +352,13 @@ class TestROKAutomationApp(unittest.TestCase):
         """Verify widget states switch correctly between idle and running."""
         self.app._set_running_state(True)
         self.assertTrue(self.app._is_running)
-        self.assertEqual(self.app.btn_start.cget("state"), tk.DISABLED)
-        self.assertEqual(self.app.btn_stop.cget("state"), tk.NORMAL)
+        self.assertEqual(str(self.app.btn_start.cget("state")), tk.DISABLED)
+        self.assertEqual(str(self.app.btn_stop.cget("state")), tk.NORMAL)
 
         self.app._set_running_state(False)
         self.assertFalse(self.app._is_running)
-        self.assertEqual(self.app.btn_start.cget("state"), tk.NORMAL)
-        self.assertEqual(self.app.btn_stop.cget("state"), tk.DISABLED)
+        self.assertEqual(str(self.app.btn_start.cget("state")), tk.NORMAL)
+        self.assertEqual(str(self.app.btn_stop.cget("state")), tk.DISABLED)
 
     def test_console_logging(self) -> None:
         """Verify logging writes text into the console widget."""
@@ -444,7 +449,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertIn("No resource nodes were gathered", content)
 
     def test_queue_parses_dispatched_armies(self) -> None:
-        """Verify output queue lines update session targets and farmed badge."""
+        """Verify output queue lines update session targets and dashboard totals."""
         self.app.clear_console()
         self.app._session_targets.clear()
         self.app._output_queue.put(
@@ -456,9 +461,10 @@ class TestROKAutomationApp(unittest.TestCase):
 
         self.app._poll_output_queue()
         self.assertEqual(len(self.app._session_targets), 2)
-        badge_text = self.app.lbl_session_farmed.cget("text")
-        self.assertIn("Farmed:", badge_text)
-        self.assertIn("2 armies", badge_text)
+        dashboard = self.app.resource_dashboard
+        self.assertEqual(dashboard.amounts[Resource.FOOD].cget("text"), "1,260,000")
+        self.assertEqual(dashboard.amounts[Resource.GOLD].cget("text"), "525,000")
+        self.assertEqual(dashboard.amounts[None].cget("text"), "1,785,000")
 
     def test_farmed_total_survives_stop_and_next_start(self) -> None:
         self.app._instance_index = 0
@@ -472,20 +478,20 @@ class TestROKAutomationApp(unittest.TestCase):
             self.app._set_running_state(True)
             self.app.stop_automation()
             self.app.start_automation()
-            self.assertIn("1 armies", self.app.lbl_session_farmed.cget("text"))
+            self.assertIn("1 march dispatched", self.app.resource_dashboard.details.cget("text"))
             self.app._output_queue.put("Army 1/5 dispatched to Gold Lv8")
             self.app._poll_output_queue()
         self.assertEqual(len(self.app._session_targets), 2)
-        self.assertIn("2 armies", self.app.lbl_session_farmed.cget("text"))
+        self.assertIn("2 marches dispatched", self.app.resource_dashboard.details.cget("text"))
 
-    def test_farmed_badge_clears_on_completion_with_report_saved(self) -> None:
+    def test_dashboard_keeps_completed_run_totals(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "summary.json"
             self.app.session_summary_path = path
             self.app._active_farm_scope = "all"
             self.app._output_queue.put("Army 1/5 dispatched to Food Lv6")
             self.app._drain_output_queue()
-            self.assertIn("1,260,000", self.app.lbl_session_farmed.cget("text"))
+            self.assertEqual(self.app.resource_dashboard.amounts[Resource.FOOD].cget("text"), "1,260,000")
 
             path.write_text(json.dumps({
                 "status": "complete",
@@ -495,8 +501,37 @@ class TestROKAutomationApp(unittest.TestCase):
             with patch.object(self.app, "check_emulator_connection"):
                 self.app._drain_output_queue()
 
-            self.assertEqual(self.app.lbl_session_farmed.cget("text"), "")
+            self.assertEqual(self.app.resource_dashboard.amounts[None].cget("text"), "1,260,000")
             self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))["targets"]), 1)
+
+    def test_dashboard_history_switches_instances_and_survives_progress_reset(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            history = Path(directory) / "farming.sqlite3"
+            now = datetime.now(UTC)
+            record_dispatch(history, GatheringDispatch("first", now, "mumu", 0, Resource.FOOD, 10))
+            record_dispatch(history, GatheringDispatch("second", now, "mumu", 1, Resource.GOLD, 20))
+            dashboard = self.app.resource_dashboard
+
+            def wait_for_total(expected: str) -> None:
+                deadline = time.monotonic() + 3
+                while dashboard.amounts[None].cget("text") != expected and time.monotonic() < deadline:
+                    self.root.update()
+                    time.sleep(0.01)
+                self.assertEqual(dashboard.amounts[None].cget("text"), expected)
+
+            with patch("rok_automation.ui.resource_dashboard.farming_history_path", return_value=history):
+                self.app._bind_instance(EmulatorInstance(0, "Farm 0"))
+                dashboard.period_selector.current(list(FarmingPeriod).index(FarmingPeriod.WEEK))
+                dashboard.period_selector.event_generate("<<ComboboxSelected>>")
+                wait_for_total("10")
+                self.assertIn("Last 7 days", dashboard.details.cget("text"))
+                self.app._bind_instance(EmulatorInstance(1, "Farm 1"))
+                wait_for_total("20")
+                self.app.reset_gmail_run_progress()
+                dashboard.period_selector.current(list(FarmingPeriod).index(FarmingPeriod.ALL))
+                dashboard.period_selector.event_generate("<<ComboboxSelected>>")
+                wait_for_total("20")
+                self.assertIn("History since", dashboard.details.cget("text"))
 
     def test_reset_gmail_progress_button_stays_at_right_edge(self) -> None:
         button = self.app.btn_reset_gmail_progress
@@ -622,7 +657,7 @@ class TestROKAutomationApp(unittest.TestCase):
             self.app._display_farmed_resources_summary()
             self.assertEqual([target.resource for target in self.app._session_targets],
                               [Resource.GOLD, Resource.WOOD])
-            self.assertIn("2 armies", self.app.lbl_session_farmed.cget("text"))
+            self.assertIn("2 marches dispatched", self.app.resource_dashboard.details.cget("text"))
             self.assertIn("gathered across 2 armies", self.app.txt_console.get("1.0", tk.END))
             self.assertIn(
                 "Farm - farm@example.com - position 2 - Failed to Auto Forge Material, Collect City Resources",
@@ -646,7 +681,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertNotIn("GRAND TOTAL", console)
         self.assertNotIn("RoK character action failures", console)
 
-    def test_gmail_reset_clears_saved_report_and_badge(self) -> None:
+    def test_gmail_reset_clears_saved_report_and_current_run(self) -> None:
         from rok_automation.automation.gmail_switcher import GmailIdentity, GmailRotation
         from rok_automation.logic.resource_selector import Resource, SearchTarget
 
@@ -664,14 +699,14 @@ class TestROKAutomationApp(unittest.TestCase):
                 "character_failures": [{"name": "Farm", "actions": ["Collect Daily Rewards"]}],
             }), encoding="utf-8")
             self.app._session_targets = [SearchTarget(Resource.FOOD, 6)]
-            self.app._update_farmed_badge()
+            self.app._update_resource_dashboard()
 
             self.app.reset_gmail_run_progress()
 
             self.assertFalse(self.app.session_summary_path.exists())
             self.assertFalse(GmailRotation.load(self.app.gmail_state_path).is_farmed(identity))
             self.assertEqual(self.app._session_targets, [])
-            self.assertEqual(self.app.lbl_session_farmed.cget("text"), "")
+            self.assertEqual(self.app.resource_dashboard.amounts[None].cget("text"), "0")
 
     def test_get_python_cli_executable(self) -> None:
         """Verify _get_python_cli_executable returns python.exe."""
@@ -755,8 +790,8 @@ class TestPauseButton(unittest.TestCase):
             self.app._set_running_state(False)
 
     def test_pause_button_disabled_while_idle(self) -> None:
-        self.assertEqual(self.app.btn_pause.cget("state"), tk.DISABLED)
-        self.assertIn("PAUSE", self.app.btn_pause.cget("text"))
+        self.assertEqual(str(self.app.btn_pause.cget("state")), tk.DISABLED)
+        self.assertEqual(self.app.btn_pause.cget("text"), "Pause")
 
     def test_action_buttons_are_evenly_sized_and_spaced(self) -> None:
         """START keeps the most room; PAUSE and STOP share the rest evenly.
@@ -775,24 +810,9 @@ class TestPauseButton(unittest.TestCase):
             f"pause/stop buttons have different widths: "
             f"{[w.winfo_width() for w in buttons]}",
         )
-        # PAUSE and STOP are the secondary controls: a smaller font and
-        # tighter padding than START keeps them visibly narrower.
-        import tkinter.font as tkfont
-
-        for button in buttons:
-            font = tkfont.Font(font=button.cget("font"))
-            self.assertEqual(
-                (font.actual("family"), font.actual("size"), font.actual("weight")),
-                ("Segoe UI", 10, "bold"),
-            )
-            self.assertEqual(int(button.cget("padx")), 10)
-        font = tkfont.Font(font=self.app.btn_start.cget("font"))
-        self.assertEqual(
-            (font.actual("family"), font.actual("size"), font.actual("weight")),
-            ("Segoe UI", 11, "bold"),
-        )
-        self.assertEqual(int(self.app.btn_start.cget("padx")), 16)
-
+        self.assertEqual(self.app.btn_start.cget("style"), "Start.TButton")
+        self.assertEqual(self.app.btn_pause.cget("style"), "Workspace.TButton")
+        self.assertEqual(self.app.btn_stop.cget("style"), "Stop.TButton")
         # The order must read START, PAUSE, STOP from left to right.
         columns = [int(w.grid_info()["column"]) for w in buttons]
         columns.insert(0, int(self.app.btn_start.grid_info()["column"]))
@@ -808,16 +828,16 @@ class TestPauseButton(unittest.TestCase):
 
     def test_pause_button_enabled_while_running(self) -> None:
         self.app._set_running_state(True)
-        self.assertEqual(self.app.btn_pause.cget("state"), tk.NORMAL)
+        self.assertEqual(str(self.app.btn_pause.cget("state")), tk.NORMAL)
 
-    def test_toggle_pause_switches_button_to_play(self) -> None:
+    def test_toggle_pause_switches_button_to_resume(self) -> None:
         self.app._set_running_state(True)
         with patch("rok_automation.ui.app.set_paused") as mock_pause:
             self.app.toggle_pause()
             mock_pause.assert_called_once()
 
         self.assertTrue(self.app._is_paused)
-        self.assertIn("PLAY", self.app.btn_pause.cget("text"))
+        self.assertEqual(self.app.btn_pause.cget("text"), "Resume")
         self.assertIn("Paused", self.app.lbl_run_state.cget("text"))
 
     def test_toggle_pause_again_resumes(self) -> None:
@@ -829,7 +849,7 @@ class TestPauseButton(unittest.TestCase):
             mock_clear.assert_called_once()
 
         self.assertFalse(self.app._is_paused)
-        self.assertIn("PAUSE", self.app.btn_pause.cget("text"))
+        self.assertEqual(self.app.btn_pause.cget("text"), "Pause")
         self.assertIn("Running", self.app.lbl_run_state.cget("text"))
 
     def test_pause_does_nothing_when_not_running(self) -> None:

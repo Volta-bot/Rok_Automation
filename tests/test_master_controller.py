@@ -4,12 +4,16 @@ import tempfile
 import time
 import tkinter as tk
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
+from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME
+from rok_automation.logic.resource_selector import Resource
+from rok_automation.storage import write_json
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.ui.master import MasterController
 
@@ -54,6 +58,31 @@ class TestMasterController(unittest.TestCase):
             **options,
         )
 
+    def test_dashboard_combines_live_reports_and_history_independently_of_launch_selection(self):
+        first = self.state / "session_summary.json"
+        second = self.state / "instances" / "1" / "session_summary.json"
+        write_json(first, {"status": "running", "targets": [{"resource": "Food", "level": 6}]})
+        write_json(second, {"status": "complete", "targets": [{"resource": "Gold", "level": 8}]})
+        history = self.state / "history.sqlite3"
+        now = datetime.now(UTC)
+        record_dispatch(history, GatheringDispatch("known", now, "mumu", 0, Resource.FOOD, 100))
+        record_dispatch(history, GatheringDispatch("offline", now, "mumu", 42, Resource.WOOD, 25))
+        dashboard = self.master.resource_dashboard
+        with patch("rok_automation.ui.master.DEFAULT_SESSION_SUMMARY_PATH", first), patch(
+            "rok_automation.ui.master.DEFAULT_SIGNED_IN_ACCOUNTS_PATH", self.state / "accounts.json",
+        ), patch("rok_automation.ui.resource_dashboard.farming_history_path", return_value=history):
+            self.master._finish_refresh(self.instances)
+            self._wait_until(lambda: dashboard.amounts[None].cget("text") == "1,785,000")
+            write_json(second, {"status": "running", "targets": [{"resource": "Stone", "level": 6}]})
+            self._wait_until(lambda: dashboard.amounts[None].cget("text") == "2,205,000")
+            self.master.rows[0].selected.set(False)
+            self.master._update_controls()
+            dashboard.period_selector.current(list(FarmingPeriod).index(FarmingPeriod.ALL))
+            dashboard.period_selector.event_generate("<<ComboboxSelected>>")
+            self._wait_until(lambda: dashboard.amounts[None].cget("text") == "125")
+            self.assertEqual(dashboard.amounts[Resource.WOOD].cget("text"), "25")
+            self.assertIn("All recorded MuMu instances", dashboard.details.cget("text"))
+
     def test_launches_selected_instances_and_copies_options_before_start(self):
         self.assertEqual(list(self.master.rows), [0, 1, 9, 12])
         self.assertTrue(all(row.selected.get() for row in self.master.rows.values()))
@@ -64,6 +93,10 @@ class TestMasterController(unittest.TestCase):
         self.master.options["opt_forge_material"].set("Iron")
         self.assertFalse(self.master.options["opt_event_pumpkin"].get())
         self.master.options["opt_event_pumpkin"].set(True)
+        self.master.workspace.select(self.master.options_view)
+        self.master.workspace.select(0)
+        self.assertFalse(self.master.rows[1].selected.get())
+        self.assertEqual(self.master.options["opt_forge_material"].get(), "Iron")
         button = self.master.settings_button
         self.assertEqual(button.cget("text"), "⚙ Settings")
         button.invoke()
