@@ -6,7 +6,7 @@ The Single and Master Controllers give run controls, settings, and status simila
 
 ## What Changes
 
-- Give both Tkinter controllers a shared dark graphite theme with restrained periwinkle accents, readable status labels, and clearer separation between monitoring and configuration.
+- Give both Tkinter controllers a shared dark graphite theme with a soft violet-to-dusty-pink fade, readable status labels, and clearer separation between monitoring and configuration.
 - Keep the Single Controller's run controls and live log easy to find. Group farming options, account scope, and account management in a dedicated view.
 - Make the Master Controller's MuMu instance list and launch status the main view, with shared launch settings in a dedicated view.
 - Add an estimated farming dashboard to both controllers with Food, Wood, Stone, Gold, and a combined total for the active or latest run, past week, past month, past year, and all recorded time.

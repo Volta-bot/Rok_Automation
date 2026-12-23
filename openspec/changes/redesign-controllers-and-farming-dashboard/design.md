@@ -21,7 +21,7 @@ Both controllers use the same Tkinter styling, while workers persist separate JS
 
 ### Keep monitoring visible and put configuration in a dedicated view
 
-Use a graphite canvas, slightly lighter panels, readable text, and one muted periwinkle accent for the primary action, selection, and keyboard focus. Use compact, labeled status treatments for the operational states. Apply the same spacing, typography, and dashboard component in both controllers. Color should indicate what users can act on or what changed. [Geist colors](https://vercel.com/geist/colors) · [Tremor Dashboard](https://dashboard.tremor.so/details)
+Use a graphite canvas, slightly lighter panels, and a soft violet-to-dusty-pink fade on Start and a thin accent in each window header. Keep the live log, instance list, and resource cards graphite. Use solid lavender for the active tab and keyboard focus, with compact, labeled treatments for operational states. Check Start text contrast across the full fade. Apply the same spacing, typography, and dashboard component in both controllers. [Geist colors](https://vercel.com/geist/colors) · [Tremor Dashboard](https://dashboard.tremor.so/details)
 
 Place the Single Controller's persistent run toolbar and dashboard above a workspace that opens to Live Log. Put farming options, quick farming scopes, and signed-in accounts in Automation Options. Place the Master Controller's dashboard above a workspace that opens to the instance list with startup status. Put shared controls in Launch Options and keep Start visible in both views. The dedicated views let the log and instance list use most of the available height.
 

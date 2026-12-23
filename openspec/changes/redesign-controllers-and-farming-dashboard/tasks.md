@@ -7,7 +7,7 @@
 
 ## 2. Shared dashboard and Single Controller
 
-- [ ] 2.1 Build shared dark styles and the estimated resource dashboard with a keyboard-accessible period selector. Verify focus visibility, status text, and legibility at the minimum supported window size.
+- [ ] 2.1 Build shared dark styles, the violet-to-dusty-pink Start and header accents, and the estimated resource dashboard with a keyboard-accessible period selector. Verify Start text contrast across the fade, focus visibility, status text, and legibility at the minimum supported window size.
 - [ ] 2.2 Reorganize the Single Controller around the persistent run toolbar, Live Log, and Automation Options. Exercise start, pause, resume, stop, account controls, Help, and Settings through the normal GUI paths.
 - [ ] 2.3 Connect Single Controller totals to the selected instance's live and historical data. Test instance and period changes, completed and interrupted runs, and a progress reset that preserves dated history. Update in-app Help to explain the estimates and history start date.
 
