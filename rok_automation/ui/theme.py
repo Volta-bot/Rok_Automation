@@ -10,6 +10,10 @@ from tkinter import ttk
 from rok_automation.ui.rounded import round_corners
 
 
+BODY_FONT = ("Segoe UI", 11)
+BOLD_FONT = (*BODY_FONT, "bold")
+SECTION_FONT = ("Segoe UI", 12, "bold")
+TITLE_FONT = ("Segoe UI", 22, "bold")
 _primary_styles = count()
 
 class ModernColors:
@@ -131,6 +135,43 @@ def add_workspace_tab(notebook: ttk.Notebook, pane: tk.Misc, *, text: str, image
     notebook.winfo_toplevel().bind(f"<Alt-Key-{text[0].lower()}>", activate, add=True)
 
 
+def scrollable_workspace(parent: ttk.Frame, *, padding: int) -> ttk.Frame:
+    """Keep workspace controls reachable in short controller windows."""
+    canvas = tk.Canvas(parent, bg=ModernColors.BG_CARD, highlightthickness=0, yscrollincrement=1)
+    scroll = ttk.Scrollbar(parent, command=canvas.yview, style="Workspace.Vertical.TScrollbar")
+    scroll.pack(side=tk.RIGHT, fill=tk.Y)
+    canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    canvas.config(yscrollcommand=scroll.set)
+    content = ttk.Frame(canvas, style="Card.TFrame", padding=padding)
+    window = canvas.create_window(0, 0, window=content, anchor="nw")
+    canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
+    content.bind("<Configure>", lambda _event: canvas.config(scrollregion=canvas.bbox("all")))
+
+    def scroll_options(event: tk.Event) -> None:
+        widget = event.widget
+        while isinstance(widget, tk.Misc) and widget is not canvas:
+            widget = widget.master
+        if widget is canvas:
+            canvas.yview_scroll(-20 * int(event.delta / 120), "units")
+
+    def reveal_focused_option(event: tk.Event) -> None:
+        widget = event.widget
+        while isinstance(widget, tk.Misc) and widget is not content:
+            widget = widget.master
+        if widget is content:
+            top = event.widget.winfo_rooty() - content.winfo_rooty()
+            bottom = top + event.widget.winfo_height()
+            height = content.winfo_height()
+            if height > 1 and top < canvas.canvasy(0):
+                canvas.yview_moveto(top / height)
+            elif height > 1 and bottom > canvas.canvasy(canvas.winfo_height()):
+                canvas.yview_moveto((bottom - canvas.winfo_height()) / height)
+
+    parent.winfo_toplevel().bind("<MouseWheel>", scroll_options, add=True)
+    parent.winfo_toplevel().bind("<FocusIn>", reveal_focused_option, add=True)
+    return content
+
+
 def _rounded_button_fill(owner: tk.Misc, color: str, radius: int) -> tk.PhotoImage:
     background, foreground = (
         tuple(int(value[i:i + 2], 16) for i in (1, 3, 5)) for value in (ModernColors.BG_CARD, color)
@@ -158,7 +199,7 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
     style.configure(
         "Workspace.TNotebook.Tab", background=colors.BG_DARK, foreground=colors.TEXT_SECONDARY,
         bordercolor=colors.BG_DARK, lightcolor=colors.BG_DARK, darkcolor=colors.BG_DARK,
-        font=("Segoe UI", 10, "bold"), padding=(13, 7),
+        font=BOLD_FONT, padding=(13, 7),
     )
     style.layout("Workspace.TNotebook.Tab", [("Notebook.tab", {"sticky": "nswe", "children": [
         ("Notebook.padding", {"sticky": "nswe", "children": [("Notebook.label", {"sticky": ""})]}),
@@ -170,8 +211,8 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
         lightcolor=[("selected", "focus", colors.BG_FOCUS), ("selected", colors.BG_CARD_LIGHT), ("!selected", colors.BG_DARK)],
         padding=[("selected", (13, 7))],
     )
-    style.configure("Workspace.TButton", foreground=colors.TEXT_PRIMARY, padding=(10, 4))
-    style.configure("Stop.TButton", foreground=colors.ACCENT_RED, padding=(10, 4))
+    style.configure("Workspace.TButton", foreground=colors.TEXT_PRIMARY, font=BODY_FONT, padding=(10, 4))
+    style.configure("Stop.TButton", foreground=colors.ACCENT_RED, font=BODY_FONT, padding=(10, 4))
     for name in ("Workspace.TButton", "Stop.TButton"):
         style.map(name, foreground=[("disabled", colors.TEXT_MUTED)])
     if "Workspace.trough" not in style.element_names():
@@ -204,7 +245,7 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
                 ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]}),
             ]})])
     style.configure(
-        "Start.TButton", font=("Segoe UI", 11, "bold"), foreground=colors.ACTION_TEXT,
+        "Start.TButton", font=SECTION_FONT, foreground=colors.ACTION_TEXT,
         focuscolor=colors.ACTION_TEXT, anchor="center", padding=(16, 7),
     )
     style.map("Start.TButton", foreground=[("disabled", colors.TEXT_MUTED)])

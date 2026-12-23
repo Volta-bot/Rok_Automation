@@ -17,7 +17,7 @@ from rok_automation.automation.session_summary import SessionSummary
 from rok_automation.logic.resource_selector import Resource, SearchTarget, calculate_farmed_resources
 from rok_automation.ui.icons import icon_image
 from rok_automation.ui.rounded import round_corners
-from rok_automation.ui.theme import ModernColors
+from rok_automation.ui.theme import BODY_FONT, BOLD_FONT, ModernColors
 
 
 def _sum_run_reports(paths: tuple[Path, ...], period: FarmingPeriod) -> FarmingTotals:
@@ -52,7 +52,7 @@ class ResourceDashboard(tk.Frame):
         self._generation = 0
         self._pending = False
         self._results: queue.SimpleQueue[tuple[int, FarmingTotals | None]] = queue.SimpleQueue()
-        self._value_fonts = tuple(tkfont.Font(root=self, family="Segoe UI", size=size, weight="bold") for size in (14, 12, 10))
+        self._value_fonts = tuple(tkfont.Font(root=self, family=BODY_FONT[0], size=size, weight="bold") for size in (17, 14, 12, 10))
         self._value_text: dict[tk.Label, str] = {}
 
         heading = tk.Frame(self, bg=colors.BG_CARD)
@@ -60,7 +60,7 @@ class ResourceDashboard(tk.Frame):
         ttk.Label(heading, text="Estimated resources", style="CardTitle.TLabel").pack(side=tk.LEFT)
         self.period_selector = ttk.Combobox(
             heading, values=tuple(period.label for period in FarmingPeriod), width=14,
-            state="readonly", style="Dark.TCombobox",
+            state="readonly", style="Dark.TCombobox", font=BODY_FONT,
         )
         self.period_selector.current(0)
         self.period_selector.pack(side=tk.RIGHT)
@@ -82,7 +82,7 @@ class ResourceDashboard(tk.Frame):
             round_corners(tile, round(9 * scale))
             label = tk.Label(
                 tile, text=resource.value if resource else "Total", image=icon_image(tile, icon, foreground),
-                compound=tk.LEFT, bg=background, fg=foreground, font=("Segoe UI", 9, "bold"), padx=0, pady=0,
+                compound=tk.LEFT, bg=background, fg=foreground, font=BOLD_FONT, padx=0, pady=0,
             )
             label.pack(anchor="w")
             value = tk.Label(

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import sys
 import tkinter as tk
 from ctypes import wintypes
 from pathlib import Path
 from tkinter import ttk
+
+import cv2
+import numpy as np
 
 
 _ASSETS = Path(__file__).with_name("assets")
@@ -44,15 +48,26 @@ def _bind_black_caption(window: tk.Tk | tk.Toplevel) -> None:
     window.bind("<Map>", apply_caption, add=True)
 
 
+def _header_mark(window: tk.Misc, size: int) -> tk.PhotoImage:
+    source = np.frombuffer((_ASSETS / "rokauto-header.png").read_bytes(), dtype=np.uint8)
+    pixels = cv2.imdecode(source, cv2.IMREAD_UNCHANGED).astype(np.float32)
+    # Premultiply alpha so transparent edge pixels blend cleanly during resizing.
+    pixels[:, :, :3] *= pixels[:, :, 3:] / 255
+    scaled = cv2.resize(pixels, (size, size), interpolation=cv2.INTER_AREA)
+    alpha = scaled[:, :, 3:]
+    np.divide(scaled[:, :, :3] * 255, alpha, out=scaled[:, :, :3], where=alpha > 0)
+    _, png = cv2.imencode(".png", np.rint(scaled).clip(0, 255).astype(np.uint8))
+    return tk.PhotoImage(master=window, data=base64.b64encode(png).decode("ascii"), format="png")
+
+
 def add_window_brand(window: tk.Tk | tk.Toplevel, header: tk.Misc, title: str, scale: float) -> None:
-    photo = tk.PhotoImage(master=window, file=_ASSETS / "rokauto.png")
     if sys.platform == "win32":
         window.iconbitmap(str(_ASSETS / "rokauto.ico"))
         _bind_black_caption(window)
     else:
-        window.iconphoto(False, photo)
+        window.iconphoto(False, tk.PhotoImage(master=window, file=_ASSETS / "rokauto.png"))
 
-    mark = photo.subsample(max(1, round(photo.width() / (32 * scale))))
+    mark = _header_mark(window, max(1, round(36 * scale)))
     title_label = ttk.Label(header, text=f"  {title}", style="Title.TLabel", image=mark, compound=tk.LEFT)
     title_label._rokauto_mark = mark
     title_label.pack(side=tk.LEFT)

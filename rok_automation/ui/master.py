@@ -31,7 +31,8 @@ from rok_automation.ui.branding import add_window_brand
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.rounded import round_corners
-from rok_automation.ui.theme import ModernColors as Colors, add_header_accent, add_workspace_tab, style_primary_button
+from rok_automation.ui.theme import ModernColors as Colors
+from rok_automation.ui.theme import BODY_FONT, add_header_accent, add_workspace_tab, scrollable_workspace, style_primary_button
 
 
 @dataclass
@@ -96,13 +97,13 @@ class MasterController:
         )
         round_corners(instances, round(10 * self.display_scale))
         self._build_instances(instances)
-        self.options_view = ttk.Frame(self.workspace, style="Card.TFrame", padding=12)
+        self.options_view = ttk.Frame(self.workspace, style="Card.TFrame")
         add_workspace_tab(
             self.workspace, self.options_view, text="Launch Options",
             image=icon_image(self.workspace, "options", Colors.ACCENT_PURPLE),
         )
         round_corners(self.options_view, round(10 * self.display_scale))
-        self._build_options(self.options_view)
+        self._build_options(scrollable_workspace(self.options_view, padding=12))
 
     def _build_instances(self, instances: ttk.Frame) -> None:
         header = ttk.Frame(instances, style="Card.TFrame")
@@ -157,7 +158,7 @@ class MasterController:
                 elif name == "opt_auto_forge":
                     ttk.Combobox(
                         row, textvariable=self.options["opt_forge_material"], values=FORGE_MATERIALS,
-                        state="readonly", width=8, style="Dark.TCombobox", font=("Segoe UI", 9),
+                        state="readonly", width=8, style="Dark.TCombobox", font=BODY_FONT,
                     ).pack(side=tk.LEFT, padx=(5, 0))
 
     def _build_launch_controls(self, footer: ttk.Frame) -> None:
@@ -169,12 +170,12 @@ class MasterController:
         footer_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.status = tk.Label(
             footer_info, bg=Colors.BG_DARK, fg=Colors.TEXT_SECONDARY, anchor="w", justify=tk.LEFT,
-            font=("Segoe UI", 9), wraplength=round(380 * self.display_scale),
+            font=BODY_FONT, wraplength=round(380 * self.display_scale),
         )
         self.status.pack(fill=tk.X)
         tk.Checkbutton(
             footer_info, text=ERROR_PNG_LABEL, variable=self.options["opt_error_png"],
-            font=("Segoe UI", 9), bg=Colors.BG_DARK, fg=Colors.TEXT_SECONDARY,
+            font=BODY_FONT, bg=Colors.BG_DARK, fg=Colors.TEXT_SECONDARY,
             selectcolor=Colors.BG_CARD, activebackground=Colors.BG_DARK,
             activeforeground=Colors.TEXT_PRIMARY,
         ).pack(anchor="w")

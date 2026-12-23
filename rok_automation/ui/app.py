@@ -89,7 +89,8 @@ from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.rounded import round_corners
 from rok_automation.ui.theme import (
-    ModernColors, add_header_accent, add_workspace_tab, configure_workspace_styles, style_primary_button,
+    BODY_FONT, BOLD_FONT, SECTION_FONT, TITLE_FONT, ModernColors,
+    add_header_accent, add_workspace_tab, configure_workspace_styles, scrollable_workspace, style_primary_button,
 )
 
 
@@ -151,7 +152,7 @@ def build_resource_override_dropdown(parent: tk.Misc, choice: tk.Variable) -> tt
     return ttk.Combobox(
         parent, textvariable=choice,
         values=tuple(resource.value for resource in Resource),
-        state="readonly", width=8, style="Dark.TCombobox", font=("Segoe UI", 9),
+        state="readonly", width=8, style="Dark.TCombobox", font=BODY_FONT,
     )
 
 
@@ -210,7 +211,7 @@ def build_settings_button(
         )
         style.configure(
             "Settings.TNotebook.Tab", background=ModernColors.BG_CARD_LIGHT,
-            foreground=ModernColors.TEXT_SECONDARY, font=("Segoe UI", 9), padding=(11, 7),
+            foreground=ModernColors.TEXT_SECONDARY, font=BODY_FONT, padding=(11, 7),
             bordercolor=border, lightcolor=border, darkcolor=border,
         )
         style.map(
@@ -224,14 +225,14 @@ def build_settings_button(
         style.configure(
             "Settings.TButton", background=ModernColors.BG_CARD_LIGHT, foreground=ModernColors.TEXT_PRIMARY,
             bordercolor=border, lightcolor=border, darkcolor=border, padding=(12, 8), relief=tk.FLAT,
-            focuscolor=ModernColors.ACCENT_BLUE,
+            focuscolor=ModernColors.ACCENT_BLUE, font=BODY_FONT,
         )
         style.map("Settings.TButton", background=[("active", ModernColors.BG_BORDER)])
         style.configure(
             "Settings.TCheckbutton", background=ModernColors.BG_CARD, foreground=ModernColors.TEXT_PRIMARY,
             indicatorbackground=ModernColors.BG_CARD_LIGHT, indicatorforeground=ModernColors.TEXT_PRIMARY,
             upperbordercolor=ModernColors.TEXT_MUTED, lowerbordercolor=ModernColors.TEXT_MUTED,
-            focuscolor=ModernColors.ACCENT_BLUE,
+            focuscolor=ModernColors.ACCENT_BLUE, font=BODY_FONT,
         )
         style.map(
             "Settings.TCheckbutton", background=[("active", ModernColors.BG_CARD)],
@@ -241,7 +242,7 @@ def build_settings_button(
         )
         style.configure(
             "Settings.Description.TLabel", background=ModernColors.BG_CARD,
-            foreground=ModernColors.TEXT_SECONDARY, font=("Segoe UI", 9),
+            foreground=ModernColors.TEXT_SECONDARY, font=BODY_FONT,
         )
         tabs = ttk.Notebook(window, style="Settings.TNotebook")
         tabs.pack(fill=tk.BOTH, expand=True)
@@ -295,7 +296,7 @@ def build_settings_button(
         window.focus_set()
 
     return tk.Button(
-        parent, text="⚙ Settings", font=("Segoe UI", 9, "bold"), takefocus=True,
+        parent, text="⚙ Settings", font=BOLD_FONT, takefocus=True,
         bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_PRIMARY,
         activebackground=ModernColors.BG_BORDER, activeforeground=ModernColors.TEXT_PRIMARY,
         bd=0, relief=tk.FLAT, cursor="hand2", padx=10, pady=2, command=open_settings,
@@ -426,25 +427,25 @@ class ROKAutomationApp:
             "Title.TLabel",
             background=ModernColors.BG_DARK,
             foreground=ModernColors.TEXT_PRIMARY,
-            font=("Segoe UI", 19, "bold"),
+            font=TITLE_FONT,
         )
         style.configure(
             "Subtitle.TLabel",
             background=ModernColors.BG_DARK,
             foreground=ModernColors.TEXT_MUTED,
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
         )
         style.configure(
             "CardTitle.TLabel",
             background=ModernColors.BG_CARD,
             foreground=ModernColors.TEXT_PRIMARY,
-            font=("Segoe UI", 10, "bold"),
+            font=SECTION_FONT,
         )
         style.configure(
             "CardDesc.TLabel",
             background=ModernColors.BG_CARD,
             foreground=ModernColors.TEXT_MUTED,
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
         )
 
         # Checkbutton styles
@@ -452,7 +453,7 @@ class ROKAutomationApp:
             "Dark.TCheckbutton",
             background=ModernColors.BG_CARD,
             foreground=ModernColors.TEXT_PRIMARY,
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
         )
         style.map(
             "Dark.TCheckbutton",
@@ -470,7 +471,7 @@ class ROKAutomationApp:
             bordercolor=ModernColors.BG_BORDER,
             lightcolor=ModernColors.BG_CARD_LIGHT,
             darkcolor=ModernColors.BG_CARD_LIGHT,
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
         )
         style.map(
             "Dark.TCombobox",
@@ -522,38 +523,7 @@ class ROKAutomationApp:
         self.workspace.select(self.options_view if self._bound_instance is None else self.live_log_view)
 
     def _build_options_view(self, parent: ttk.Frame) -> None:
-        canvas = tk.Canvas(parent, bg=ModernColors.BG_CARD, highlightthickness=0, yscrollincrement=20)
-        scroll = ttk.Scrollbar(parent, command=canvas.yview, style="Workspace.Vertical.TScrollbar")
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        canvas.config(yscrollcommand=scroll.set)
-        content = ttk.Frame(canvas, style="Card.TFrame", padding=14)
-        window = canvas.create_window(0, 0, window=content, anchor="nw")
-        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
-        content.bind("<Configure>", lambda _event: canvas.config(scrollregion=canvas.bbox("all")))
-
-        def scroll_options(event: tk.Event) -> None:
-            widget = event.widget
-            while isinstance(widget, tk.Misc) and widget is not canvas:
-                widget = widget.master
-            if widget is canvas:
-                canvas.yview_scroll(-int(event.delta / 120), "units")
-
-        def reveal_focused_option(event: tk.Event) -> None:
-            widget = event.widget
-            while isinstance(widget, tk.Misc) and widget is not content:
-                widget = widget.master
-            if widget is content:
-                top = event.widget.winfo_rooty() - content.winfo_rooty()
-                bottom = top + event.widget.winfo_height()
-                height = content.winfo_height()
-                if height > 1 and top < canvas.canvasy(0):
-                    canvas.yview_moveto(top / height)
-                elif height > 1 and bottom > canvas.canvasy(canvas.winfo_height()):
-                    canvas.yview_moveto((bottom - canvas.winfo_height()) / height)
-
-        self.root.bind("<MouseWheel>", scroll_options, add=True)
-        self.root.bind("<FocusIn>", reveal_focused_option, add=True)
+        content = scrollable_workspace(parent, padding=14)
         content.columnconfigure(0, weight=3)
         content.columnconfigure(2, weight=2)
         core = ttk.Frame(content, style="Card.TFrame")
@@ -575,7 +545,7 @@ class ROKAutomationApp:
         self.btn_help = self._rounded_button(
             header_actions,
             text="Help",
-            font=("Segoe UI", 9, "bold"),
+            font=BOLD_FONT,
             bg=ModernColors.BG_CARD_LIGHT,
             fg=ModernColors.TEXT_PRIMARY,
             activebackground=ModernColors.BG_BORDER,
@@ -620,19 +590,22 @@ class ROKAutomationApp:
             values=[_emulator_label(family.key) for family in families()],
             width=15,
             style="Dark.TCombobox",
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
         )
         self.combo_emulator.pack(side=tk.LEFT, padx=(0, 6))
         self.combo_emulator.bind("<<ComboboxSelected>>", self._on_emulator_changed)
 
-        self.instance_selector = ttk.Combobox(status_box, textvariable=self.instance_choice, state="readonly", width=22, style="Dark.TCombobox")
+        self.instance_selector = ttk.Combobox(
+            status_box, textvariable=self.instance_choice, state="readonly", width=22,
+            style="Dark.TCombobox", font=BODY_FONT,
+        )
         self.instance_selector.pack(side=tk.LEFT, padx=(0, 6))
         self.instance_selector.bind("<<ComboboxSelected>>", self._select_instance)
 
         self.emulator_status_badge = tk.Label(
             status_box,
             text="Emulator: Checking...",
-            font=("Segoe UI", 9, "bold"),
+            font=BOLD_FONT,
             bg=ModernColors.BG_CARD_LIGHT,
             fg=ModernColors.TEXT_SECONDARY,
             padx=10,
@@ -644,7 +617,7 @@ class ROKAutomationApp:
         check_btn = self._rounded_button(
             status_box,
             text="Refresh",
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_SECONDARY,
             activebackground=ModernColors.BG_BORDER,
@@ -682,7 +655,7 @@ class ROKAutomationApp:
             "Help.TNotebook.Tab",
             background=ModernColors.BG_CARD,
             foreground=ModernColors.TEXT_SECONDARY,
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
             padding=(10, 6),
         )
         style.map(
@@ -701,7 +674,7 @@ class ROKAutomationApp:
             page = ttk.Frame(notebook, style="Card.TFrame")
             notebook.add(page, text=tab)
             guide = tk.Text(
-                page, wrap=tk.WORD, font=("Segoe UI", 10),
+                page, wrap=tk.WORD, font=BODY_FONT,
                 bg=ModernColors.BG_CARD, fg=ModernColors.TEXT_PRIMARY,
                 padx=14, pady=10, spacing2=3, relief=tk.FLAT, borderwidth=0,
             )
@@ -709,7 +682,7 @@ class ROKAutomationApp:
             scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
             guide.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
             guide.configure(yscrollcommand=scrollbar.set)
-            guide.tag_configure("heading", font=("Segoe UI", 10, "bold"))
+            guide.tag_configure("heading", font=BOLD_FONT)
             for heading, description in entries:
                 guide.insert(tk.END, heading + "\n", "heading")
                 guide.insert(tk.END, description + "\n\n")
@@ -718,7 +691,7 @@ class ROKAutomationApp:
 
     def _build_run_controls(self, parent: tk.Widget) -> None:
         self.lbl_run_state = tk.Label(
-            parent, text="● Idle", font=("Segoe UI", 10, "bold"),
+            parent, text="● Idle", font=BOLD_FONT,
             bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_MUTED, padx=10, pady=5,
         )
         self.lbl_run_state.pack(side=tk.RIGHT)
@@ -750,7 +723,7 @@ class ROKAutomationApp:
         tk.Label(
             scope_box,
             text="Run scope",
-            font=("Segoe UI", 9, "bold"),
+            font=BOLD_FONT,
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_MUTED,
         ).pack(side=tk.LEFT, padx=(0, 6))
@@ -758,7 +731,7 @@ class ROKAutomationApp:
         self.btn_farm_current_gmail = self._rounded_button(
             scope_box,
             text="Farm This Gmail Only",
-            font=("Segoe UI", 9, "bold"),
+            font=BOLD_FONT,
             bg=ModernColors.BG_CARD_LIGHT,
             fg=ModernColors.TEXT_PRIMARY,
             activebackground=ModernColors.BG_BORDER,
@@ -775,7 +748,7 @@ class ROKAutomationApp:
         self.btn_farm_current_rok = self._rounded_button(
             scope_box,
             text="Farm This RoK Account Only",
-            font=("Segoe UI", 9, "bold"),
+            font=BOLD_FONT,
             bg=ModernColors.BG_CARD_LIGHT,
             fg=ModernColors.TEXT_PRIMARY,
             activebackground=ModernColors.BG_BORDER,
@@ -790,7 +763,7 @@ class ROKAutomationApp:
         self.btn_farm_current_rok.pack(side=tk.LEFT)
 
         checkbutton_style = dict(
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_PRIMARY,
             selectcolor=ModernColors.BG_DARK,
@@ -882,7 +855,7 @@ class ROKAutomationApp:
         self.btn_toggle_accounts = self._rounded_button(
             panel,
             text="▸ Signed-in accounts",
-            font=("Segoe UI", 9, "bold"),
+            font=BOLD_FONT,
             bg=ModernColors.BG_CARD_LIGHT,
             fg=ModernColors.TEXT_PRIMARY,
             activebackground=ModernColors.BG_BORDER,
@@ -901,8 +874,8 @@ class ROKAutomationApp:
         self.entry_gmail_account = tk.Entry(
             add_row,
             textvariable=self.gmail_account_entry,
-            width=32,
-            font=("Segoe UI", 9),
+            width=20,
+            font=BODY_FONT,
             bg=ModernColors.BG_DARK,
             fg=ModernColors.TEXT_PRIMARY,
             insertbackground=ModernColors.TEXT_PRIMARY,
@@ -911,12 +884,12 @@ class ROKAutomationApp:
             highlightbackground=ModernColors.BG_BORDER,
             highlightcolor=ModernColors.ACCENT_BLUE,
         )
-        self.entry_gmail_account.pack(side=tk.LEFT, fill=tk.Y)
+        self.entry_gmail_account.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.entry_gmail_account.bind("<Return>", self._add_signed_in_account)
         self.btn_add_gmail_account = self._rounded_button(
             add_row,
             text="Add",
-            font=("Segoe UI", 9, "bold"),
+            font=BOLD_FONT,
             bg=ModernColors.ACCENT_BLUE,
             fg=ModernColors.ACTION_TEXT,
             activebackground=ModernColors.ACCENT_BLUE_HOVER,
@@ -929,12 +902,12 @@ class ROKAutomationApp:
             padx=10,
             pady=3,
         )
-        self.btn_add_gmail_account.pack(side=tk.LEFT, padx=(5, 0))
+        self.btn_add_gmail_account.pack(side=tk.RIGHT, before=self.entry_gmail_account, padx=(5, 0))
 
         self.btn_reset_gmail_progress = self._rounded_button(
             add_row,
             text="Reset Gmail Run Progress",
-            font=("Segoe UI", 9, "bold"),
+            font=BOLD_FONT,
             bg=ModernColors.BG_CARD,
             fg=ModernColors.ACCENT_AMBER,
             activebackground=ModernColors.BG_BORDER,
@@ -947,7 +920,7 @@ class ROKAutomationApp:
             pady=2,
         )
         self.btn_reset_gmail_progress.pack(
-            side=tk.RIGHT, before=self.entry_gmail_account, padx=(5, 0), fill=tk.Y,
+            side=tk.RIGHT, before=self.btn_add_gmail_account, padx=(5, 0), fill=tk.Y,
         )
 
         list_box = tk.Frame(self.signed_in_accounts_details, bg=ModernColors.BG_CARD_LIGHT)
@@ -1171,7 +1144,10 @@ class ROKAutomationApp:
         for child in self.signed_in_accounts_rows.winfo_children():
             child.destroy()
         if self._instance_index is None:
-            tk.Label(self.signed_in_accounts_rows, text="Select an instance to view accounts", bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_MUTED, anchor="w").pack(fill=tk.X, padx=3, pady=4)
+            tk.Label(
+                self.signed_in_accounts_rows, text="Select an instance to view accounts",
+                bg=ModernColors.BG_CARD_LIGHT, fg=ModernColors.TEXT_MUTED, font=BODY_FONT, anchor="w",
+            ).pack(fill=tk.X, padx=3, pady=4)
             return
         state_path = self._displayed_gmail_state_path()
         try:
@@ -1187,7 +1163,7 @@ class ROKAutomationApp:
             tk.Label(
                 self.signed_in_accounts_rows,
                 text="(empty)",
-                font=("Segoe UI", 9, "italic"),
+                font=(*BODY_FONT, "italic"),
                 bg=ModernColors.BG_CARD_LIGHT,
                 fg=ModernColors.TEXT_MUTED,
                 anchor="w",
@@ -1205,7 +1181,7 @@ class ROKAutomationApp:
             tk.Button(
                 row,
                 text="✓" if completed else "✕",
-                font=("Segoe UI", 10, "bold"),
+                font=BOLD_FONT,
                 bg=ModernColors.BG_CARD_LIGHT,
                 fg=(
                     ModernColors.ACCENT_GREEN
@@ -1233,31 +1209,10 @@ class ROKAutomationApp:
                 total_text = total if isinstance(total, int) and total > 0 else "?"
                 count = rotation.character_farmed_count(account.identity)
                 account_text += f" - position {rok_position}{arrow} - farmed {count}/{total_text}"
-            tk.Label(
-                row,
-                text=account_text,
-                font=("Segoe UI", 9),
-                bg=ModernColors.BG_CARD_LIGHT,
-                fg=ModernColors.TEXT_PRIMARY,
-                anchor="w",
-            ).pack(side=tk.LEFT, fill=tk.X, expand=True)
-            tk.Label(
-                row,
-                text="verified" if account.verified else "unknown",
-                font=("Segoe UI", 9, "bold"),
-                bg=(ModernColors.BG_SUCCESS if account.verified else ModernColors.BG_BORDER),
-                fg=(
-                    ModernColors.ACCENT_GREEN
-                    if account.verified
-                    else ModernColors.TEXT_SECONDARY
-                ),
-                padx=4,
-                pady=1,
-            ).pack(side=tk.LEFT, padx=(4, 4))
             tk.Button(
                 row,
                 text="Remove",
-                font=("Segoe UI", 9),
+                font=BODY_FONT,
                 bg=ModernColors.BG_CARD,
                 fg=ModernColors.TEXT_SECONDARY,
                 activebackground=ModernColors.BG_BORDER,
@@ -1272,6 +1227,21 @@ class ROKAutomationApp:
                 pady=1,
                 state=(tk.DISABLED if self._is_running else tk.NORMAL),
             ).pack(side=tk.RIGHT)
+            tk.Label(
+                row,
+                text="verified" if account.verified else "unknown",
+                font=BOLD_FONT,
+                bg=(ModernColors.BG_SUCCESS if account.verified else ModernColors.BG_BORDER),
+                fg=(ModernColors.ACCENT_GREEN if account.verified else ModernColors.TEXT_SECONDARY),
+                padx=4,
+                pady=1,
+            ).pack(side=tk.RIGHT, padx=4)
+            account_label = tk.Label(
+                row, text=account_text, font=BODY_FONT, bg=ModernColors.BG_CARD_LIGHT,
+                fg=ModernColors.TEXT_PRIMARY, anchor="w", justify=tk.LEFT, width=1,
+            )
+            account_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            account_label.bind("<Configure>", lambda event: event.widget.configure(wraplength=event.width - 2))
         for row in self.signed_in_accounts_rows.winfo_children():
             self._bind_account_scroll(row)
             for widget in row.winfo_children():
@@ -1293,7 +1263,7 @@ class ROKAutomationApp:
                 row,
                 text=title,
                 variable=var,
-                font=("Segoe UI", 9),
+                font=BODY_FONT,
                 bg=ModernColors.BG_CARD,
                 fg=ModernColors.TEXT_PRIMARY,
                 selectcolor=ModernColors.BG_DARK,
@@ -1311,9 +1281,9 @@ class ROKAutomationApp:
                     textvariable=self.opt_forge_material,
                     values=FORGE_MATERIALS,
                     state="readonly",
-                    width=13,
+                    width=8,
                     style="Dark.TCombobox",
-                    font=("Segoe UI", 9),
+                    font=BODY_FONT,
                 )
                 self.combo_forge_material.pack(side=tk.LEFT, padx=(4, 0))
                 self.combo_forge_material.bind(
@@ -1329,7 +1299,7 @@ class ROKAutomationApp:
         self.console_line_count = tk.Label(
             header_bar,
             text="(Ready)",
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
             bg=ModernColors.BG_DARK,
             fg=ModernColors.TEXT_MUTED,
         )
@@ -1339,7 +1309,7 @@ class ROKAutomationApp:
         btn_copy = self._rounded_button(
             header_bar,
             text="Copy Log",
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_SECONDARY,
             activebackground=ModernColors.BG_BORDER,
@@ -1356,7 +1326,7 @@ class ROKAutomationApp:
         btn_clear = self._rounded_button(
             header_bar,
             text="Clear",
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
             bg=ModernColors.BG_CARD,
             fg=ModernColors.TEXT_SECONDARY,
             activebackground=ModernColors.BG_BORDER,
@@ -1374,7 +1344,7 @@ class ROKAutomationApp:
             header_bar,
             text="Auto-scroll",
             variable=self.opt_autoscroll,
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
             bg=ModernColors.BG_DARK,
             fg=ModernColors.TEXT_SECONDARY,
             selectcolor=ModernColors.BG_CARD,
@@ -1387,7 +1357,7 @@ class ROKAutomationApp:
             header_bar,
             text=ERROR_PNG_LABEL,
             variable=self.opt_error_png,
-            font=("Segoe UI", 9),
+            font=BODY_FONT,
             bg=ModernColors.BG_DARK,
             fg=ModernColors.TEXT_SECONDARY,
             selectcolor=ModernColors.BG_CARD,
@@ -1459,8 +1429,8 @@ class ROKAutomationApp:
         available = tkfont.families(self.root)
         for preferred in ("Cascadia Code", "Consolas", "Courier New"):
             if preferred in available:
-                return (preferred, 10)
-        return ("Courier", 10)
+                return (preferred, 12)
+        return ("Courier", 12)
 
     def log_raw(self, message: str, tag: str | None = None) -> None:
         """Append raw line to console text widget."""
