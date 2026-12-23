@@ -8,7 +8,7 @@ Start automation on a chosen set of MuMu instances with shared options while kee
 
 ### Requirement: Select instances and shared farming options
 
-The Master Controller SHALL provide a compact desktop window with a MuMu checklist, the Single Controller's shared farming and optional automation settings, and per-instance startup status. Account lists and worker consoles SHALL remain in the Single Controllers.
+The Master Controller SHALL provide a compact window with the Single Controller's dark theme, a default MuMu instance view with a checklist and startup status, and a dedicated Launch Options view. Start remains accessible in both views. Account lists and worker consoles SHALL remain in the Single Controllers.
 
 #### Scenario: Discover configured instances
 
@@ -20,6 +20,11 @@ The Master Controller SHALL provide a compact desktop window with a MuMu checkli
 - **WHEN** the user changes options and clicks Start
 - **THEN** every selected instance receives the same snapshot of those options, including the forge material and Buy VIP Material Chests
 - **AND** unchecked instances are left alone
+
+#### Scenario: Review instances while changing launch settings
+
+- **WHEN** the user switches between the instance list and Launch Options with the keyboard or mouse
+- **THEN** instance selections and option values remain in place, and startup status continues to update
 
 ### Requirement: Launch and start the selected controllers
 
@@ -69,3 +74,35 @@ The application SHALL provide a batch file that starts the Master Controller fro
 
 - **WHEN** the user opens the master batch file
 - **THEN** the Master Controller opens with the MuMu checklist
+
+### Requirement: Share the resource override across selected instances
+
+The Master Controller SHALL show the **Override Resource** checkbox and resource dropdown under **Core Farming Options**, with the same choices and defaults as the Single Controller.
+
+#### Scenario: Start multiple selected controllers with an override
+
+- **WHEN** the user enables Auto Farm Resources and Override Resource, selects Stone, and clicks Start
+- **THEN** the Master Controller snapshots both override controls and each checked instance searches Stone first, using its own character's stockpiles if no usable Stone node is available
+- **AND** unchecked instances are left alone
+
+#### Scenario: Start with Override Resource unchecked
+
+- **WHEN** the user starts selected instances with Override Resource unchecked
+- **THEN** each selected instance starts with automatic resource selection regardless of prior Single Controller settings
+
+### Requirement: Show combined MuMu farming estimates
+
+The Master Controller SHALL show a dashboard with combined Food, Wood, Stone, Gold, and total estimated yield. It SHALL provide Current Run, Last Run, past week, past month, past year, and all recorded time as selectable views. Current Run SHALL be selected by default.
+
+#### Scenario: Multiple MuMu instances farm concurrently
+
+- **WHEN** multiple discovered MuMu instances have farming reports
+- **THEN** Current Run combines the active runs' new dispatches and Last Run combines the latest ended runs
+- **AND** each instance's saved report contributes once
+
+#### Scenario: The user views historical totals
+
+- **WHEN** the user selects past week, past month, past year, or all recorded time
+- **THEN** the dashboard combines qualifying records from all locally tracked MuMu instances, including stopped and previously discovered instances
+- **AND** the dashboard shows the date from which local history is available, or an empty state if recording has yet to begin
+- **AND** checking or unchecking a MuMu instance changes launch selection while its dashboard contribution stays the same

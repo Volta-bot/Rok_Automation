@@ -104,3 +104,17 @@ A direct CLI worker SHALL default to the same per-instance state directory as th
 
 - **WHEN** the caller supplies `ROK_STATE_DIR`, `--gmail-state`, or `ROK_SESSION_SUMMARY_PATH`
 - **THEN** the supplied value takes precedence for the corresponding directory or file, including paths supplied by the desktop launcher
+
+### Requirement: Accept a resource override for farming
+
+The CLI SHALL accept `--resource-override` with `gold`, `stone`, `food`, or `wood` when normal farming is requested with `--farm`.
+
+#### Scenario: The worker receives a valid override
+
+- **WHEN** the CLI receives `--farm --resource-override food`
+- **THEN** the worker searches Food first for every character visited by the requested farming scope
+
+#### Scenario: The worker receives an invalid override
+
+- **WHEN** the CLI receives an unsupported resource or `--resource-override` without `--farm`
+- **THEN** argument validation rejects the command before connecting to the emulator

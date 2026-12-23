@@ -43,7 +43,7 @@ The desktop app SHALL launch a subprocess for the selected account actions, Gmai
 
 ### Requirement: Control and monitor an active run
 
-The desktop app SHALL offer cooperative pause and resume, enabled account skips, and a force stop. It SHALL update the console and farming badge as worker output arrives.
+The desktop app SHALL offer cooperative pause and resume, enabled account skips, and a force stop. It SHALL update the console as worker output arrives and refresh the selected farming dashboard view as new estimates are recorded.
 
 #### Scenario: The user pauses and resumes
 
@@ -58,7 +58,7 @@ The desktop app SHALL offer cooperative pause and resume, enabled account skips,
 #### Scenario: The user stops an active farming worker
 
 - **WHEN** the user stops farming and the worker exits
-- **THEN** the app clears any pause flag, restores idle controls, and displays the current run's estimated totals and recorded character failures where available
+- **THEN** the app clears any pause flag, restores idle controls, shows the ended run's estimates in Last Run, and displays recorded character failures in the log where available
 
 ### Requirement: Manage the local Gmail list and progress
 
@@ -83,7 +83,8 @@ The desktop app SHALL show the local signed-in Gmail registry, support adding an
 #### Scenario: The user resets progress
 
 - **WHEN** the user resets the selected instance's Gmail run while idle
-- **THEN** the app clears active run progress and removes the saved farming report, clearing the totals badge and marking accounts pending
+- **THEN** the app clears active run progress, removes the saved run report, clears Current Run and Last Run, and marks accounts pending
+- **AND** dated historical estimates remain available
 
 ### Requirement: Expose in-app help
 
@@ -96,13 +97,29 @@ The desktop app SHALL make its built-in help available from the Help control and
 
 ### Requirement: Keep secondary actions in Settings
 
-The Single and Master Controllers SHALL provide a gear Settings menu with the CUDA OCR preference.
+The Single and Master Controllers SHALL open a dedicated Settings window from the gear button. Settings SHALL group preferences and available secondary actions with clear labels.
 
 #### Scenario: The user opens Settings in the Single Controller
 
-- **WHEN** the user opens the gear Settings menu from the Single Controller header
-- **THEN** Quick Tools & Diagnostics contains screenshots, screen detection, stockpile checks, and account skips
-- **AND** Test Actions contains the standalone tests for supported optional routines
+- **WHEN** the user clicks the gear button in the Single Controller header
+- **THEN** Preferences includes automatic game restart and the CUDA OCR preference
+- **AND** Quick Tools & Diagnostics includes screenshots, screen detection, stockpile checks, and account skips
+- **AND** Test Actions includes the standalone tests for supported optional routines
+
+#### Scenario: The user opens Settings in the Master Controller
+
+- **WHEN** the user clicks the gear button in the Master Controller header
+- **THEN** Preferences exposes the shared settings for its farming workers
+
+#### Scenario: The Settings window is already open
+
+- **WHEN** the user clicks the controller's gear button again
+- **THEN** the existing Settings window comes to the front
+
+#### Scenario: The user changes automatic game restart
+
+- **WHEN** the user switches automatic game restart on or off in Settings
+- **THEN** the app saves the preference and farming workers use it at their next recovery decision
 
 ### Requirement: Expose the Alliance Help setting
 
@@ -181,3 +198,89 @@ The desktop app SHALL provide a Test VIP Shop action that runs the actual purcha
 
 - **WHEN** an active worker already controls the selected instance
 - **THEN** the app reports that the instance is busy and starts no second worker
+
+### Requirement: Configure a resource override in the Single Controller
+
+The Single Controller SHALL show an initially unchecked **Override Resource** checkbox and a dropdown for Gold, Stone, Food, and Wood under **Core Farming Options**.
+
+#### Scenario: Start with an active override
+
+- **WHEN** the user checks Override Resource, selects Wood, and starts with Auto Farm Resources enabled
+- **THEN** the worker searches Wood first for each character in the scope of the chosen start action and uses the stockpile-based fallback if no usable Wood node is available
+- **AND** the same override applies to Start Automation and both quick farming actions
+
+#### Scenario: Start with Override Resource unchecked
+
+- **WHEN** the user starts with Override Resource unchecked
+- **THEN** normal farming uses automatic resource selection regardless of the value in the dropdown
+
+#### Scenario: Start with Auto Farm Resources disabled
+
+- **WHEN** the user starts with Auto Farm Resources disabled and Override Resource checked
+- **THEN** the override does not enable normal resource farming
+
+#### Scenario: Edit the selection after startup
+
+- **WHEN** the user changes the override checkbox or dropdown after starting a run
+- **THEN** the change applies from the next start
+
+### Requirement: Expose the event pumpkin collection option
+
+The Single Controller and Master Controller SHALL offer an initially unchecked Collect Event Pumpkin checkbox in Additional Automation Options. The Single Controller SHALL pass the setting to its own worker, and the Master Controller SHALL apply its selected value to each selected instance.
+
+#### Scenario: Start with pumpkin collection enabled
+
+- **WHEN** the user enables Collect Event Pumpkin and starts either controller
+- **THEN** the worker for each selected instance receives the enabled setting, including when farming is disabled
+
+#### Scenario: Change pumpkin collection during a run
+
+- **WHEN** the user toggles Collect Event Pumpkin in an instance's Single Controller
+- **THEN** that instance uses the updated setting at its next City chores checkpoint
+
+### Requirement: Present a dedicated monitoring workspace
+
+The Single Controller SHALL use dark surfaces with bright violet-to-pink accents, rounded surfaces, labeled icons, and a persistent run toolbar. It SHALL open to Automation Options when launched directly and to Live Log when opened by Master. The interface SHALL convey status with readable text and support keyboard navigation between views and controls.
+
+#### Scenario: The user opens the Single Controller directly
+
+- **WHEN** the user opens the Single Controller directly
+- **THEN** Automation Options is selected and emulator status, run controls, and the farming dashboard are visible
+- **AND** Help and Settings remain accessible from the header
+
+#### Scenario: The user starts automation or launches from Master
+
+- **WHEN** the user invokes Start in Single Controller or Master opens a Single Controller to start farming
+- **THEN** Single Controller selects Live Log so startup output is visible
+
+#### Scenario: The user configures a run
+
+- **WHEN** the user opens Automation Options with the keyboard or mouse
+- **THEN** core options, additional routines, quick farming scopes, and signed-in account controls are available
+- **AND** switching views preserves option values, the live log, and any active run
+
+### Requirement: Show estimated farming totals for the selected instance
+
+The Single Controller SHALL display Food, Wood, Stone, Gold, and combined estimated yield for the selected emulator. The user SHALL be able to select Current Run, Last Run, past week, past month, past year, or all recorded time. Current Run SHALL be selected by default.
+
+#### Scenario: The user selects a reporting period
+
+- **WHEN** the user selects a reporting period with an emulator selected
+- **THEN** the dashboard shows the selected emulator's totals for that period and names the active period
+- **AND** historical views show the date from which local history is available, or an empty state if recording has yet to begin
+
+#### Scenario: The user changes the selected emulator
+
+- **WHEN** the user selects a different emulator while idle
+- **THEN** the dashboard updates to that emulator's totals for the active period
+
+#### Scenario: A new run starts or resumes a checkpoint
+
+- **WHEN** a farming worker starts from either a fresh run or a saved account checkpoint
+- **THEN** Current Run starts at zero and increases with new confirmed dispatches
+- **AND** Last Run continues showing the previous run's figures while the worker is active
+
+#### Scenario: The current run ends
+
+- **WHEN** a farming run finishes or is stopped after it began
+- **THEN** Last Run shows the finished run's result and Current Run returns to zero

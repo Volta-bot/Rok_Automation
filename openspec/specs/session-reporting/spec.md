@@ -22,17 +22,17 @@ The worker SHALL update the session report after a confirmed normal march and ca
 
 ### Requirement: Preserve current-run progress across an interruption
 
-The worker SHALL carry forward confirmed targets and character failures from an interrupted run, and start the next run with fresh current-run totals after a completed run.
+The worker SHALL carry forward confirmed targets and character failures for recovery from an interrupted run. After a completed run, the worker SHALL start with fresh recovery totals and failures.
 
 #### Scenario: A new worker starts after a force stop
 
 - **WHEN** the saved report contains confirmed targets and failures from the unfinished run
-- **THEN** the worker uses those records as the starting totals and failures without recording those marches again
+- **THEN** the worker uses those records to resume recovery progress and report failures without recording those marches again
 
 #### Scenario: A new run follows a completed one
 
 - **WHEN** the saved report is marked complete
-- **THEN** its targets and failures are excluded from the new run's current totals
+- **THEN** its targets and failures are excluded from the new run's recovery totals and failures
 
 ### Requirement: Identify unverified character actions
 
@@ -75,3 +75,85 @@ The JSON state writer SHALL publish a complete replacement after staging it and 
 
 - **WHEN** staging or replacement fails permanently
 - **THEN** the writer reports the error and preserves the previous file
+
+### Requirement: Report characters that required a game restart
+
+The worker SHALL record automatic restarts against the current character and display them with the same name, Gmail, and starred position format used for character action failures.
+
+#### Scenario: Farming resumes after a restart
+
+- **WHEN** an unrecognized screen triggers a game restart
+- **THEN** the run summary lists the affected character and its restart count using the identity already available in the run
+- **AND** confirmed farming totals and action failures remain in the report
+
+#### Scenario: A run is stopped during recovery
+
+- **WHEN** the worker already recorded a restart request and the run is interrupted
+- **THEN** the saved summary includes the restart record for that character
+- **AND** a completed run's restart records stay out of the next run's current totals
+
+#### Scenario: Save Error PNGs is enabled before automatic restart
+
+- **WHEN** an unrecognized screen triggers a game restart with **Save Error PNGs** enabled
+- **THEN** the worker saves the frame that triggered the restart before closing the game
+- **AND** the PNG uses the existing instance and run folder with the available character details in its file name
+
+### Requirement: Distinguish an execution from its saved recovery targets
+
+The worker SHALL publish a separate start boundary for each farming execution and preserve the previous execution's result while the new one is running. Resumed recovery targets SHALL remain available to automation without contributing to the new execution's dashboard total.
+
+#### Scenario: A new worker resumes a force-stopped checkpoint
+
+- **WHEN** a worker resumes from a prior farming checkpoint
+- **THEN** Current Run counts dispatches confirmed since the new worker started
+- **AND** Last Run continues to show the previous execution's result until the new execution ends
+
+#### Scenario: The GUI force stops the worker
+
+- **WHEN** the worker process has exited after a force stop
+- **THEN** the matching run report records the execution as ended and makes its newly confirmed dispatches available in Last Run
+
+### Requirement: Keep dated estimates for confirmed gathering marches
+
+The farming worker SHALL persist each newly confirmed normal gathering march with its dispatch time, emulator identity, resource, and estimated yield. Dated history SHALL survive worker and controller restarts and be maintained independently of the current run report.
+
+#### Scenario: Two workers confirm marches at the same time
+
+- **WHEN** normal gathering marches are confirmed on different emulator instances at the same time
+- **THEN** each march contributes once to its own instance's history and once to the combined history
+
+#### Scenario: A worker resumes or retries reporting
+
+- **WHEN** the worker resumes from a saved run or retries persisting a recorded march
+- **THEN** previously recorded marches contribute only once
+
+#### Scenario: An action has no normal gathering yield
+
+- **WHEN** only an alliance march or city task completes, or a normal march fails to dispatch
+- **THEN** the action contributes no dated gathering estimate
+
+#### Scenario: An installation already has legacy run reports
+
+- **WHEN** dated recording is introduced on an installation with existing session reports
+- **THEN** existing reports remain usable for active or latest run totals and interrupted run recovery
+- **AND** only dispatches with a recorded confirmation time contribute to historical periods
+
+### Requirement: Calculate totals for rolling farming periods
+
+Historical reporting SHALL sum recorded estimated yield by resource and in total for the requested emulator scope and period. Past week, past month, and past year SHALL represent rolling 7-, 30-, and 365-day windows. All time SHALL cover all available history in the requested scope.
+
+#### Scenario: Recorded marches span a period boundary
+
+- **WHEN** the user requests a rolling period and there are dispatches at, before, and after its starting boundary
+- **THEN** totals include dispatches at or after the boundary through the current time
+- **AND** each period uses the same dispatch timestamp regardless of the controller displaying it
+
+#### Scenario: History exists outside the selected window
+
+- **WHEN** the selected scope has recorded history and no dispatch qualifies for the selected period
+- **THEN** the dashboard shows zero for each resource and for the total
+
+#### Scenario: History cannot be read
+
+- **WHEN** the local history is temporarily inaccessible or invalid
+- **THEN** the dashboard identifies the historical data as unavailable and keeps run controls usable
