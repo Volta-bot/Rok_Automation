@@ -14,7 +14,7 @@ from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.storage import write_json
-from rok_automation.ui.app import ROKAutomationApp
+from rok_automation.ui.app import FARMING_OPTION_LABELS, FARMING_PRESET_CHOICES, ROKAutomationApp
 from rok_automation.ui.master import MasterController
 
 
@@ -49,14 +49,15 @@ class TestMasterController(unittest.TestCase):
         self.assertTrue(condition())
 
     def _create_single(self, window, **options):
-        return ROKAutomationApp(
-            window,
-            session_summary_path=self.state / "session_summary.json",
-            daily_reward_flag_path=self.state / "daily_reward.flag",
-            gmail_state_path=self.state / "gmail_rotation.json",
-            signed_in_accounts_path=self.state / "signed_in_gmail_accounts.json",
-            **options,
-        )
+        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "farming_presets.json"):
+            return ROKAutomationApp(
+                window,
+                session_summary_path=self.state / "session_summary.json",
+                daily_reward_flag_path=self.state / "daily_reward.flag",
+                gmail_state_path=self.state / "gmail_rotation.json",
+                signed_in_accounts_path=self.state / "signed_in_gmail_accounts.json",
+                **options,
+            )
 
     def test_dashboard_combines_live_reports_and_history_independently_of_launch_selection(self):
         first = self.state / "session_summary.json"
@@ -94,6 +95,11 @@ class TestMasterController(unittest.TestCase):
     def test_launches_selected_instances_and_copies_options_before_start(self):
         self.assertEqual(list(self.master.rows), [0, 1, 9, 12])
         self.assertTrue(all(row.selected.get() for row in self.master.rows.values()))
+        existing_preset = {
+            name: self.master.options[name].get()
+            for name in (*FARMING_OPTION_LABELS, *FARMING_PRESET_CHOICES)
+        }
+        write_json(self.state / "farming_presets.json", {"Existing": existing_preset})
         self.master.rows[1].selected.set(False)
         self.master.options["opt_switch_gmail"].set(False)
         self.master.options["opt_daily_reward"].set(True)
@@ -152,6 +158,8 @@ class TestMasterController(unittest.TestCase):
         for index in (0, 12):
             controller = self.master.controllers[index]
             self.assertEqual(controller._instance_index, index)
+            self.assertEqual(controller.preset_selector.get(), "")
+            self.assertEqual(tuple(controller.preset_selector.cget("values")), ("Existing",))
             self.assertEqual(str(controller.instance_selector.cget("state")), "disabled")
             self.assertEqual(controller.opt_forge_material.get(), "Iron")
             self.assertTrue(controller.opt_cuda_ocr.get())

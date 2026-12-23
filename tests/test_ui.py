@@ -13,7 +13,12 @@ from pathlib import Path
 from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
-from rok_automation.game.flags import RESTART_ROK_PREFERENCE_ENV, restart_rok_enabled
+from rok_automation.game.flags import (
+    EVENT_PUMPKIN_FLAG_FILENAME,
+    RESTART_ROK_PREFERENCE_ENV,
+    VIP_SHOP_FLAG_FILENAME,
+    restart_rok_enabled,
+)
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
@@ -191,14 +196,15 @@ class TestROKAutomationApp(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         state = Path(directory.name)
         self.flag_path = state / "daily_reward.flag"
-        self.app = ROKAutomationApp(
-            self.root,
-            session_summary_path=None,
-            display_scale=display_scale(),
-            daily_reward_flag_path=self.flag_path,
-            gmail_state_path=state / "gmail_rotation.json",
-            signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
-        )
+        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", state / "farming_presets.json"):
+            self.app = ROKAutomationApp(
+                self.root,
+                session_summary_path=None,
+                display_scale=display_scale(),
+                daily_reward_flag_path=self.flag_path,
+                gmail_state_path=state / "gmail_rotation.json",
+                signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
+            )
         self.addCleanup(_close_test_app, self.app)
 
     def tearDown(self) -> None:
@@ -221,6 +227,164 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(self.app.workspace.select(), str(self.app.options_view))
         self.assertEqual(str(self.app.btn_start.cget("state")), tk.NORMAL)
         self.assertEqual(str(self.app.btn_stop.cget("state")), tk.DISABLED)
+
+    def test_preset_round_trip_captures_only_farming_options(self) -> None:
+        app = self.app
+        app.opt_override_resource.set(False)
+        app.opt_override_resource_choice.set("Wood")
+        app.opt_auto_forge.set(False)
+        app.opt_forge_material.set("Bone")
+
+        snapshot = app._capture_farming_preset()
+        self.assertEqual(snapshot.keys(), app.farming_options.keys() - {"opt_error_png", "opt_cuda_ocr"})
+        app._preset_store.create("Daily", snapshot)
+
+        app.opt_error_png.set(True)
+        app.opt_cuda_ocr.set(True)
+        app.opt_override_resource_choice.set("Gold")
+        app.opt_forge_material.set("Iron")
+        app._apply_farming_preset(app._preset_store.read()["Daily"])
+
+        self.assertEqual(app._capture_farming_preset(), snapshot)
+        self.assertEqual(app.opt_override_resource_choice.get(), "Wood")
+        self.assertEqual(app.opt_forge_material.get(), "Bone")
+        self.assertTrue(app.opt_error_png.get())
+        self.assertTrue(app.opt_cuda_ocr.get())
+
+    def test_preset_controls_save_switch_overwrite_and_rename(self) -> None:
+        app = self.app
+        selector = app.preset_selector
+        self.assertEqual(str(selector.cget("state")), "readonly")
+        self.assertEqual(selector.get(), "")
+        self.assertTrue(app.btn_overwrite_preset.instate(["disabled"]))
+        self.assertTrue(app.btn_rename_preset.instate(["disabled"]))
+
+        with patch("rok_automation.ui.app.simpledialog.askstring", return_value="City"):
+            app.btn_save_new_preset.invoke()
+        app.opt_daily_reward.set(True)
+        app.opt_forge_material.set("Bone")
+        with patch("rok_automation.ui.app.simpledialog.askstring", return_value="Daily"):
+            app.btn_save_new_preset.invoke()
+        self.assertEqual(selector.get(), "Daily")
+        self.assertEqual(tuple(selector.cget("values")), ("City", "Daily"))
+
+        selector.current(0)
+        selector.event_generate("<<ComboboxSelected>>")
+        self.assertFalse(app.opt_daily_reward.get())
+        self.assertFalse(app.btn_overwrite_preset.instate(["disabled"]))
+        app.opt_override_resource_choice.set("Stone")
+        app.btn_overwrite_preset.invoke()
+
+        app.opt_override_resource_choice.set("Wood")
+        with patch("rok_automation.ui.app.simpledialog.askstring", return_value="City Chores"):
+            app.btn_rename_preset.invoke()
+        self.assertEqual(selector.get(), "City Chores")
+        self.assertEqual(app.opt_override_resource_choice.get(), "Wood")
+        self.assertEqual(tuple(selector.cget("values")), ("City Chores", "Daily"))
+
+        selector.current(1)
+        selector.event_generate("<<ComboboxSelected>>")
+        self.assertTrue(app.opt_daily_reward.get())
+        self.assertEqual(app.opt_forge_material.get(), "Bone")
+        selector.current(0)
+        selector.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(app.opt_override_resource_choice.get(), "Stone")
+
+    def test_preset_selector_refreshes_shared_names_without_applying_them(self) -> None:
+        app = self.app
+        preset = app._capture_farming_preset()
+        preset["opt_daily_reward"] = True
+        app._preset_store.create("Daily", preset)
+        self.assertFalse(app.opt_daily_reward.get())
+
+        selector = app.preset_selector
+        self.root.tk.call(selector.cget("postcommand"))
+        self.assertEqual(tuple(selector.cget("values")), ("Daily",))
+        self.assertEqual(selector.get(), "")
+        self.assertFalse(app.opt_daily_reward.get())
+
+    def test_duplicate_preset_name_preserves_form_and_selection(self) -> None:
+        app = self.app
+        with patch("rok_automation.ui.app.simpledialog.askstring", return_value="Daily"):
+            app.btn_save_new_preset.invoke()
+        app.opt_daily_reward.set(True)
+        with patch("rok_automation.ui.app.simpledialog.askstring", return_value=" daily "), patch(
+            "rok_automation.ui.app.messagebox.showerror",
+        ) as error:
+            app.btn_save_new_preset.invoke()
+        error.assert_called_once()
+        self.assertEqual(app.preset_selector.get(), "Daily")
+        self.assertTrue(app.opt_daily_reward.get())
+        self.assertFalse(app._preset_store.read()["Daily"]["opt_daily_reward"])
+
+    def test_selected_preset_reaches_next_start_after_binding_an_instance(self) -> None:
+        app = self.app
+        preset = app._capture_farming_preset()
+        preset.update({
+            "opt_override_resource": True,
+            "opt_override_resource_choice": "Wood",
+            "opt_switch_gmail": False,
+            "opt_switch_rok": False,
+            "opt_vip_shop": True,
+            "opt_event_pumpkin": True,
+        })
+        app._preset_store.create("Farming", preset)
+        app._refresh_preset_choices()
+        app.preset_selector.current(0)
+        with patch.object(app, "_start_worker") as start:
+            app.preset_selector.event_generate("<<ComboboxSelected>>")
+            start.assert_not_called()
+            app._bind_instance(EmulatorInstance(1, "Farm 1"))
+            app.btn_start.invoke()
+
+        command = start.call_args.args[0]
+        self.assertIn("--farm", command)
+        self.assertEqual(command[command.index("--resource-override") + 1], "wood")
+        self.assertIn("--no-switch-gmail", command)
+        self.assertIn("--current-rok-only", command)
+        self.assertTrue(app._state_path(VIP_SHOP_FLAG_FILENAME).is_file())
+        self.assertTrue(app._state_path(EVENT_PUMPKIN_FLAG_FILENAME).is_file())
+
+    def test_selecting_preset_updates_live_options_only_for_selected_instance(self) -> None:
+        app = self.app
+        app._bind_instance(EmulatorInstance(1, "Farm 1"))
+        app._set_running_state(True)
+        preset = app._capture_farming_preset()
+        preset.update({
+            "opt_farm": False,
+            "opt_switch_gmail": False,
+            "opt_switch_rok": False,
+            "opt_alliance_resource": False,
+            "opt_daily_reward": True,
+            "opt_collect_city_resources": True,
+            "opt_event_pumpkin": True,
+            "opt_auto_forge": True,
+            "opt_forge_material": "Bone",
+            "opt_vip_shop": True,
+            "opt_alliance": True,
+        })
+        app._preset_store.create("Chores", preset)
+        app._refresh_preset_choices()
+        app.preset_selector.current(0)
+
+        preference = self.flag_path.parent / "forge_preference.txt"
+        preference.write_text("Leather", encoding="utf-8")
+        with patch("rok_automation.ui.app.FORGE_PREFERENCE_PATH", preference), patch.object(
+            app, "refresh_signed_in_accounts", wraps=app.refresh_signed_in_accounts,
+        ) as refresh:
+            app.preset_selector.event_generate("<<ComboboxSelected>>")
+        refresh.assert_called_once_with()
+        self.assertTrue(app._is_running)
+        self.assertEqual(app._capture_farming_preset(), preset)
+        self.assertEqual(app._state_path("forge_material.txt").read_text(encoding="utf-8"), "bone")
+        self.assertEqual(preference.read_text(encoding="utf-8"), "Leather")
+        for flag in (
+            "daily_reward.flag", "city_resources.flag", "alliance_help.flag",
+            EVENT_PUMPKIN_FLAG_FILENAME, VIP_SHOP_FLAG_FILENAME,
+        ):
+            with self.subTest(flag=flag):
+                self.assertTrue(app._state_path(flag).is_file())
+                self.assertFalse((self.flag_path.parent / flag).exists())
 
     def _settings_window(self):
         button = self.app.settings_button

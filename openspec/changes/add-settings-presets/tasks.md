@@ -2,14 +2,14 @@
 
 ## 1. Preset storage and snapshots
 
-- [ ] 1.1 Add a local preset store with serialized writes and explicit create, overwrite, and rename operations. Verify persistence, name collisions, rename without replacing values, and failed writes with temporary state directories.
-- [ ] 1.2 Connect preset snapshots to the existing farming option definitions and the two dropdowns. Verify a round trip preserves dropdown values when their checkboxes are off and excludes preferences outside the two sections.
+- [x] 1.1 Add a local preset store with serialized writes and explicit create, overwrite, and rename operations. Verify persistence, name collisions, rename without replacing values, and failed writes with temporary state directories.
+- [x] 1.2 Connect preset snapshots to the existing farming option definitions and the two dropdowns. Verify a round trip preserves dropdown values when their checkboxes are off and excludes preferences outside the two sections.
 
 ## 2. Single Controller controls
 
-- [ ] 2.1 Build the preset row above both panels and wire the dropdown and save actions. Verify empty state, mouse and keyboard selection, immediate form updates, overwrite, and rename with unsaved form edits.
-- [ ] 2.2 Pass changed options through the existing live and start paths. Verify account display refresh, forge state, instance isolation, and next-start values through the desktop tests, including a launch handed off from Master.
+- [x] 2.1 Build the preset row above both panels and wire the dropdown and save actions. Verify empty state, mouse and keyboard selection, immediate form updates, overwrite, and rename with unsaved form edits.
+- [x] 2.2 Pass changed options through the existing live and start paths. Verify account display refresh, forge state, instance isolation, and next-start values through the desktop tests, including a launch handed off from Master.
 
 ## 3. Integration checks
 
-- [ ] 3.1 Run `python -m unittest discover -s tests`. Open the Single Controller to check row placement and keyboard interaction. With MuMu available, verify an applied preset reaches the selected worker through its normal start and live update paths.
+- [x] 3.1 Run `python -m unittest discover -s tests`. Open the Single Controller to check row placement and keyboard interaction. With MuMu available, verify an applied preset reaches the selected worker through its normal start and live update paths.
