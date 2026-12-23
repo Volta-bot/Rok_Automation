@@ -20,6 +20,8 @@ _STATE_DIR = base_state_dir()
 # The file the interface writes and the automation reads.
 DEFAULT_DAILY_REWARD_FLAG_PATH = _STATE_DIR / "daily_reward.flag"
 DEFAULT_CITY_RESOURCES_FLAG_PATH = _STATE_DIR / "city_resources.flag"
+EVENT_PUMPKIN_FLAG_FILENAME = "event_pumpkin.flag"
+DEFAULT_EVENT_PUMPKIN_FLAG_PATH = _STATE_DIR / EVENT_PUMPKIN_FLAG_FILENAME
 VIP_SHOP_FLAG_FILENAME = "vip_shop.flag"
 DEFAULT_VIP_SHOP_FLAG_PATH = _STATE_DIR / VIP_SHOP_FLAG_FILENAME
 DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
@@ -166,6 +168,14 @@ def vip_shop_enabled(path: Path | None = None) -> bool:
 
 def set_vip_shop(enabled: bool, path: Path | None = None) -> None:
     _set_flag(enabled, path or worker_state_file(DEFAULT_VIP_SHOP_FLAG_PATH))
+
+
+def event_pumpkin_enabled(path: Path | None = None) -> bool:
+    return _flag_enabled(path or worker_state_file(DEFAULT_EVENT_PUMPKIN_FLAG_PATH))
+
+
+def set_event_pumpkin(enabled: bool, path: Path | None = None) -> None:
+    _set_flag(enabled, path or worker_state_file(DEFAULT_EVENT_PUMPKIN_FLAG_PATH))
 
 
 def forge_material_to_produce(

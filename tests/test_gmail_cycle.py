@@ -57,6 +57,7 @@ class GmailCycleTests(unittest.TestCase):
                             'opt_alliance_resource': False,
                             'opt_collect_city_resources': chores, 'opt_auto_forge': chores,
                             'opt_daily_reward': chores, 'opt_alliance': False, 'opt_vip_shop': False,
+                            'opt_event_pumpkin': False,
                             'opt_forge_material': 'Iron'}.items():
             setattr(app, name, SimpleNamespace(get=lambda value=value: value))
         app._require_instance = MagicMock(return_value=True)
@@ -160,6 +161,18 @@ class GmailCycleTests(unittest.TestCase):
                 rewards.assert_called_once_with(True, app.daily_reward_flag_path)
                 city.assert_called_once_with(True, Path('unused/city_resources.flag'))
                 forge.assert_called_once_with('Iron', Path('unused/forge_material.txt'))
+
+    def test_pumpkin_only_launches_account_tasks_and_passes_the_option(self):
+        app = self.make_app(False, True)
+        app.opt_event_pumpkin = SimpleNamespace(get=lambda: True)
+        with patch('rok_automation.ui.app.clear_skip'), \
+             patch('rok_automation.ui.app.set_event_pumpkin') as pumpkin:
+            app.start_automation()
+        cmd = app._start_worker.call_args.args[0]
+        self.assertIn('--account-tasks-only', cmd)
+        self.assertNotIn('--farm', cmd)
+        self.assertNotIn('--cycle-gmail-only', cmd)
+        pumpkin.assert_called_once_with(True, Path('unused/event_pumpkin.flag'))
 
     def test_alliance_only_omits_normal_resource_farming(self):
         app = self.make_app(False, False)

@@ -9,6 +9,7 @@ from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
+from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.ui.master import MasterController
 
@@ -61,6 +62,8 @@ class TestMasterController(unittest.TestCase):
         self.master.options["opt_daily_reward"].set(True)
         self.master.options["opt_auto_forge"].set(True)
         self.master.options["opt_forge_material"].set("Iron")
+        self.assertFalse(self.master.options["opt_event_pumpkin"].get())
+        self.master.options["opt_event_pumpkin"].set(True)
         button = self.master.settings_button
         self.assertEqual(button.cget("text"), "⚙ Settings")
         button.invoke()
@@ -89,6 +92,7 @@ class TestMasterController(unittest.TestCase):
              patch.object(ROKAutomationApp, "_run_subprocess_worker"):
             self.master.start()
             self.master.options["opt_forge_material"].set("Wood")
+            self.master.options["opt_event_pumpkin"].set(False)
             self.master.options["opt_cuda_ocr"].set(False)
             self.master.options["opt_override_resource"].set(False)
             self.master.options["opt_override_resource_choice"].set("Wood")
@@ -112,6 +116,8 @@ class TestMasterController(unittest.TestCase):
             self.assertEqual(controller.opt_override_resource_choice.get(), "Stone")
             self.assertTrue(controller.opt_daily_reward.get())
             self.assertEqual(controller._state_path("forge_material.txt").read_text(), "iron")
+            self.assertTrue(controller.opt_event_pumpkin.get())
+            self.assertTrue(controller._state_path(EVENT_PUMPKIN_FLAG_FILENAME).is_file())
             self.assertIn(f"127.0.0.1:{16384 + index}", controller.emulator_status_badge.cget("text"))
         self.assertIn("was not found", self.master.rows[9].status.cget("text"))
         self.assertIsNone(self.master.controllers[9]._instance_lock)

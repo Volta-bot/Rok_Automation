@@ -20,8 +20,10 @@ from rok_automation.automation.account_switcher import (
 from rok_automation.automation.city_tasks import (
     AUTO_FORGE_MATERIAL,
     COLLECT_CITY_RESOURCES,
+    COLLECT_EVENT_PUMPKIN,
     CityTaskRunner,
     prepare_city_zoom,
+    run_event_pumpkin,
 )
 from rok_automation.automation.gmail_switcher import (
     DEFAULT_SIGNED_IN_ACCOUNTS_PATH,
@@ -52,6 +54,7 @@ from rok_automation.game.farmed_nodes import (
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     city_resources_enabled,
+    event_pumpkin_enabled,
     forge_material_to_produce,
     restart_rok_enabled,
     vip_shop_enabled,
@@ -1180,10 +1183,11 @@ class FarmingController:
 
         collect_resources = city_resources_enabled()
         forge_material = forge_material_to_produce()
+        collect_pumpkin = event_pumpkin_enabled()
         account_checkpoint = post_farming or not self.farm_resources
         alliance_help = account_checkpoint and alliance_help_enabled()
         buy_vip = account_checkpoint and vip_shop_enabled()
-        if not collect_resources and forge_material is None and not alliance_help and not buy_vip:
+        if not (collect_resources or forge_material is not None or collect_pumpkin or alliance_help or buy_vip):
             return
 
         enabled_actions = []
@@ -1191,6 +1195,8 @@ class FarmingController:
             enabled_actions.append(COLLECT_CITY_RESOURCES)
         if forge_material is not None:
             enabled_actions.append(AUTO_FORGE_MATERIAL)
+        if collect_pumpkin:
+            enabled_actions.append(COLLECT_EVENT_PUMPKIN)
         if buy_vip:
             enabled_actions.append(BUY_VIP_MATERIAL_CHESTS)
         successes: set[str] = set()
@@ -1198,6 +1204,7 @@ class FarmingController:
             self._run_city_tasks_from_current_screen(
                 collect_resources=collect_resources, forge_material=forge_material,
                 on_success=successes.add, alliance_help=alliance_help, buy_vip=buy_vip,
+                collect_pumpkin=collect_pumpkin,
             )
         finally:
             self.context.failed_actions.extend(action for action in enabled_actions if action not in successes)
@@ -1209,6 +1216,7 @@ class FarmingController:
         on_success: Callable[[str], None] | None = None,
         alliance_help: bool = False,
         buy_vip: bool = False,
+        collect_pumpkin: bool = False,
     ) -> None:
         """Reach the city and run the requested city tasks."""
 
@@ -1221,7 +1229,7 @@ class FarmingController:
             returned = DailyRewardClaimer(
                 self.game, self.detector, log=self._log,
             ).ensure_city_view(max_attempts=3)
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (OSError, RuntimeError, ValueError, cv2.error) as exc:
             self._log(f"Could not return to City View; skipping city tasks: {exc}")
             returned = False
         else:
@@ -1232,11 +1240,18 @@ class FarmingController:
                 report_failure(self.game, "city res", reason="City View unavailable", log=self._log)
             if forge_material is not None:
                 report_failure(self.game, "forge", reason="City View unavailable", log=self._log)
+            if collect_pumpkin:
+                report_failure(self.game, "event pumpkin", reason="City View unavailable", log=self._log)
             if alliance_help:
                 report_failure(self.game, "alliance help", reason="City View unavailable", log=self._log)
             if vip_shop is not None:
                 vip_shop.save_failure_frame()
             return
+
+        if collect_pumpkin:
+            checked = run_event_pumpkin(self.game, self.detector, log=self._log)
+            if checked and on_success is not None:
+                on_success(COLLECT_EVENT_PUMPKIN)
 
         if alliance_help:
             try:

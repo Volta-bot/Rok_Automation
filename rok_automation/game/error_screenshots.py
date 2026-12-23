@@ -30,7 +30,7 @@ RUN_STARTED_AT_ENV = "ROK_RUN_STARTED_AT"
 ERROR_PNG_FLAG_FILENAME = "error_png.flag"
 _ERROR_PNG_KINDS = frozenset({
     "daily rewards", "vip rewards", "campaign rewards", "reward exit",
-    "city res", "city zoom", "forge", "vip shop", "alliance help",
+    "city res", "city zoom", "forge", "vip shop", "alliance help", "event pumpkin",
     "unknown screen restart",
 })
 

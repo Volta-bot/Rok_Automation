@@ -118,12 +118,14 @@ class TestPostFarmingCityTasks(unittest.TestCase):
              patch.object(controller, "_farm_one_army", side_effect=lambda *args: events.append("farm") or True), \
              patch("rok_automation.automation.controller.load_recent_farmed_nodes", return_value=[]), \
              patch("rok_automation.automation.controller.city_resources_enabled", return_value=True), \
+             patch("rok_automation.automation.controller.event_pumpkin_enabled", return_value=True), \
              patch("rok_automation.automation.controller.forge_material_to_produce", return_value="leather"), \
              patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", side_effect=lambda **kwargs: events.append("city") or True), \
+             patch("rok_automation.automation.controller.run_event_pumpkin", side_effect=lambda *args, **kwargs: events.append("pumpkin") or True), \
              patch.object(controller, "_save_session_summary"), \
              patch.object(controller, "_run_city_tasks", side_effect=lambda **kwargs: events.append("chores")):
             controller._run_one_account()
-        self.assertEqual(events, ["farm", "city", "chores"])
+        self.assertEqual(events, ["farm", "city", "pumpkin", "chores"])
 
     def test_no_city_tasks_if_return_fails(self):
         controller = FarmingController(MagicMock(), detector=MagicMock(), log=lambda _: None)

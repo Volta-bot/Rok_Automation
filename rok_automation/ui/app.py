@@ -20,6 +20,7 @@ from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 from typing import Any, Callable
 
+from rok_automation.automation.city_tasks import COLLECT_EVENT_PUMPKIN
 from rok_automation.automation.gmail_switcher import (
     GMAIL_PROGRESS_UPDATED,
     DEFAULT_GMAIL_STATE_PATH,
@@ -50,15 +51,18 @@ from rok_automation.game.error_screenshots import (
 )
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
+    EVENT_PUMPKIN_FLAG_FILENAME,
     RESTART_ROK_PREFERENCE_ENV,
     VIP_SHOP_FLAG_FILENAME,
     cuda_ocr_enabled,
+    event_pumpkin_enabled,
     restart_rok_enabled,
     restart_rok_preference_path,
     set_alliance_help,
     set_city_resources,
     set_cuda_ocr_enabled,
     set_daily_rewards,
+    set_event_pumpkin,
     set_forge_material,
     set_restart_rok_enabled,
     set_vip_shop,
@@ -92,6 +96,7 @@ CORE_FARMING_OPTIONS = (
 ADDITIONAL_FARMING_OPTIONS = (
     ("opt_daily_reward", "Collect Daily Rewards", False),
     ("opt_collect_city_resources", "Collect City Resources", False),
+    ("opt_event_pumpkin", COLLECT_EVENT_PUMPKIN, False),
     ("opt_auto_forge", "Auto Forge Material", False),
     ("opt_vip_shop", _VIP_SHOP_LABEL, False),
     ("opt_alliance", "Alliance Help", False),
@@ -1108,6 +1113,7 @@ class ROKAutomationApp:
     def _bind_instance(self, instance: EmulatorInstance) -> None:
         self._instance_index = instance.index
         self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
+        self.opt_event_pumpkin.set(event_pumpkin_enabled(self._state_path(EVENT_PUMPKIN_FLAG_FILENAME)))
         self.opt_error_png.set(error_png_enabled(self._state_path(ERROR_PNG_FLAG_FILENAME)))
         self.gmail_state_path = self._base_gmail_state_path if instance.index == 0 else self._state_path("gmail_rotation.json")
         self.session_summary_path = self._base_summary_path if instance.index == 0 else self._state_path("session_summary.json")
@@ -1767,6 +1773,16 @@ class ROKAutomationApp:
         if self._instance_index is None:
             return
         state_str = "ENABLED" if var.get() else "DISABLED"
+        if title == COLLECT_EVENT_PUMPKIN:
+            flag = self._state_path(EVENT_PUMPKIN_FLAG_FILENAME)
+            try:
+                set_event_pumpkin(bool(var.get()), flag)
+            except OSError as exc:
+                var.set(event_pumpkin_enabled(flag))
+                self.log_error(f"Could not update {title}: {exc}")
+                return
+            self.log_info(f"{title} {state_str.lower()} for the next City chores check.")
+            return
         if title == _VIP_SHOP_LABEL:
             try:
                 set_vip_shop(bool(var.get()), self._state_path(VIP_SHOP_FLAG_FILENAME))
@@ -1926,7 +1942,7 @@ class ROKAutomationApp:
         daily_rewards = bool(self.opt_daily_reward.get())
         city_tasks_enabled = (
             self.opt_collect_city_resources.get() or self.opt_auto_forge.get()
-            or self.opt_vip_shop.get() or self.opt_alliance.get()
+            or self.opt_vip_shop.get() or self.opt_alliance.get() or self.opt_event_pumpkin.get()
         )
         account_actions = farm_enabled or alliance_enabled or daily_rewards or city_tasks_enabled
         switch_gmail = scope == "all" and self.opt_switch_gmail.get()
@@ -1945,6 +1961,7 @@ class ROKAutomationApp:
             "Switch RoK Accounts": account_actions and switch_rok,
             "Daily Rewards": daily_rewards,
             "City Resources": bool(self.opt_collect_city_resources.get()),
+            COLLECT_EVENT_PUMPKIN: bool(self.opt_event_pumpkin.get()),
             "Forge Material": bool(self.opt_auto_forge.get()),
             "Alliance Help": bool(self.opt_alliance.get()),
         }
@@ -1987,6 +2004,7 @@ class ROKAutomationApp:
             try:
                 set_daily_rewards(daily_rewards, self.daily_reward_flag_path)
                 set_city_resources(bool(self.opt_collect_city_resources.get()), self._state_path("city_resources.flag"))
+                set_event_pumpkin(bool(self.opt_event_pumpkin.get()), self._state_path(EVENT_PUMPKIN_FLAG_FILENAME))
                 set_alliance_resource(alliance_enabled, self._state_path("alliance_resource.flag"))
                 set_alliance_help(bool(self.opt_alliance.get()), self._state_path("alliance_help.flag"))
                 set_vip_shop(bool(self.opt_vip_shop.get()), self._state_path(VIP_SHOP_FLAG_FILENAME))

@@ -1,4 +1,4 @@
-"""Collect city resources and manage one forge production queue.
+"""Collect city resources and event pumpkins, and manage the forge queue.
 
 City buildings sometimes hide their ready icons. Zoom out slightly once before
 scanning and stop if that gesture has changed the view to the world map.
@@ -9,12 +9,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
+import cv2
+
 from rok_automation.game.adb import AdbError
 from rok_automation.game.console import safe_print
 from rok_automation.game.error_screenshots import report_failure
 from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import back_out_of_unknown_menu, close_chat, close_mailbox
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS
+from rok_automation.vision.event_pumpkin import locate_event_pumpkin
 from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHit, load_gray_frame
 
 
@@ -22,6 +25,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _CITY_TEMPLATES = _PROJECT_ROOT / "templates" / "city"
 COLLECT_CITY_RESOURCES = "Collect City Resources"
 AUTO_FORGE_MATERIAL = "Auto Forge Material"
+COLLECT_EVENT_PUMPKIN = "Collect Event Pumpkin"
 
 _RESOURCE_TEMPLATES = {
     resource: tuple(_CITY_TEMPLATES / f"resource_{resource.lower()}_{suffix}.png"
@@ -50,6 +54,29 @@ _CHAT_HUD_RIGHT = 0.45
 _CHAT_HUD_TOP = 0.84
 # The right commander portrait strip can resemble small material cards.
 _FORGE_MATERIAL_SCAN_AREA = (0.072, 0.143, 0.90, 0.892)
+
+
+def run_event_pumpkin(
+    game: GameInterface, detector: ScreenDetector, *, log: Callable[[str], None],
+) -> bool:
+    """Scan one City frame and return whether the check completed."""
+    screenshot = None
+    try:
+        screenshot = game.screenshot()
+        screen = detector.detect(screenshot, read_account=False, resource_details=frozenset())
+        if screen.state is not ScreenState.CITY:
+            raise RuntimeError(f"Expected City, found {screen.state.value}")
+        hit = locate_event_pumpkin(screenshot)
+        if hit is None:
+            log("[Event Pumpkin] Skipped: pumpkin not visible")
+            return True
+        game.click(hit.bounds, screenshot)
+    except (OSError, RuntimeError, ValueError, cv2.error) as exc:
+        log(f"[Event Pumpkin] Check failed: {exc}")
+        report_failure(game, "event pumpkin", screenshot=screenshot, reason=str(exc), log=log)
+        return False
+    log(f"[Event Pumpkin] Tapped visible marker (match={hit.confidence:.3f})")
+    return True
 
 
 def prepare_city_zoom(game: GameInterface, log: Callable[[str], None]) -> None:
