@@ -132,6 +132,8 @@ class TestMasterController(unittest.TestCase):
              patch.object(ROKAutomationApp, "_spawn_process", return_value=MagicMock()) as spawn, \
              patch.object(ROKAutomationApp, "_run_subprocess_worker"):
             self.master.start()
+            for controller in self.master.controllers.values():
+                self.assertEqual(controller.workspace.select(), str(controller.live_log_view))
             self.master.options["opt_forge_material"].set("Wood")
             self.master.options["opt_event_pumpkin"].set(False)
             self.master.options["opt_cuda_ocr"].set(False)

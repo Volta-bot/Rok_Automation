@@ -21,9 +21,9 @@ Both controllers use the same Tkinter styling, while workers persist separate JS
 
 ### Keep monitoring visible and put configuration in a dedicated view
 
-Use dark violet surfaces with a stronger violet-to-pink fade on Start and the header accent. Match the new ROKauto monogram in the window header and Windows application icon. Add rounded controls and tinted resource tiles with consistent line icons and visible labels. Preserve clear keyboard focus and check Start text contrast across the full fade. [Geist colors](https://vercel.com/geist/colors) · [Tremor Dashboard](https://dashboard.tremor.so/details)
+Use near-black violet surfaces, bright resource accents, and a saturated violet-to-pink fade on Start and the header accent. Match the ROKauto monogram in the window header and Windows application icon. Use the native black caption with white text on supported Windows versions. Use rounded controls and tinted resource tiles with consistent line icons and visible labels. Preserve clear keyboard focus and check Start text contrast across the full fade. [Geist colors](https://vercel.com/geist/colors) · [Tremor Dashboard](https://dashboard.tremor.so/details)
 
-Place the Single Controller's persistent run toolbar and dashboard above a workspace that opens to Live Log. Put farming options, quick farming scopes, and signed-in accounts in Automation Options. Place the Master Controller's dashboard above a workspace that opens to the instance list with startup status. Put shared controls in Launch Options and keep Start visible in both views. The dedicated views let the log and instance list use most of the available height.
+Place the Single Controller's persistent run toolbar and dashboard above its workspace. A directly opened Single Controller begins in Automation Options, which contains farming options, quick farming scopes, and signed-in accounts. Starting automation selects Live Log. Master-opened Single Controllers begin in Live Log. Place the Master Controller's dashboard above a workspace that opens to the instance list with startup status. Put shared controls in Launch Options and keep Start visible in both views.
 
 ### Record confirmed marches once in a shared local database
 

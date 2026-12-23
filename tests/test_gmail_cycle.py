@@ -70,6 +70,8 @@ class GmailCycleTests(unittest.TestCase):
         app._session_targets = []
         app._dashboard_targets = []
         app.resource_dashboard = MagicMock()
+        app.workspace = MagicMock()
+        app.live_log_view = MagicMock()
         app.log = MagicMock()
         app.log_info = MagicMock()
         app._start_worker = MagicMock()

@@ -34,11 +34,13 @@ Start MuMu and open the game, then launch `run_gui.vbs` or `run_gui.bat`. Select
 
 Click **Help** in the header, or press **F1**, to open the in-app guide. It covers setup, run controls, account rotation, optional tasks, diagnostics, and less obvious actions such as the Gmail-only cycle and the idle Skip tests.
 
+The Single Controller opens to **Automation Options**. **Start automation** switches to **Live Log** so you can follow startup and farming.
+
 ### Master Controller
 
 Double-click `run_master.bat` to start several instances from one window. All discovered MuMu instances are checked initially. Uncheck any you want to skip in **Instances**, adjust the shared settings in **Launch Options**, then click **Start selected**. The master opens the selected emulators as needed, waits for Android, opens Rise of Kingdoms, and starts automation in a separate Single Controller for each instance.
 
-Each Single Controller has its own controls, account list, and console. You can close the master while its Single Controllers keep running. When Rise of Kingdoms is installed in both editions, startup opens the Vietnamese Gamota edition.
+Each Single Controller opened by Master starts on **Live Log** and has its own controls and account list. You can close the master while its Single Controllers keep running. When Rise of Kingdoms is installed in both editions, startup opens the Vietnamese Gamota edition.
 
 ### Farming dashboard
 

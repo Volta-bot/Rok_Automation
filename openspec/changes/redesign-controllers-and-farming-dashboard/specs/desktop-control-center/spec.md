@@ -4,13 +4,18 @@
 
 ### Requirement: Present a dedicated monitoring workspace
 
-The Single Controller SHALL use a dark violet desktop theme with violet-to-pink accents, rounded surfaces, labeled icons, a persistent run toolbar, a default Live Log view, and a dedicated Automation Options view. The interface SHALL convey status with readable text and support keyboard navigation between views and controls.
+The Single Controller SHALL use dark surfaces with bright violet-to-pink accents, rounded surfaces, labeled icons, and a persistent run toolbar. It SHALL open to Automation Options when launched directly and to Live Log when opened by Master. The interface SHALL convey status with readable text and support keyboard navigation between views and controls.
 
-#### Scenario: The user opens the Single Controller
+#### Scenario: The user opens the Single Controller directly
 
-- **WHEN** the user opens the Single Controller
-- **THEN** emulator selection and connection status, Start, Pause or Resume, and Stop are visible alongside the live log and farming dashboard
+- **WHEN** the user opens the Single Controller directly
+- **THEN** Automation Options is selected and emulator status, run controls, and the farming dashboard are visible
 - **AND** Help and Settings remain accessible from the header
+
+#### Scenario: The user starts automation or launches from Master
+
+- **WHEN** the user invokes Start in Single Controller or Master opens a Single Controller to start farming
+- **THEN** Single Controller selects Live Log so startup output is visible
 
 #### Scenario: The user configures a run
 

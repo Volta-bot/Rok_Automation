@@ -236,6 +236,7 @@ def build_settings_button(
         style.map(
             "Settings.TCheckbutton", background=[("active", ModernColors.BG_CARD)],
             indicatorbackground=[("selected", ModernColors.ACCENT_BLUE_HOVER)],
+            indicatorforeground=[("selected", ModernColors.ACTION_TEXT)],
             foreground=[("disabled", ModernColors.TEXT_MUTED)],
         )
         style.configure(
@@ -505,12 +506,12 @@ class ROKAutomationApp:
         self.workspace = ttk.Notebook(shell, style="Workspace.TNotebook")
         self.workspace.pack(fill=tk.BOTH, expand=True)
         self.workspace.enable_traversal()
-        live_log = ttk.Frame(self.workspace, style="Dark.TFrame", padding=(0, 6, 0, 0))
+        self.live_log_view = ttk.Frame(self.workspace, style="Dark.TFrame", padding=(0, 6, 0, 0))
         add_workspace_tab(
-            self.workspace, live_log, text="Live Log",
+            self.workspace, self.live_log_view, text="Live Log",
             image=icon_image(self.workspace, "log", ModernColors.ACCENT_PURPLE),
         )
-        self._build_console(live_log)
+        self._build_console(self.live_log_view)
         self.options_view = ttk.Frame(self.workspace, style="Card.TFrame")
         add_workspace_tab(
             self.workspace, self.options_view, text="Automation Options",
@@ -518,6 +519,7 @@ class ROKAutomationApp:
         )
         round_corners(self.options_view, round(10 * self.display_scale))
         self._build_options_view(self.options_view)
+        self.workspace.select(self.options_view if self._bound_instance is None else self.live_log_view)
 
     def _build_options_view(self, parent: ttk.Frame) -> None:
         canvas = tk.Canvas(parent, bg=ModernColors.BG_CARD, highlightthickness=0, yscrollincrement=20)
@@ -916,10 +918,10 @@ class ROKAutomationApp:
             text="Add",
             font=("Segoe UI", 9, "bold"),
             bg=ModernColors.ACCENT_BLUE,
-            fg="#ffffff",
+            fg=ModernColors.ACTION_TEXT,
             activebackground=ModernColors.ACCENT_BLUE_HOVER,
-            activeforeground="#ffffff",
-            disabledforeground="#aeb6c4",
+            activeforeground=ModernColors.ACTION_TEXT,
+            disabledforeground=ModernColors.BG_FOCUS,
             bd=0,
             relief=tk.FLAT,
             cursor="hand2",
@@ -1806,6 +1808,7 @@ class ROKAutomationApp:
     @error_screenshot_run()
     def start_automation(self, scope: str = "all") -> None:
         """Compile selected options and launch the automation worker subprocess."""
+        self.workspace.select(self.live_log_view)
         if self._is_running:
             self.log_warning("Automation is already running.")
             return

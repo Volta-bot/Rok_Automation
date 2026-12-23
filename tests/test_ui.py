@@ -218,6 +218,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertFalse(self.app.opt_alliance.get())
 
         self.assertFalse(self.app._is_running)
+        self.assertEqual(self.app.workspace.select(), str(self.app.options_view))
         self.assertEqual(str(self.app.btn_start.cget("state")), tk.NORMAL)
         self.assertEqual(str(self.app.btn_stop.cget("state")), tk.DISABLED)
 
@@ -572,8 +573,10 @@ class TestROKAutomationApp(unittest.TestCase):
         )
         for button, no_gmail_switch, current_rok_only in cases:
             with self.subTest(button=button.cget("text")), patch.object(self.app, "_start_worker") as start:
+                self.app.workspace.select(self.app.options_view)
                 button.invoke()
                 command = start.call_args.args[0]
+                self.assertEqual(self.app.workspace.select(), str(self.app.live_log_view))
             self.assertIn("--farm", command)
             self.assertEqual(command[command.index("--resource-override") + 1], "wood")
             self.assertEqual("--no-switch-gmail" in command, no_gmail_switch)
