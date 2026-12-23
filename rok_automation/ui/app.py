@@ -88,7 +88,9 @@ from rok_automation.ui.help_topics import HELP_TOPICS
 from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.rounded import round_corners
-from rok_automation.ui.theme import ModernColors, add_header_accent, configure_workspace_styles, style_primary_button
+from rok_automation.ui.theme import (
+    ModernColors, add_header_accent, add_workspace_tab, configure_workspace_styles, style_primary_button,
+)
 
 
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
@@ -504,14 +506,14 @@ class ROKAutomationApp:
         self.workspace.pack(fill=tk.BOTH, expand=True)
         self.workspace.enable_traversal()
         live_log = ttk.Frame(self.workspace, style="Dark.TFrame", padding=(0, 6, 0, 0))
-        self.workspace.add(
-            live_log, text="Live Log", underline=0, compound=tk.LEFT,
+        add_workspace_tab(
+            self.workspace, live_log, text="Live Log",
             image=icon_image(self.workspace, "log", ModernColors.ACCENT_PURPLE),
         )
         self._build_console(live_log)
         self.options_view = ttk.Frame(self.workspace, style="Card.TFrame")
-        self.workspace.add(
-            self.options_view, text="Automation Options", underline=0, compound=tk.LEFT,
+        add_workspace_tab(
+            self.workspace, self.options_view, text="Automation Options",
             image=icon_image(self.workspace, "options", ModernColors.ACCENT_PURPLE),
         )
         round_corners(self.options_view, round(10 * self.display_scale))
@@ -731,13 +733,11 @@ class ROKAutomationApp:
             btn_box, text="Pause", style="Workspace.TButton", state=tk.DISABLED, command=self.toggle_pause,
         )
         self.btn_pause.grid(row=0, column=1, sticky="ew", padx=(0, 8))
-        round_corners(self.btn_pause, round(7 * self.display_scale))
         set_button_icon(self.btn_pause, "pause", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
         self.btn_stop = ttk.Button(
             btn_box, text="Stop", style="Stop.TButton", state=tk.DISABLED, command=self.stop_automation,
         )
         self.btn_stop.grid(row=0, column=2, sticky="ew", padx=(0, 8))
-        round_corners(self.btn_stop, round(7 * self.display_scale))
         set_button_icon(self.btn_stop, "stop", ModernColors.ACCENT_RED, ModernColors.TEXT_MUTED)
 
     def _build_farming_options(self, parent: tk.Widget) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from itertools import count
+from math import hypot
 from tkinter import ttk
 
 from rok_automation.ui.rounded import round_corners
@@ -19,6 +20,7 @@ class ModernColors:
     BG_CARD_LIGHT = "#2e263c"
     BG_BORDER = "#493953"
     BG_CONSOLE = "#15111f"
+    BG_FOCUS = "#503866"
 
     TEXT_PRIMARY = "#f3f4f6"
     TEXT_SECONDARY = "#b5bdcc"
@@ -117,6 +119,36 @@ def style_primary_button(button: ttk.Button, radius: int) -> None:
     round_corners(button, radius)
 
 
+def add_workspace_tab(notebook: ttk.Notebook, pane: tk.Misc, *, text: str, image: tk.PhotoImage) -> None:
+    """Keep the Alt mnemonic available without underlining the tab label."""
+    notebook.add(pane, text=text, image=image, compound=tk.LEFT)
+
+    def activate(_event: tk.Event) -> str:
+        notebook.select(pane)
+        notebook.focus_set()
+        return "break"
+
+    notebook.winfo_toplevel().bind(f"<Alt-Key-{text[0].lower()}>", activate, add=True)
+
+
+def _rounded_button_fill(owner: tk.Misc, color: str, radius: int) -> tk.PhotoImage:
+    background, foreground = (
+        tuple(int(value[i:i + 2], 16) for i in (1, 3, 5)) for value in (ModernColors.BG_CARD, color)
+    )
+    size = radius * 2 + 1
+    rows = []
+    for y in range(size):
+        pixels = []
+        for x in range(size):
+            coverage = min(1, max(0, radius + 1 - hypot(x - radius, y - radius)))
+            rgb = (round(base + coverage * (fill - base)) for base, fill in zip(background, foreground))
+            pixels.append("#" + "".join(f"{channel:02x}" for channel in rgb))
+        rows.append("{" + " ".join(pixels) + "}")
+    image = tk.PhotoImage(master=owner, width=size, height=size)
+    image.put(" ".join(rows))
+    return image
+
+
 def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
     colors = ModernColors
     style.configure(
@@ -126,31 +158,22 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
     style.configure(
         "Workspace.TNotebook.Tab", background=colors.BG_DARK, foreground=colors.TEXT_SECONDARY,
         bordercolor=colors.BG_DARK, lightcolor=colors.BG_DARK, darkcolor=colors.BG_DARK,
-        focuscolor=colors.ACCENT_PURPLE, font=("Segoe UI", 10, "bold"), padding=(13, 7),
+        font=("Segoe UI", 10, "bold"), padding=(13, 7),
     )
+    style.layout("Workspace.TNotebook.Tab", [("Notebook.tab", {"sticky": "nswe", "children": [
+        ("Notebook.padding", {"sticky": "nswe", "children": [("Notebook.label", {"sticky": ""})]}),
+    ]})])
     style.map(
         "Workspace.TNotebook.Tab",
-        background=[("selected", colors.BG_CARD_LIGHT), ("active", colors.BG_CARD)],
+        background=[("selected", "focus", colors.BG_FOCUS), ("selected", colors.BG_CARD_LIGHT), ("active", colors.BG_CARD)],
         foreground=[("selected", colors.ACCENT_PURPLE)],
-        lightcolor=[("selected", colors.BG_CARD_LIGHT), ("!selected", colors.BG_DARK)],
+        lightcolor=[("selected", "focus", colors.BG_FOCUS), ("selected", colors.BG_CARD_LIGHT), ("!selected", colors.BG_DARK)],
         padding=[("selected", (13, 7))],
     )
-    style.configure(
-        "Workspace.TButton", background=colors.BG_CARD_LIGHT,
-        foreground=colors.TEXT_PRIMARY, bordercolor=colors.BG_BORDER,
-        lightcolor=colors.BG_CARD_LIGHT, darkcolor=colors.BG_CARD_LIGHT,
-        focuscolor=colors.ACCENT_PURPLE, padding=(10, 4),
-    )
-    style.map("Workspace.TButton", background=[("active", colors.BG_BORDER)], foreground=[("disabled", colors.TEXT_MUTED)])
-    style.configure(
-        "Stop.TButton", background=colors.BG_DANGER, foreground=colors.ACCENT_RED,
-        bordercolor=colors.BG_BORDER, lightcolor=colors.BG_DANGER, darkcolor=colors.BG_DANGER,
-        focuscolor=colors.ACCENT_PURPLE, padding=(10, 4),
-    )
-    style.map(
-        "Stop.TButton", background=[("disabled", colors.BG_CARD_LIGHT), ("active", colors.BG_DANGER_HOVER)],
-        foreground=[("disabled", colors.TEXT_MUTED)],
-    )
+    style.configure("Workspace.TButton", foreground=colors.TEXT_PRIMARY, padding=(10, 4))
+    style.configure("Stop.TButton", foreground=colors.ACCENT_RED, padding=(10, 4))
+    for name in ("Workspace.TButton", "Stop.TButton"):
+        style.map(name, foreground=[("disabled", colors.TEXT_MUTED)])
     if "Workspace.trough" not in style.element_names():
         # Keep the images alive for all windows sharing the Tk interpreter.
         owner = root._root()
@@ -163,6 +186,23 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
         style.layout("Workspace.Vertical.TScrollbar", [("Workspace.trough", {"sticky": "ns", "children": [
             ("Workspace.thumb", {"sticky": "nswe", "expand": 1}),
         ]})])
+        radius = 7
+        fills = {color: _rounded_button_fill(owner, color, radius) for color in (
+            colors.BG_CARD_LIGHT, colors.BG_BORDER, colors.BG_FOCUS, colors.BG_DANGER, colors.BG_DANGER_HOVER,
+        )}
+        owner._rokauto_button_fills = fills
+        for name, normal, active in (
+            ("Workspace", colors.BG_CARD_LIGHT, colors.BG_BORDER),
+            ("Stop", colors.BG_DANGER, colors.BG_DANGER_HOVER),
+        ):
+            element = f"{name}.surface"
+            style.element_create(
+                element, "image", fills[normal], ("disabled", fills[colors.BG_CARD_LIGHT]),
+                ("focus", fills[colors.BG_FOCUS]), ("active", fills[active]), border=radius, sticky="nsew",
+            )
+            style.layout(f"{name}.TButton", [(element, {"sticky": "nsew", "children": [
+                ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]}),
+            ]})])
     style.configure(
         "Start.TButton", font=("Segoe UI", 11, "bold"), foreground=colors.ACTION_TEXT,
         focuscolor=colors.ACTION_TEXT, anchor="center", padding=(16, 7),

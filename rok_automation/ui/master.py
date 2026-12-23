@@ -31,7 +31,7 @@ from rok_automation.ui.branding import add_window_brand
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.rounded import round_corners
-from rok_automation.ui.theme import ModernColors as Colors, add_header_accent, style_primary_button
+from rok_automation.ui.theme import ModernColors as Colors, add_header_accent, add_workspace_tab, style_primary_button
 
 
 @dataclass
@@ -90,15 +90,15 @@ class MasterController:
         self.workspace.pack(fill=tk.BOTH, expand=True)
         self.workspace.enable_traversal()
         instances = ttk.Frame(self.workspace, style="Card.TFrame", padding=12)
-        self.workspace.add(
-            instances, text="Instances", underline=0, compound=tk.LEFT,
+        add_workspace_tab(
+            self.workspace, instances, text="Instances",
             image=icon_image(self.workspace, "instances", Colors.ACCENT_PURPLE),
         )
         round_corners(instances, round(10 * self.display_scale))
         self._build_instances(instances)
         self.options_view = ttk.Frame(self.workspace, style="Card.TFrame", padding=12)
-        self.workspace.add(
-            self.options_view, text="Launch Options", underline=0, compound=tk.LEFT,
+        add_workspace_tab(
+            self.workspace, self.options_view, text="Launch Options",
             image=icon_image(self.workspace, "options", Colors.ACCENT_PURPLE),
         )
         round_corners(self.options_view, round(10 * self.display_scale))
@@ -109,7 +109,6 @@ class MasterController:
         header.pack(fill=tk.X)
         ttk.Label(header, text="MuMu instances", style="CardTitle.TLabel").pack(side=tk.LEFT)
         self.refresh_button = ttk.Button(header, text="Refresh", style="Workspace.TButton", command=self.refresh)
-        round_corners(self.refresh_button, round(7 * self.display_scale))
         set_button_icon(self.refresh_button, "refresh", Colors.ACCENT_PURPLE, Colors.TEXT_MUTED)
         self.refresh_button.pack(side=tk.RIGHT)
 
