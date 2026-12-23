@@ -10,13 +10,13 @@ Keep the preset snapshot tied to the existing farming variables and reuse the cu
 
 ## Decisions
 
-### Add one preset row to the Automation Options grid
+### Share the preset row across both controllers
 
-Place the preset row across all three grid columns above both panels. Use the existing dark, read-only combobox and button styles. Let the name field resize within the row and verify the action labels at supported display scales. Bind `<<ComboboxSelected>>` to apply the chosen snapshot. Use name dialogs for **Save as New** and **Rename**. **Overwrite** acts on the selected preset. Keep the selection in the current window so edits can be saved back to it. Switching names replaces the form values, and saving or renaming updates the selected name without replaying those values into the form.
+Place the preset row across all three grid columns above both panels in Automation Options and Launch Options. Use the same dark combobox, buttons, divider, and name dialogs in both controllers. Let the name field resize and let Master use the button labels' natural widths to fit its compact layout. Bind `<<ComboboxSelected>>` to apply the snapshot in the current window. Keep the selection in that window so edits can be saved back to it. Saving and renaming update the selected name without replaying its saved values into the form.
 
 ### Derive a snapshot from the farming controls
 
-Use the keys in `CORE_FARMING_OPTIONS` and `ADDITIONAL_FARMING_OPTIONS` plus the two choice variables. Validate booleans and supported dropdown choices before applying any saved value. Set all snapshot variables first, then refresh the signed-in account display once when farming or rotation options changed. Reuse the existing per-instance option writers for changed live settings. Resolve the forge toggle and material together into one worker update, keeping the startup forge preference separate. Use the existing start path for start-only flags and for applying settings when a worker starts. Leave Master startup's options snapshot as the initial form in windows it opens.
+Use the keys in `CORE_FARMING_OPTIONS` and `ADDITIONAL_FARMING_OPTIONS` plus the two choice variables. Validate booleans and supported dropdown choices before applying any saved value. Set all snapshot variables first. In Single Controller, refresh the signed-in account display once when farming or rotation options changed and reuse the existing per-instance writers for changed live settings. Resolve the forge toggle and material together into one worker update, keeping the startup forge preference separate. In Master, applying a preset edits the launch form. Start selected takes its usual launch snapshot and copies the form into each selected idle Single Controller, clearing the child's preset selection when replacing its form.
 
 ### Keep a shared library in local application state
 

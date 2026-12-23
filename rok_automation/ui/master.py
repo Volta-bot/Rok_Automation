@@ -25,9 +25,11 @@ from rok_automation.ui.app import (
     build_resource_override_dropdown,
     build_settings_button,
     create_farming_options,
+    create_farming_preset_store,
     hide_console_window,
 )
 from rok_automation.ui.branding import add_window_brand
+from rok_automation.ui.preset_controls import FarmingPresetControls
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.rounded import round_corners
@@ -133,8 +135,13 @@ class MasterController:
 
     def _build_options(self, options: ttk.Frame) -> None:
         options.columnconfigure((0, 2), weight=1)
+        self.preset_controls = FarmingPresetControls(
+            options, create_farming_preset_store(), self.options,
+            warn=lambda message: self.status.configure(text=message), compact=True,
+        )
+        self.preset_controls.grid(row=0, column=0, columnspan=3, sticky="ew")
         tk.Frame(options, width=1, bg=Colors.BG_BORDER).grid(
-            row=0, column=1, sticky="ns", padx=14,
+            row=1, column=1, sticky="ns", padx=14,
         )
         groups = (
             ("Core Farming Options", CORE_FARMING_OPTIONS),
@@ -142,7 +149,7 @@ class MasterController:
         )
         for column, (title, group) in enumerate(groups):
             panel = ttk.Frame(options, style="Card.TFrame")
-            panel.grid(row=0, column=column * 2, sticky="nw")
+            panel.grid(row=1, column=column * 2, sticky="nw")
             ttk.Label(panel, text=title, style="CardTitle.TLabel").pack(anchor="w", pady=(0, 5))
             for name, label, _ in group:
                 row = ttk.Frame(panel, style="Card.TFrame")
@@ -309,6 +316,7 @@ class MasterController:
 
         for name, value in options.items():
             controller.farming_options[name].set(value)
+        controller.preset_controls.clear_selection()
         if not controller._acquire_instance_lock():
             self._show_status(index, "Instance busy or lock unavailable", error=True)
             controller.root.deiconify()

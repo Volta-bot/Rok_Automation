@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import font as tkfont
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -83,10 +83,11 @@ from rok_automation.logic.resource_selector import (
     calculate_farmed_resources,
     format_resource_amount,
 )
-from rok_automation.ui.branding import add_window_brand, brand_window
-from rok_automation.ui.farming_presets import FarmingPreset, FarmingPresetStore
+from rok_automation.ui.branding import add_window_brand
+from rok_automation.ui.farming_presets import FarmingPresetStore
 from rok_automation.ui.help_topics import HELP_TOPICS
 from rok_automation.ui.icons import icon_image, set_button_icon
+from rok_automation.ui.preset_controls import FarmingPresetControls
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.rounded import round_corners
 from rok_automation.ui.theme import (
@@ -125,6 +126,10 @@ FARMING_PRESET_CHOICES = {
 }
 
 
+def create_farming_preset_store() -> FarmingPresetStore:
+    return FarmingPresetStore(FARMING_PRESETS_PATH, FARMING_OPTION_LABELS, FARMING_PRESET_CHOICES)
+
+
 def _load_forge_preference() -> str:
     try:
         material = FORGE_PREFERENCE_PATH.read_text(encoding="utf-8").strip()
@@ -161,41 +166,6 @@ def build_resource_override_dropdown(parent: tk.Misc, choice: tk.Variable) -> tt
         values=RESOURCE_OVERRIDE_CHOICES,
         state="readonly", width=8, style="Dark.TCombobox", font=BODY_FONT,
     )
-
-
-class _PresetNameDialog(simpledialog.Dialog):
-    def __init__(
-        self, parent: tk.Misc, title: str, confirm_label: str, *, initial_name: str = "",
-    ) -> None:
-        self._confirm_label = confirm_label
-        self._initial_name = initial_name
-        self.result: str | None
-        super().__init__(parent, title)
-
-    def body(self, master: tk.Frame) -> ttk.Entry:
-        brand_window(self)
-        self.configure(bg=ModernColors.BG_CARD)
-        self.resizable(False, False)
-        master.configure(bg=ModernColors.BG_CARD, padx=13, pady=11)
-        ttk.Label(master, text="Preset name", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 6))
-        self.entry = ttk.Entry(master, width=30, font=BODY_FONT, style="Dark.TEntry")
-        self.entry.pack(fill=tk.X)
-        self.entry.insert(0, self._initial_name)
-        self.entry.selection_range(0, tk.END)
-        return self.entry
-
-    def buttonbox(self) -> None:
-        actions = ttk.Frame(self, style="Card.TFrame", padding=(18, 0, 18, 16))
-        actions.pack(fill=tk.X)
-        confirm = ttk.Button(actions, text=self._confirm_label, style="Workspace.TButton", command=self.ok)
-        cancel = ttk.Button(actions, text="Cancel", style="Workspace.TButton", command=self.cancel)
-        cancel.pack(side=tk.RIGHT)
-        confirm.pack(side=tk.RIGHT, padx=(0, 8))
-        self.bind("<Return>", self.ok)
-        self.bind("<Escape>", self.cancel)
-
-    def apply(self) -> None:
-        self.result = self.entry.get()
 
 
 def hide_console_window() -> None:
@@ -419,8 +389,6 @@ class ROKAutomationApp:
 
         # Options state
         self.farming_options = create_farming_options(root)
-        self._preset_store = FarmingPresetStore(FARMING_PRESETS_PATH, FARMING_OPTION_LABELS, FARMING_PRESET_CHOICES)
-        self._selected_preset = ""
         for option, variable in self.farming_options.items():
             setattr(self, option, variable)
         self.gmail_account_entry = tk.StringVar(root)
@@ -577,16 +545,7 @@ class ROKAutomationApp:
         self._build_options_view(self.options_view)
         self.workspace.select(self.options_view if self._bound_instance is None else self.live_log_view)
 
-    def _capture_farming_preset(self) -> FarmingPreset:
-        return {
-            name: self.farming_options[name].get()
-            for name in (*FARMING_OPTION_LABELS, *FARMING_PRESET_CHOICES)
-        }
-
-    def _apply_farming_preset(self, preset: FarmingPreset) -> None:
-        changed = {name for name, value in preset.items() if self.farming_options[name].get() != value}
-        for name, value in preset.items():
-            self.farming_options[name].set(value)
+    def _sync_applied_farming_options(self, changed: set[str]) -> None:
         if changed & {"opt_farm", "opt_switch_gmail", "opt_switch_rok"}:
             self.refresh_signed_in_accounts()
         if "opt_alliance_resource" in changed:
@@ -601,118 +560,18 @@ class ROKAutomationApp:
         content = scrollable_workspace(parent, padding=14)
         content.columnconfigure(0, weight=3)
         content.columnconfigure(2, weight=2)
-        self._build_farming_preset_row(content)
-        tk.Frame(content, height=1, bg=ModernColors.BG_BORDER).grid(
-            row=1, column=0, columnspan=3, sticky="ew", pady=7,
+        self.preset_controls = FarmingPresetControls(
+            content, create_farming_preset_store(), self.farming_options,
+            warn=self.log_warning, on_apply=self._sync_applied_farming_options,
         )
+        self.preset_controls.grid(row=0, column=0, columnspan=3, sticky="ew")
         core = ttk.Frame(content, style="Card.TFrame")
-        core.grid(row=2, column=0, sticky="nsew", padx=(0, 14))
-        tk.Frame(content, width=1, bg=ModernColors.BG_BORDER).grid(row=2, column=1, sticky="ns")
+        core.grid(row=1, column=0, sticky="nsew", padx=(0, 14))
+        tk.Frame(content, width=1, bg=ModernColors.BG_BORDER).grid(row=1, column=1, sticky="ns")
         additional = ttk.Frame(content, style="Card.TFrame")
-        additional.grid(row=2, column=2, sticky="nsew", padx=(14, 0))
+        additional.grid(row=1, column=2, sticky="nsew", padx=(14, 0))
         self._build_farming_options(core)
         self._build_optional_options_card(additional)
-
-    def _build_farming_preset_row(self, parent: ttk.Frame) -> None:
-        row = ttk.Frame(parent, style="Card.TFrame")
-        row.grid(row=0, column=0, columnspan=3, sticky="ew")
-        row.columnconfigure(1, weight=1)
-        ttk.Label(row, text="Settings Preset", style="CardTitle.TLabel").grid(row=0, column=0, padx=(0, 10))
-        # Tk creates the dropdown list separately from the combobox field.
-        row.option_add("*farming_preset*Listbox.font", BODY_FONT)
-        row.option_add("*farming_preset*Listbox.background", ModernColors.BG_CARD_LIGHT)
-        row.option_add("*farming_preset*Listbox.foreground", ModernColors.TEXT_PRIMARY)
-        row.option_add("*farming_preset*Listbox.selectBackground", ModernColors.BG_FOCUS)
-        row.option_add("*farming_preset*Listbox.selectForeground", ModernColors.TEXT_PRIMARY)
-        self.preset_selector = ttk.Combobox(
-            row, name="farming_preset", state="readonly", style="Preset.Dark.TCombobox", font=BODY_FONT, width=22,
-            postcommand=self._refresh_preset_choices,
-        )
-        self.preset_selector.grid(row=0, column=1, sticky="nsew")
-        self.preset_selector.bind("<<ComboboxSelected>>", self._select_farming_preset)
-
-        self.btn_save_new_preset = ttk.Button(
-            row, text="Save as New", style="Workspace.TButton",
-            command=lambda: self._save_farming_preset(as_new=True),
-        )
-        self.btn_overwrite_preset = ttk.Button(
-            row, text="Overwrite", style="Workspace.TButton", command=self._save_farming_preset,
-        )
-        self.btn_rename_preset = ttk.Button(
-            row, text="Rename", style="Workspace.TButton", command=self._rename_farming_preset,
-        )
-        for column, button in enumerate(
-            (self.btn_save_new_preset, self.btn_overwrite_preset, self.btn_rename_preset), start=2,
-        ):
-            button.grid(row=0, column=column, padx=(6, 0))
-        self._show_selected_preset("")
-        self._refresh_preset_choices()
-
-    def _show_selected_preset(self, name: str) -> None:
-        self._selected_preset = name
-        self.preset_selector.set(name)
-        state = tk.NORMAL if name else tk.DISABLED
-        self.btn_overwrite_preset.configure(state=state)
-        self.btn_rename_preset.configure(state=state)
-
-    def _refresh_preset_choices(self) -> None:
-        try:
-            presets = self._preset_store.read()
-        except (OSError, ValueError) as exc:
-            self.log_warning(f"Could not read settings presets. {exc}")
-            return
-        self.preset_selector.configure(values=sorted(presets, key=str.casefold))
-        if self._selected_preset and self._selected_preset not in presets:
-            self._show_selected_preset("")
-
-    def _select_farming_preset(self, _event: object = None) -> None:
-        name = self.preset_selector.get()
-        try:
-            preset = self._preset_store.read().get(name)
-            if preset is None:
-                raise ValueError(f'The preset "{name}" is no longer available.')
-        except (OSError, ValueError) as exc:
-            self.preset_selector.set(self._selected_preset)
-            messagebox.showerror("Settings Preset", str(exc), parent=self.root)
-            return
-        self._apply_farming_preset(preset)
-        self._show_selected_preset(name)
-
-    def _save_farming_preset(self, *, as_new: bool = False) -> None:
-        name = self._selected_preset
-        if as_new:
-            name = _PresetNameDialog(self.root, "Save as New", "Save").result
-            if name is None:
-                return
-        elif not name:
-            return
-
-        try:
-            preset = self._capture_farming_preset()
-            if as_new:
-                name = self._preset_store.create(name, preset)
-            else:
-                self._preset_store.overwrite(name, preset)
-        except (OSError, ValueError) as exc:
-            messagebox.showerror("Settings Preset", str(exc), parent=self.root)
-            return
-        self._show_selected_preset(name)
-        self._refresh_preset_choices()
-
-    def _rename_farming_preset(self) -> None:
-        name = self._selected_preset
-        if not name:
-            return
-        new_name = _PresetNameDialog(self.root, "Rename Preset", "Rename", initial_name=name).result
-        if new_name is None:
-            return
-        try:
-            new_name = self._preset_store.rename(name, new_name)
-        except (OSError, ValueError) as exc:
-            messagebox.showerror("Settings Preset", str(exc), parent=self.root)
-            return
-        self._show_selected_preset(new_name)
-        self._refresh_preset_choices()
 
     def _build_header(self, parent: tk.Widget) -> None:
         """Build top application header with title and emulator status."""
@@ -1199,7 +1058,7 @@ class ROKAutomationApp:
 
     def _bind_instance(self, instance: EmulatorInstance) -> None:
         self._instance_index = instance.index
-        if not self._selected_preset:
+        if not self.preset_controls.selected_name:
             self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
             self.opt_event_pumpkin.set(event_pumpkin_enabled(self._state_path(EVENT_PUMPKIN_FLAG_FILENAME)))
         self.opt_error_png.set(error_png_enabled(self._state_path(ERROR_PNG_FLAG_FILENAME)))

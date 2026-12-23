@@ -25,7 +25,8 @@ from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.runtime import CUDA_OCR_ENV
-from rok_automation.ui.app import ModernColors, ROKAutomationApp, _PresetNameDialog, create_farming_options
+from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
+from rok_automation.ui.preset_controls import _PresetNameDialog
 from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 
@@ -236,17 +237,17 @@ class TestROKAutomationApp(unittest.TestCase):
         app.opt_auto_forge.set(False)
         app.opt_forge_material.set("Bone")
 
-        snapshot = app._capture_farming_preset()
+        snapshot = app.preset_controls.capture()
         self.assertEqual(snapshot.keys(), app.farming_options.keys() - {"opt_error_png", "opt_cuda_ocr"})
-        app._preset_store.create("Daily", snapshot)
+        app.preset_controls.store.create("Daily", snapshot)
 
         app.opt_error_png.set(True)
         app.opt_cuda_ocr.set(True)
         app.opt_override_resource_choice.set("Gold")
         app.opt_forge_material.set("Iron")
-        app._apply_farming_preset(app._preset_store.read()["Daily"])
+        app.preset_controls._apply(app.preset_controls.store.read()["Daily"])
 
-        self.assertEqual(app._capture_farming_preset(), snapshot)
+        self.assertEqual(app.preset_controls.capture(), snapshot)
         self.assertEqual(app.opt_override_resource_choice.get(), "Wood")
         self.assertEqual(app.opt_forge_material.get(), "Bone")
         self.assertTrue(app.opt_error_png.get())
@@ -254,31 +255,31 @@ class TestROKAutomationApp(unittest.TestCase):
 
     def test_preset_controls_save_switch_overwrite_and_rename(self) -> None:
         app = self.app
-        selector = app.preset_selector
+        selector = app.preset_controls.selector
         self.assertEqual(str(selector.cget("state")), "readonly")
         self.assertEqual(selector.get(), "")
-        self.assertTrue(app.btn_overwrite_preset.instate(["disabled"]))
-        self.assertTrue(app.btn_rename_preset.instate(["disabled"]))
+        self.assertTrue(app.preset_controls.overwrite_button.instate(["disabled"]))
+        self.assertTrue(app.preset_controls.rename_button.instate(["disabled"]))
 
-        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result="City")):
-            app.btn_save_new_preset.invoke()
+        with patch("rok_automation.ui.preset_controls._PresetNameDialog", return_value=SimpleNamespace(result="City")):
+            app.preset_controls.save_new_button.invoke()
         app.opt_daily_reward.set(True)
         app.opt_forge_material.set("Bone")
-        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result="Daily")):
-            app.btn_save_new_preset.invoke()
+        with patch("rok_automation.ui.preset_controls._PresetNameDialog", return_value=SimpleNamespace(result="Daily")):
+            app.preset_controls.save_new_button.invoke()
         self.assertEqual(selector.get(), "Daily")
         self.assertEqual(tuple(selector.cget("values")), ("City", "Daily"))
 
         selector.current(0)
         selector.event_generate("<<ComboboxSelected>>")
         self.assertFalse(app.opt_daily_reward.get())
-        self.assertFalse(app.btn_overwrite_preset.instate(["disabled"]))
+        self.assertFalse(app.preset_controls.overwrite_button.instate(["disabled"]))
         app.opt_override_resource_choice.set("Stone")
-        app.btn_overwrite_preset.invoke()
+        app.preset_controls.overwrite_button.invoke()
 
         app.opt_override_resource_choice.set("Wood")
-        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result="City Chores")):
-            app.btn_rename_preset.invoke()
+        with patch("rok_automation.ui.preset_controls._PresetNameDialog", return_value=SimpleNamespace(result="City Chores")):
+            app.preset_controls.rename_button.invoke()
         self.assertEqual(selector.get(), "City Chores")
         self.assertEqual(app.opt_override_resource_choice.get(), "Wood")
         self.assertEqual(tuple(selector.cget("values")), ("City Chores", "Daily"))
@@ -293,12 +294,12 @@ class TestROKAutomationApp(unittest.TestCase):
 
     def test_preset_selector_refreshes_shared_names_without_applying_them(self) -> None:
         app = self.app
-        preset = app._capture_farming_preset()
+        preset = app.preset_controls.capture()
         preset["opt_daily_reward"] = True
-        app._preset_store.create("Daily", preset)
+        app.preset_controls.store.create("Daily", preset)
         self.assertFalse(app.opt_daily_reward.get())
 
-        selector = app.preset_selector
+        selector = app.preset_controls.selector
         self.root.tk.call(selector.cget("postcommand"))
         self.assertEqual(tuple(selector.cget("values")), ("Daily",))
         self.assertEqual(selector.get(), "")
@@ -306,17 +307,17 @@ class TestROKAutomationApp(unittest.TestCase):
 
     def test_duplicate_preset_name_preserves_form_and_selection(self) -> None:
         app = self.app
-        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result="Daily")):
-            app.btn_save_new_preset.invoke()
+        with patch("rok_automation.ui.preset_controls._PresetNameDialog", return_value=SimpleNamespace(result="Daily")):
+            app.preset_controls.save_new_button.invoke()
         app.opt_daily_reward.set(True)
-        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result=" daily ")), patch(
-            "rok_automation.ui.app.messagebox.showerror",
+        with patch("rok_automation.ui.preset_controls._PresetNameDialog", return_value=SimpleNamespace(result=" daily ")), patch(
+            "rok_automation.ui.preset_controls.messagebox.showerror",
         ) as error:
-            app.btn_save_new_preset.invoke()
+            app.preset_controls.save_new_button.invoke()
         error.assert_called_once()
-        self.assertEqual(app.preset_selector.get(), "Daily")
+        self.assertEqual(app.preset_controls.selector.get(), "Daily")
         self.assertTrue(app.opt_daily_reward.get())
-        self.assertFalse(app._preset_store.read()["Daily"]["opt_daily_reward"])
+        self.assertFalse(app.preset_controls.store.read()["Daily"]["opt_daily_reward"])
 
     def test_preset_name_dialog_uses_workspace_theme_and_preserves_cancel(self) -> None:
         app = self.app
@@ -342,18 +343,18 @@ class TestROKAutomationApp(unittest.TestCase):
             dialog.cancel()
 
         with patch.object(_PresetNameDialog, "wait_window", autospec=True, side_effect=save) as wait:
-            app._save_farming_preset(as_new=True)
+            app.preset_controls._save(as_new=True)
         wait.assert_called_once()
-        self.assertEqual(app.preset_selector.get(), "Daily")
+        self.assertEqual(app.preset_controls.selector.get(), "Daily")
 
         with patch.object(_PresetNameDialog, "wait_window", autospec=True, side_effect=cancel_rename) as wait:
-            app._rename_farming_preset()
+            app.preset_controls._rename()
         wait.assert_called_once()
-        self.assertEqual(tuple(app._preset_store.read()), ("Daily",))
+        self.assertEqual(tuple(app.preset_controls.store.read()), ("Daily",))
 
     def test_selected_preset_reaches_next_start_after_binding_an_instance(self) -> None:
         app = self.app
-        preset = app._capture_farming_preset()
+        preset = app.preset_controls.capture()
         preset.update({
             "opt_override_resource": True,
             "opt_override_resource_choice": "Wood",
@@ -362,11 +363,11 @@ class TestROKAutomationApp(unittest.TestCase):
             "opt_vip_shop": True,
             "opt_event_pumpkin": True,
         })
-        app._preset_store.create("Farming", preset)
-        app._refresh_preset_choices()
-        app.preset_selector.current(0)
+        app.preset_controls.store.create("Farming", preset)
+        app.preset_controls._refresh_choices()
+        app.preset_controls.selector.current(0)
         with patch.object(app, "_start_worker") as start:
-            app.preset_selector.event_generate("<<ComboboxSelected>>")
+            app.preset_controls.selector.event_generate("<<ComboboxSelected>>")
             start.assert_not_called()
             app._bind_instance(EmulatorInstance(1, "Farm 1"))
             app.btn_start.invoke()
@@ -383,7 +384,7 @@ class TestROKAutomationApp(unittest.TestCase):
         app = self.app
         app._bind_instance(EmulatorInstance(1, "Farm 1"))
         app._set_running_state(True)
-        preset = app._capture_farming_preset()
+        preset = app.preset_controls.capture()
         preset.update({
             "opt_farm": False,
             "opt_switch_gmail": False,
@@ -397,19 +398,19 @@ class TestROKAutomationApp(unittest.TestCase):
             "opt_vip_shop": True,
             "opt_alliance": True,
         })
-        app._preset_store.create("Chores", preset)
-        app._refresh_preset_choices()
-        app.preset_selector.current(0)
+        app.preset_controls.store.create("Chores", preset)
+        app.preset_controls._refresh_choices()
+        app.preset_controls.selector.current(0)
 
         preference = self.flag_path.parent / "forge_preference.txt"
         preference.write_text("Leather", encoding="utf-8")
         with patch("rok_automation.ui.app.FORGE_PREFERENCE_PATH", preference), patch.object(
             app, "refresh_signed_in_accounts", wraps=app.refresh_signed_in_accounts,
         ) as refresh:
-            app.preset_selector.event_generate("<<ComboboxSelected>>")
+            app.preset_controls.selector.event_generate("<<ComboboxSelected>>")
         refresh.assert_called_once_with()
         self.assertTrue(app._is_running)
-        self.assertEqual(app._capture_farming_preset(), preset)
+        self.assertEqual(app.preset_controls.capture(), preset)
         self.assertEqual(app._state_path("forge_material.txt").read_text(encoding="utf-8"), "bone")
         self.assertEqual(preference.read_text(encoding="utf-8"), "Leather")
         for flag in (

@@ -13,3 +13,8 @@
 ## 3. Integration checks
 
 - [x] 3.1 Run `python -m unittest discover -s tests`. Open the Single Controller to check row placement and keyboard interaction. With MuMu available, verify an applied preset reaches the selected worker through its normal start and live update paths.
+
+## 4. Master Controller controls
+
+- [x] 4.1 Share the preset controls and library between both controllers. Verify save, overwrite, rename, and immediate selection across windows, and check that the row fits the compact Launch Options layout.
+- [x] 4.2 Apply Master presets through the existing launch snapshot. Verify the expected options reach checked instances and that selecting a preset leaves other preferences, checked rows, and running workers alone.

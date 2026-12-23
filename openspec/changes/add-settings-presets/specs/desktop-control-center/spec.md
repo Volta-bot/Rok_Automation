@@ -26,7 +26,7 @@ The Single Controller SHALL place a read-only **Settings Preset** dropdown above
 
 ### Requirement: Save and rename named farming presets
 
-The Single Controller SHALL let users save the current options as a new named preset, explicitly overwrite the selected preset with the current options, and rename the selected preset while keeping its saved options. Saved presets SHALL remain available across app restarts and in other Single Controller windows in the same installation.
+The Single Controller SHALL let users save the current options as a new named preset, explicitly overwrite the selected preset with the current options, and rename the selected preset while keeping its saved options. Saved presets SHALL remain available across app restarts and in other Single and Master Controller windows in the same installation.
 
 #### Scenario: Save current options as a new preset
 

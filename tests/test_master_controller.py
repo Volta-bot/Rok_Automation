@@ -7,6 +7,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import ttk
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
@@ -14,7 +15,7 @@ from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.storage import write_json
-from rok_automation.ui.app import FARMING_OPTION_LABELS, FARMING_PRESET_CHOICES, ROKAutomationApp
+from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.ui.master import MasterController
 
 
@@ -27,7 +28,9 @@ class TestMasterController(unittest.TestCase):
             self.skipTest("Tkinter display not available")
         self.state = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.instances = [EmulatorInstance(index, f"Farm {index}") for index in (0, 1, 9, 12)]
-        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances):
+        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
+            "rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "farming_presets.json",
+        ):
             self.master = MasterController(self.root)
             self._wait_until(lambda: not self.master.refreshing)
         self.addCleanup(self._close_windows)
@@ -95,11 +98,8 @@ class TestMasterController(unittest.TestCase):
     def test_launches_selected_instances_and_copies_options_before_start(self):
         self.assertEqual(list(self.master.rows), [0, 1, 9, 12])
         self.assertTrue(all(row.selected.get() for row in self.master.rows.values()))
-        existing_preset = {
-            name: self.master.options[name].get()
-            for name in (*FARMING_OPTION_LABELS, *FARMING_PRESET_CHOICES)
-        }
-        write_json(self.state / "farming_presets.json", {"Existing": existing_preset})
+        presets = self.master.preset_controls
+        presets.store.create("Existing", presets.capture())
         self.master.rows[1].selected.set(False)
         self.master.options["opt_switch_gmail"].set(False)
         self.master.options["opt_daily_reward"].set(True)
@@ -127,6 +127,19 @@ class TestMasterController(unittest.TestCase):
         self.assertTrue((self.state / "cuda_ocr.flag").is_file())
         self.master.options["opt_override_resource"].set(True)
         self.master.options["opt_override_resource_choice"].set("Stone")
+        with patch(
+            "rok_automation.ui.preset_controls._PresetNameDialog", return_value=SimpleNamespace(result="Launch"),
+        ):
+            presets.save_new_button.invoke()
+        presets.selector.current(0)
+        presets.selector.event_generate("<<ComboboxSelected>>")
+        self.assertFalse(self.master.options["opt_override_resource"].get())
+        presets.selector.current(1)
+        presets.selector.event_generate("<<ComboboxSelected>>")
+        self.assertTrue(self.master.options["opt_override_resource"].get())
+        self.assertFalse(self.master.rows[1].selected.get())
+        self.assertTrue(self.master.options["opt_cuda_ocr"].get())
+        self.assertFalse(self.master.controllers)
 
         def prepare(family, instance, report):
             if instance.index == 9:
@@ -147,6 +160,9 @@ class TestMasterController(unittest.TestCase):
             self.master.options["opt_override_resource_choice"].set("Wood")
             self.master.start()
             self._wait_until(lambda: not self.master.pending)
+            presets.selector.current(0)
+            presets.selector.event_generate("<<ComboboxSelected>>")
+            self.assertFalse(self.master.options["opt_daily_reward"].get())
 
         self.assertEqual({call.args[1].index for call in prep.call_args_list}, {0, 9, 12})
         self.assertEqual(prep.call_count, 3)
@@ -158,8 +174,8 @@ class TestMasterController(unittest.TestCase):
         for index in (0, 12):
             controller = self.master.controllers[index]
             self.assertEqual(controller._instance_index, index)
-            self.assertEqual(controller.preset_selector.get(), "")
-            self.assertEqual(tuple(controller.preset_selector.cget("values")), ("Existing",))
+            self.assertEqual(controller.preset_controls.selector.get(), "")
+            self.assertEqual(tuple(controller.preset_controls.selector.cget("values")), ("Existing", "Launch"))
             self.assertEqual(str(controller.instance_selector.cget("state")), "disabled")
             self.assertEqual(controller.opt_forge_material.get(), "Iron")
             self.assertTrue(controller.opt_cuda_ocr.get())
@@ -176,6 +192,37 @@ class TestMasterController(unittest.TestCase):
         self.master.close()
         self.assertEqual(self.root.state(), "withdrawn")
         self.assertTrue(self.master.controllers[0].root.winfo_exists())
+
+    def test_preset_library_is_shared_with_single_controller(self):
+        window = tk.Toplevel(self.root)
+        window.withdraw()
+        single = self._create_single(window, bound_instance=self.instances[0])
+        self.addCleanup(single.on_close)
+        single.opt_forge_material.set("Bone")
+        with patch(
+            "rok_automation.ui.preset_controls._PresetNameDialog", return_value=SimpleNamespace(result="Forge"),
+        ):
+            single.preset_controls.save_new_button.invoke()
+        presets = self.master.preset_controls
+        self.root.tk.call(presets.selector.cget("postcommand"))
+        presets.selector.current(0)
+        presets.selector.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(self.master.options["opt_forge_material"].get(), "Bone")
+        self.assertFalse(self.master.options["opt_auto_forge"].get())
+
+        self.master.options["opt_forge_material"].set("Iron")
+        presets.overwrite_button.invoke()
+        with patch(
+            "rok_automation.ui.preset_controls._PresetNameDialog", return_value=SimpleNamespace(result="Materials"),
+        ):
+            presets.rename_button.invoke()
+        selector = single.preset_controls.selector
+        self.root.tk.call(selector.cget("postcommand"))
+        self.assertEqual(tuple(selector.cget("values")), ("Materials",))
+        self.assertEqual(single.opt_forge_material.get(), "Bone")
+        selector.current(0)
+        selector.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(single.opt_forge_material.get(), "Iron")
 
     def test_refresh_preserves_selection_and_checks_new_instances(self):
         self.master.rows[1].selected.set(False)
