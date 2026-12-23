@@ -83,7 +83,7 @@ from rok_automation.logic.resource_selector import (
     calculate_farmed_resources,
     format_resource_amount,
 )
-from rok_automation.ui.branding import add_window_brand
+from rok_automation.ui.branding import add_window_brand, brand_window
 from rok_automation.ui.farming_presets import FarmingPreset, FarmingPresetStore
 from rok_automation.ui.help_topics import HELP_TOPICS
 from rok_automation.ui.icons import icon_image, set_button_icon
@@ -161,6 +161,41 @@ def build_resource_override_dropdown(parent: tk.Misc, choice: tk.Variable) -> tt
         values=RESOURCE_OVERRIDE_CHOICES,
         state="readonly", width=8, style="Dark.TCombobox", font=BODY_FONT,
     )
+
+
+class _PresetNameDialog(simpledialog.Dialog):
+    def __init__(
+        self, parent: tk.Misc, title: str, confirm_label: str, *, initial_name: str = "",
+    ) -> None:
+        self._confirm_label = confirm_label
+        self._initial_name = initial_name
+        self.result: str | None
+        super().__init__(parent, title)
+
+    def body(self, master: tk.Frame) -> ttk.Entry:
+        brand_window(self)
+        self.configure(bg=ModernColors.BG_CARD)
+        self.resizable(False, False)
+        master.configure(bg=ModernColors.BG_CARD, padx=13, pady=11)
+        ttk.Label(master, text="Preset name", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 6))
+        self.entry = ttk.Entry(master, width=30, font=BODY_FONT, style="Dark.TEntry")
+        self.entry.pack(fill=tk.X)
+        self.entry.insert(0, self._initial_name)
+        self.entry.selection_range(0, tk.END)
+        return self.entry
+
+    def buttonbox(self) -> None:
+        actions = ttk.Frame(self, style="Card.TFrame", padding=(18, 0, 18, 16))
+        actions.pack(fill=tk.X)
+        confirm = ttk.Button(actions, text=self._confirm_label, style="Workspace.TButton", command=self.ok)
+        cancel = ttk.Button(actions, text="Cancel", style="Workspace.TButton", command=self.cancel)
+        cancel.pack(side=tk.RIGHT)
+        confirm.pack(side=tk.RIGHT, padx=(0, 8))
+        self.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+
+    def apply(self) -> None:
+        self.result = self.entry.get()
 
 
 def hide_console_window() -> None:
@@ -489,6 +524,17 @@ class ROKAutomationApp:
             foreground=[("readonly", ModernColors.TEXT_PRIMARY)],
             bordercolor=[("focus", ModernColors.ACCENT_PURPLE)],
         )
+        style.configure(
+            "Preset.Dark.TCombobox", padding=("5p", 0), arrowsize="9p",
+            selectbackground=ModernColors.BG_FOCUS, selectforeground=ModernColors.TEXT_PRIMARY,
+        )
+        style.configure(
+            "Dark.TEntry", fieldbackground=ModernColors.BG_DARK, foreground=ModernColors.TEXT_PRIMARY,
+            insertcolor=ModernColors.TEXT_PRIMARY, selectbackground=ModernColors.BG_FOCUS,
+            selectforeground=ModernColors.TEXT_PRIMARY, bordercolor=ModernColors.BG_BORDER,
+            lightcolor=ModernColors.BG_DARK, darkcolor=ModernColors.BG_DARK, padding=(8, 5),
+        )
+        style.map("Dark.TEntry", bordercolor=[("focus", ModernColors.ACCENT_PURPLE)])
 
     def _rounded_panel(self, parent: tk.Widget, **options: Any) -> tk.Frame:
         panel = tk.Frame(parent, **options)
@@ -556,24 +602,33 @@ class ROKAutomationApp:
         content.columnconfigure(0, weight=3)
         content.columnconfigure(2, weight=2)
         self._build_farming_preset_row(content)
+        tk.Frame(content, height=1, bg=ModernColors.BG_BORDER).grid(
+            row=1, column=0, columnspan=3, sticky="ew", pady=7,
+        )
         core = ttk.Frame(content, style="Card.TFrame")
-        core.grid(row=1, column=0, sticky="nsew", padx=(0, 14))
-        tk.Frame(content, width=1, bg=ModernColors.BG_BORDER).grid(row=1, column=1, sticky="ns")
+        core.grid(row=2, column=0, sticky="nsew", padx=(0, 14))
+        tk.Frame(content, width=1, bg=ModernColors.BG_BORDER).grid(row=2, column=1, sticky="ns")
         additional = ttk.Frame(content, style="Card.TFrame")
-        additional.grid(row=1, column=2, sticky="nsew", padx=(14, 0))
+        additional.grid(row=2, column=2, sticky="nsew", padx=(14, 0))
         self._build_farming_options(core)
         self._build_optional_options_card(additional)
 
     def _build_farming_preset_row(self, parent: ttk.Frame) -> None:
         row = ttk.Frame(parent, style="Card.TFrame")
-        row.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 14))
+        row.grid(row=0, column=0, columnspan=3, sticky="ew")
         row.columnconfigure(1, weight=1)
         ttk.Label(row, text="Settings Preset", style="CardTitle.TLabel").grid(row=0, column=0, padx=(0, 10))
+        # Tk creates the dropdown list separately from the combobox field.
+        row.option_add("*farming_preset*Listbox.font", BODY_FONT)
+        row.option_add("*farming_preset*Listbox.background", ModernColors.BG_CARD_LIGHT)
+        row.option_add("*farming_preset*Listbox.foreground", ModernColors.TEXT_PRIMARY)
+        row.option_add("*farming_preset*Listbox.selectBackground", ModernColors.BG_FOCUS)
+        row.option_add("*farming_preset*Listbox.selectForeground", ModernColors.TEXT_PRIMARY)
         self.preset_selector = ttk.Combobox(
-            row, state="readonly", style="Dark.TCombobox", width=22,
+            row, name="farming_preset", state="readonly", style="Preset.Dark.TCombobox", font=BODY_FONT, width=22,
             postcommand=self._refresh_preset_choices,
         )
-        self.preset_selector.grid(row=0, column=1, sticky="ew")
+        self.preset_selector.grid(row=0, column=1, sticky="nsew")
         self.preset_selector.bind("<<ComboboxSelected>>", self._select_farming_preset)
 
         self.btn_save_new_preset = ttk.Button(
@@ -626,7 +681,7 @@ class ROKAutomationApp:
     def _save_farming_preset(self, *, as_new: bool = False) -> None:
         name = self._selected_preset
         if as_new:
-            name = simpledialog.askstring("Save as New", "Preset name", parent=self.root)
+            name = _PresetNameDialog(self.root, "Save as New", "Save").result
             if name is None:
                 return
         elif not name:
@@ -648,7 +703,7 @@ class ROKAutomationApp:
         name = self._selected_preset
         if not name:
             return
-        new_name = simpledialog.askstring("Rename Preset", "Preset name", initialvalue=name, parent=self.root)
+        new_name = _PresetNameDialog(self.root, "Rename Preset", "Rename", initial_name=name).result
         if new_name is None:
             return
         try:

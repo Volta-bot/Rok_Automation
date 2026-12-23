@@ -60,13 +60,16 @@ def _header_mark(window: tk.Misc, size: int) -> tk.PhotoImage:
     return tk.PhotoImage(master=window, data=base64.b64encode(png).decode("ascii"), format="png")
 
 
-def add_window_brand(window: tk.Tk | tk.Toplevel, header: tk.Misc, title: str, scale: float) -> None:
+def brand_window(window: tk.Tk | tk.Toplevel) -> None:
     if sys.platform == "win32":
         window.iconbitmap(str(_ASSETS / "rokauto.ico"))
         _bind_black_caption(window)
     else:
         window.iconphoto(False, tk.PhotoImage(master=window, file=_ASSETS / "rokauto.png"))
 
+
+def add_window_brand(window: tk.Tk | tk.Toplevel, header: tk.Misc, title: str, scale: float) -> None:
+    brand_window(window)
     mark = _header_mark(window, max(1, round(36 * scale)))
     title_label = ttk.Label(header, text=f"  {title}", style="Title.TLabel", image=mark, compound=tk.LEFT)
     title_label._rokauto_mark = mark

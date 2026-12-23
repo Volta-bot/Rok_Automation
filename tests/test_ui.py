@@ -11,6 +11,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import ttk
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from rok_automation.game.flags import (
@@ -24,7 +25,7 @@ from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.runtime import CUDA_OCR_ENV
-from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
+from rok_automation.ui.app import ModernColors, ROKAutomationApp, _PresetNameDialog, create_farming_options
 from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 
@@ -259,11 +260,11 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertTrue(app.btn_overwrite_preset.instate(["disabled"]))
         self.assertTrue(app.btn_rename_preset.instate(["disabled"]))
 
-        with patch("rok_automation.ui.app.simpledialog.askstring", return_value="City"):
+        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result="City")):
             app.btn_save_new_preset.invoke()
         app.opt_daily_reward.set(True)
         app.opt_forge_material.set("Bone")
-        with patch("rok_automation.ui.app.simpledialog.askstring", return_value="Daily"):
+        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result="Daily")):
             app.btn_save_new_preset.invoke()
         self.assertEqual(selector.get(), "Daily")
         self.assertEqual(tuple(selector.cget("values")), ("City", "Daily"))
@@ -276,7 +277,7 @@ class TestROKAutomationApp(unittest.TestCase):
         app.btn_overwrite_preset.invoke()
 
         app.opt_override_resource_choice.set("Wood")
-        with patch("rok_automation.ui.app.simpledialog.askstring", return_value="City Chores"):
+        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result="City Chores")):
             app.btn_rename_preset.invoke()
         self.assertEqual(selector.get(), "City Chores")
         self.assertEqual(app.opt_override_resource_choice.get(), "Wood")
@@ -305,10 +306,10 @@ class TestROKAutomationApp(unittest.TestCase):
 
     def test_duplicate_preset_name_preserves_form_and_selection(self) -> None:
         app = self.app
-        with patch("rok_automation.ui.app.simpledialog.askstring", return_value="Daily"):
+        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result="Daily")):
             app.btn_save_new_preset.invoke()
         app.opt_daily_reward.set(True)
-        with patch("rok_automation.ui.app.simpledialog.askstring", return_value=" daily "), patch(
+        with patch("rok_automation.ui.app._PresetNameDialog", return_value=SimpleNamespace(result=" daily ")), patch(
             "rok_automation.ui.app.messagebox.showerror",
         ) as error:
             app.btn_save_new_preset.invoke()
@@ -316,6 +317,39 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(app.preset_selector.get(), "Daily")
         self.assertTrue(app.opt_daily_reward.get())
         self.assertFalse(app._preset_store.read()["Daily"]["opt_daily_reward"])
+
+    def test_preset_name_dialog_uses_workspace_theme_and_preserves_cancel(self) -> None:
+        app = self.app
+
+        def save(dialog, _window):
+            self.assertEqual(dialog.title(), "Save as New")
+            self.assertIs(dialog.grab_current(), dialog)
+            self.assertEqual(dialog.cget("bg"), ModernColors.BG_CARD)
+            self.assertEqual(dialog.entry.cget("style"), "Dark.TEntry")
+            self.assertEqual(ttk.Style(dialog).lookup("Dark.TEntry", "fieldbackground"), ModernColors.BG_DARK)
+            actions = next(child for child in dialog.winfo_children() if isinstance(child, ttk.Frame))
+            save_button = next(button for button in actions.winfo_children() if button.cget("text") == "Save")
+            self.assertEqual(save_button.cget("style"), "Workspace.TButton")
+            dialog.entry.insert(0, "Daily")
+            save_button.invoke()
+
+        def cancel_rename(dialog, _window):
+            self.assertEqual(dialog.title(), "Rename Preset")
+            self.assertEqual(dialog.entry.get(), "Daily")
+            self.assertTrue(dialog.entry.selection_present())
+            dialog.entry.delete(0, tk.END)
+            dialog.entry.insert(0, "Unsaved")
+            dialog.cancel()
+
+        with patch.object(_PresetNameDialog, "wait_window", autospec=True, side_effect=save) as wait:
+            app._save_farming_preset(as_new=True)
+        wait.assert_called_once()
+        self.assertEqual(app.preset_selector.get(), "Daily")
+
+        with patch.object(_PresetNameDialog, "wait_window", autospec=True, side_effect=cancel_rename) as wait:
+            app._rename_farming_preset()
+        wait.assert_called_once()
+        self.assertEqual(tuple(app._preset_store.read()), ("Daily",))
 
     def test_selected_preset_reaches_next_start_after_binding_an_instance(self) -> None:
         app = self.app
