@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from rok_automation.automation.controller import FarmingController
-from rok_automation.automation.session_summary import CharacterFailure, SessionSummary
+from rok_automation.automation.session_summary import CharacterFailure, SessionSummary, close_interrupted_run
 from rok_automation.automation.states import FarmState
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 
@@ -133,6 +133,9 @@ class TestControllerForceStop(unittest.TestCase):
 
         def dispatch_on_resume():
             self.assertEqual(next_worker.session_targets, [food])
+            running = SessionSummary.load(self.summary_path)
+            self.assertEqual(running.dashboard_current_targets, [])
+            self.assertEqual(running.dashboard_last_targets, [])
             next_worker.session_targets.append(gold)
             return next_worker.context, 1, 1
 
@@ -141,10 +144,32 @@ class TestControllerForceStop(unittest.TestCase):
 
         saved = SessionSummary.load(self.summary_path)
         self.assertEqual(saved.targets, [food, gold])
+        self.assertEqual(saved.dashboard_current_targets, [])
+        self.assertEqual(saved.dashboard_last_targets, [gold])
         self.assertEqual(result.dispatched_targets, [gold])
         self.assertTrue(any("1,785,000" in line and "across 2 armies" in line for line in lines))
         self.assertTrue(any("Failed to Collect Daily Rewards" in line for line in lines))
         self.assertEqual(saved.character_failures[0].actions, ["Collect Daily Rewards"])
+
+    def test_force_stopped_run_moves_only_new_dispatches_to_last_run(self) -> None:
+        food = SearchTarget(Resource.FOOD, 6)
+        gold = SearchTarget(Resource.GOLD, 8)
+        self.controller.session_targets = [food, gold]
+        self.controller._report_run_id = "run-in-progress"
+        self.controller._report_run_start = 1
+        self.controller._previous_run_targets = [food]
+        self.controller._save_session_summary(status="running")
+
+        close_interrupted_run(self.summary_path, "different-run")
+        active = SessionSummary.load(self.summary_path)
+        self.assertEqual(active.dashboard_current_targets, [gold])
+        self.assertEqual(active.dashboard_last_targets, [food])
+
+        close_interrupted_run(self.summary_path, "run-in-progress")
+        ended = SessionSummary.load(self.summary_path)
+        self.assertEqual(ended.dashboard_current_targets, [])
+        self.assertEqual(ended.dashboard_last_targets, [gold])
+        self.assertEqual(ended.current_run_targets, [food, gold])
 
     def test_run_reports_confirmed_override_marches_when_account_switch_raises(self) -> None:
         gold = SearchTarget(Resource.GOLD, 8)

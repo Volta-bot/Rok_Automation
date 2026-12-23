@@ -4,7 +4,7 @@
 
 ### Requirement: Present a dedicated monitoring workspace
 
-The Single Controller SHALL use a dark desktop theme with restrained accent color, a persistent run toolbar, a default Live Log view, and a dedicated Automation Options view. The interface SHALL convey status with readable text and support keyboard navigation between views and controls.
+The Single Controller SHALL use a dark violet desktop theme with violet-to-pink accents, rounded surfaces, labeled icons, a persistent run toolbar, a default Live Log view, and a dedicated Automation Options view. The interface SHALL convey status with readable text and support keyboard navigation between views and controls.
 
 #### Scenario: The user opens the Single Controller
 
@@ -20,7 +20,7 @@ The Single Controller SHALL use a dark desktop theme with restrained accent colo
 
 ### Requirement: Show estimated farming totals for the selected instance
 
-The Single Controller SHALL display Food, Wood, Stone, Gold, and combined estimated yield for the selected emulator. The user SHALL be able to select the current or latest run, past week, past month, past year, or all recorded time.
+The Single Controller SHALL display Food, Wood, Stone, Gold, and combined estimated yield for the selected emulator. The user SHALL be able to select Current Run, Last Run, past week, past month, past year, or all recorded time. Current Run SHALL be selected by default.
 
 #### Scenario: The user selects a reporting period
 
@@ -33,11 +33,16 @@ The Single Controller SHALL display Food, Wood, Stone, Gold, and combined estima
 - **WHEN** the user selects a different emulator while idle
 - **THEN** the dashboard updates to that emulator's totals for the active period
 
+#### Scenario: A new run starts or resumes a checkpoint
+
+- **WHEN** a farming worker starts from either a fresh run or a saved account checkpoint
+- **THEN** Current Run starts at zero and increases with new confirmed dispatches
+- **AND** Last Run continues showing the previous run's figures while the worker is active
+
 #### Scenario: The current run ends
 
-- **WHEN** a farming run finishes or is stopped
-- **THEN** its current or latest run totals remain visible until another farming run starts or progress is reset
-- **AND** an interrupted run resumes with its saved totals
+- **WHEN** a farming run finishes or is stopped after it began
+- **THEN** Last Run shows the finished run's result and Current Run returns to zero
 
 ## MODIFIED Requirements
 
@@ -58,7 +63,7 @@ The desktop app SHALL offer cooperative pause and resume, enabled account skips,
 #### Scenario: The user stops an active farming worker
 
 - **WHEN** the user stops farming and the worker exits
-- **THEN** the app clears any pause flag, restores idle controls, and displays the current run's estimated totals and recorded character failures where available
+- **THEN** the app clears any pause flag, restores idle controls, shows the ended run's estimates in Last Run, and displays recorded character failures in the log where available
 
 ### Requirement: Manage the local Gmail list and progress
 
@@ -83,5 +88,5 @@ The desktop app SHALL show the local signed-in Gmail registry, support adding an
 #### Scenario: The user resets progress
 
 - **WHEN** the user resets the selected instance's Gmail run while idle
-- **THEN** the app clears active run progress, removes the saved run report, clears the current or latest run view, and marks accounts pending
+- **THEN** the app clears active run progress, removes the saved run report, clears Current Run and Last Run, and marks accounts pending
 - **AND** dated historical estimates remain available

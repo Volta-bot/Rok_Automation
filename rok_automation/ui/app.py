@@ -19,9 +19,10 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 from typing import Any, Callable
+from uuid import uuid4
 
 from rok_automation.automation.city_tasks import COLLECT_EVENT_PUMPKIN
-from rok_automation.automation.farming_history import FARMING_HISTORY_ENV, farming_history_path
+from rok_automation.automation.farming_history import FARMING_HISTORY_ENV, FarmingPeriod, farming_history_path
 from rok_automation.automation.gmail_switcher import (
     GMAIL_PROGRESS_UPDATED,
     DEFAULT_GMAIL_STATE_PATH,
@@ -33,9 +34,11 @@ from rok_automation.automation.gmail_switcher import (
 )
 from rok_automation.automation.session_summary import (
     DEFAULT_SESSION_SUMMARY_PATH,
+    FARMING_RUN_ID_ENV,
     SESSION_SUMMARY_PATH_ENV,
     SessionSummary,
     character_failure_lines,
+    close_interrupted_run,
     gui_summary_path,
 )
 from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
@@ -80,10 +83,12 @@ from rok_automation.logic.resource_selector import (
     calculate_farmed_resources,
     format_resource_amount,
 )
+from rok_automation.ui.branding import add_window_brand
 from rok_automation.ui.help_topics import HELP_TOPICS
+from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.rounded import round_corners
-from rok_automation.ui.theme import ModernColors, add_header_accent, configure_workspace_styles
+from rok_automation.ui.theme import ModernColors, add_header_accent, configure_workspace_styles, style_primary_button
 
 
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
@@ -363,6 +368,8 @@ class ROKAutomationApp:
         self._active_gmail_switch = False
         self._active_account_tasks_only = False
         self._session_targets: list[SearchTarget] = []
+        self._dashboard_run_id: str | None = None
+        self._dashboard_targets: list[SearchTarget] = []
 
         # Options state
         self.farming_options = create_farming_options(root)
@@ -488,18 +495,26 @@ class ROKAutomationApp:
 
         actions = ttk.Frame(shell, style="Card.TFrame", padding=(12, 7))
         actions.pack(fill=tk.X, pady=(9, 8))
+        round_corners(actions, round(10 * self.display_scale))
         self._build_run_controls(actions)
-        self.resource_dashboard = ResourceDashboard(shell, "Selected emulator")
+        self.resource_dashboard = ResourceDashboard(shell, "Selected emulator", scale=self.display_scale)
         self.resource_dashboard.pack(fill=tk.X, pady=(0, 10))
 
         self.workspace = ttk.Notebook(shell, style="Workspace.TNotebook")
         self.workspace.pack(fill=tk.BOTH, expand=True)
         self.workspace.enable_traversal()
         live_log = ttk.Frame(self.workspace, style="Dark.TFrame", padding=(0, 6, 0, 0))
-        self.workspace.add(live_log, text="Live Log", underline=0)
+        self.workspace.add(
+            live_log, text="Live Log", underline=0, compound=tk.LEFT,
+            image=icon_image(self.workspace, "log", ModernColors.ACCENT_PURPLE),
+        )
         self._build_console(live_log)
         self.options_view = ttk.Frame(self.workspace, style="Card.TFrame")
-        self.workspace.add(self.options_view, text="Automation Options", underline=0)
+        self.workspace.add(
+            self.options_view, text="Automation Options", underline=0, compound=tk.LEFT,
+            image=icon_image(self.workspace, "options", ModernColors.ACCENT_PURPLE),
+        )
+        round_corners(self.options_view, round(10 * self.display_scale))
         self._build_options_view(self.options_view)
 
     def _build_options_view(self, parent: ttk.Frame) -> None:
@@ -549,7 +564,7 @@ class ROKAutomationApp:
         """Build top application header with title and emulator status."""
         title_row = ttk.Frame(parent, style="Dark.TFrame")
         title_row.pack(fill=tk.X)
-        ttk.Label(title_row, text="Single Controller", style="Title.TLabel").pack(side=tk.LEFT)
+        add_window_brand(self.root, title_row, "Single Controller", self.display_scale)
         header_actions = ttk.Frame(title_row, style="Dark.TFrame")
         header_actions.pack(side=tk.RIGHT)
 
@@ -709,15 +724,21 @@ class ROKAutomationApp:
         btn_box.columnconfigure(0, weight=2)
         btn_box.columnconfigure((1, 2), weight=1, uniform="action_button")
         self.btn_start = ttk.Button(btn_box, text="Start automation", style="Start.TButton", command=self.start_automation)
+        style_primary_button(self.btn_start, round(8 * self.display_scale))
+        set_button_icon(self.btn_start, "play", ModernColors.ACTION_TEXT, ModernColors.TEXT_MUTED)
         self.btn_start.grid(row=0, column=0, sticky="ew", padx=(0, 8))
         self.btn_pause = ttk.Button(
             btn_box, text="Pause", style="Workspace.TButton", state=tk.DISABLED, command=self.toggle_pause,
         )
         self.btn_pause.grid(row=0, column=1, sticky="ew", padx=(0, 8))
+        round_corners(self.btn_pause, round(7 * self.display_scale))
+        set_button_icon(self.btn_pause, "pause", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
         self.btn_stop = ttk.Button(
             btn_box, text="Stop", style="Stop.TButton", state=tk.DISABLED, command=self.stop_automation,
         )
-        self.btn_stop.grid(row=0, column=2, sticky="ew")
+        self.btn_stop.grid(row=0, column=2, sticky="ew", padx=(0, 8))
+        round_corners(self.btn_stop, round(7 * self.display_scale))
+        set_button_icon(self.btn_stop, "stop", ModernColors.ACCENT_RED, ModernColors.TEXT_MUTED)
 
     def _build_farming_options(self, parent: tk.Widget) -> None:
         ttk.Label(parent, text="Core Farming Options", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 8))
@@ -1034,7 +1055,9 @@ class ROKAutomationApp:
         saved = self._read_saved_farming_summary()
         self._session_targets = saved.current_run_targets if saved else []
         self.resource_dashboard.set_history_scope(self.selected_emulator(), instance.index)
-        self._update_resource_dashboard(saved)
+        self._dashboard_targets.clear()
+        self.resource_dashboard.set_run_targets(FarmingPeriod.RUN, [])
+        self.resource_dashboard.set_run_targets(FarmingPeriod.LAST_RUN, saved.dashboard_last_targets if saved else [])
         self.root.title(f"ROKauto — {instance.name} (#{instance.index})")
         self.refresh_signed_in_accounts()
 
@@ -1108,7 +1131,9 @@ class ROKAutomationApp:
         finally:
             self._release_instance_lock()
         self._session_targets.clear()
-        self._update_resource_dashboard()
+        self._dashboard_targets.clear()
+        self.resource_dashboard.set_run_targets(FarmingPeriod.RUN, [])
+        self.resource_dashboard.set_run_targets(FarmingPeriod.LAST_RUN, [])
         self.refresh_signed_in_accounts()
         self.log_info("Gmail run progress reset. All signed-in accounts are pending.")
         self.log_info("Current run totals and character action failures cleared.")
@@ -1890,7 +1915,11 @@ class ROKAutomationApp:
             saved = self._read_saved_farming_summary()
             if saved is not None:
                 self._session_targets = saved.current_run_targets
-                self._update_resource_dashboard()
+                previous = saved.dispatched_this_run if saved.status == "running" else saved.dashboard_last_targets
+                self.resource_dashboard.set_run_targets(FarmingPeriod.LAST_RUN, previous)
+            self._dashboard_run_id = uuid4().hex
+            self._dashboard_targets.clear()
+            self.resource_dashboard.set_run_targets(FarmingPeriod.RUN, [])
         self.log_info(f"Starting automation with command: {' '.join(cmd)}")
         self._start_worker(cmd)
 
@@ -1914,6 +1943,8 @@ class ROKAutomationApp:
         if use_cuda:
             cmd = [worker_command(cuda_ocr=True)[0], *cmd[1:]]
         env[RUN_STARTED_AT_ENV] = error_run_start_time().isoformat()
+        if getattr(self, "_dashboard_run_id", None):
+            env[FARMING_RUN_ID_ENV] = self._dashboard_run_id
         if self.session_summary_path is not None:
             env[SESSION_SUMMARY_PATH_ENV] = str(self.session_summary_path.resolve())
 
@@ -1979,6 +2010,7 @@ class ROKAutomationApp:
             process = self._spawn_process(cmd)
         except Exception as exc:
             self.log_error(f"Failed to start the automation process: {exc}", kind="worker startup")
+            self._dashboard_run_id = None
             self._release_instance_lock()
             self._set_running_state(False)
             return
@@ -2077,7 +2109,7 @@ class ROKAutomationApp:
                 if line is None:
                     # Sentinel received: process finished
                     if self._active_farm_scope is not None and not self._active_account_tasks_only:
-                        self._sync_farming_report(self._read_saved_farming_summary())
+                        self._sync_farming_report(self._finish_dashboard_run())
                     self._release_instance_lock()
                     self._set_running_state(False)
                     self.refresh_signed_in_accounts()
@@ -2096,7 +2128,8 @@ class ROKAutomationApp:
                     if match:
                         target = SearchTarget(Resource(match.group(2).capitalize()), int(match.group(3)))
                         self._session_targets.append(target)
-                        self._update_resource_dashboard()
+                        self._dashboard_targets.append(target)
+                        self.resource_dashboard.set_run_targets(FarmingPeriod.RUN, self._dashboard_targets)
         except queue.Empty:
             pass
 
@@ -2114,6 +2147,7 @@ class ROKAutomationApp:
                 text="● Running...", fg=ModernColors.ACCENT_GREEN
             )
             self.btn_pause.config(text="Pause")
+            set_button_icon(self.btn_pause, "pause", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
         else:
             set_paused(self._state_path("pause.flag"))
             self._is_paused = True
@@ -2122,6 +2156,7 @@ class ROKAutomationApp:
                 text="● Paused", fg=ModernColors.ACCENT_AMBER
             )
             self.btn_pause.config(text="Resume")
+            set_button_icon(self.btn_pause, "play", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
 
     def stop_automation(self) -> None:
         """Stop the running automation process and show the resources farmed."""
@@ -2150,6 +2185,8 @@ class ROKAutomationApp:
         self._set_running_state(False)
 
         if self._active_farm_scope is not None and not self._active_account_tasks_only:
+            if self._dashboard_run_id is not None:
+                self._finish_dashboard_run()
             self._display_farmed_resources_summary(stopped_early=True)
 
     def _terminate_process(self, proc: subprocess.Popen[str] | None) -> None:
@@ -2211,18 +2248,31 @@ class ROKAutomationApp:
             self.log_warning(f"Could not read the saved farming report: {exc}")
             return None
 
-    def _update_resource_dashboard(self, saved: SessionSummary | None = None) -> None:
-        if saved is not None and saved.status == "complete":
-            self.resource_dashboard.set_run_targets(saved.latest_run_targets)
-        else:
-            self.resource_dashboard.set_run_targets(self._session_targets)
+    def _finish_dashboard_run(self) -> SessionSummary | None:
+        run_id = self._dashboard_run_id
+        if run_id is not None and self.session_summary_path is not None:
+            try:
+                close_interrupted_run(self.session_summary_path, run_id)
+            except (OSError, ValueError) as exc:
+                self.log_warning(f"Could not close the dashboard run report: {exc}")
+        saved = self._read_saved_farming_summary()
+        if saved is not None and (run_id is None or saved.run_id == run_id):
+            targets = saved.dispatched_this_run if run_id is not None else saved.dashboard_last_targets
+            if len(targets) >= len(self._dashboard_targets):
+                self._dashboard_targets = targets
+            self.resource_dashboard.set_run_targets(FarmingPeriod.LAST_RUN, self._dashboard_targets)
+        elif self._dashboard_targets:
+            self.resource_dashboard.set_run_targets(FarmingPeriod.LAST_RUN, self._dashboard_targets)
+        self._dashboard_run_id = None
+        self._dashboard_targets = []
+        self.resource_dashboard.set_run_targets(FarmingPeriod.RUN, [])
+        return saved
 
     def _sync_farming_report(self, saved: SessionSummary | None) -> None:
         if saved is not None:
             current_targets = saved.current_run_targets
             if saved.status == "complete" or len(current_targets) >= len(self._session_targets):
                 self._session_targets = current_targets
-        self._update_resource_dashboard(saved)
 
     def _display_farmed_resources_summary(self, *, stopped_early: bool = True) -> None:
         """Show the saved report after a forced stop."""
@@ -2312,6 +2362,7 @@ class ROKAutomationApp:
             # Reset the pause button so the next run starts unpaused.
             self._is_paused = False
             self.btn_pause.config(text="Pause")
+            set_button_icon(self.btn_pause, "pause", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
             self.lbl_run_state.config(text="● Idle", fg=ModernColors.TEXT_MUTED)
             self.console_line_count.config(text="(Ready)", fg=ModernColors.TEXT_MUTED)
         self.refresh_signed_in_accounts()

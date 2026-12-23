@@ -61,7 +61,7 @@ class TestMasterController(unittest.TestCase):
     def test_dashboard_combines_live_reports_and_history_independently_of_launch_selection(self):
         first = self.state / "session_summary.json"
         second = self.state / "instances" / "1" / "session_summary.json"
-        write_json(first, {"status": "running", "targets": [{"resource": "Food", "level": 6}]})
+        write_json(first, {"status": "running", "run_id": "active", "targets": [{"resource": "Food", "level": 6}]})
         write_json(second, {"status": "complete", "targets": [{"resource": "Gold", "level": 8}]})
         history = self.state / "history.sqlite3"
         now = datetime.now(UTC)
@@ -72,8 +72,16 @@ class TestMasterController(unittest.TestCase):
             "rok_automation.ui.master.DEFAULT_SIGNED_IN_ACCOUNTS_PATH", self.state / "accounts.json",
         ), patch("rok_automation.ui.resource_dashboard.farming_history_path", return_value=history):
             self.master._finish_refresh(self.instances)
-            self._wait_until(lambda: dashboard.amounts[None].cget("text") == "1,785,000")
-            write_json(second, {"status": "running", "targets": [{"resource": "Stone", "level": 6}]})
+            self._wait_until(lambda: dashboard.amounts[None].cget("text") == "1,260,000")
+            dashboard.period_selector.current(list(FarmingPeriod).index(FarmingPeriod.LAST_RUN))
+            dashboard.period_selector.event_generate("<<ComboboxSelected>>")
+            self._wait_until(lambda: dashboard.amounts[None].cget("text") == "525,000")
+            write_json(second, {
+                "status": "running", "run_id": "second", "targets": [{"resource": "Stone", "level": 6}],
+                "previous_run_targets": [{"resource": "Gold", "level": 8}],
+            })
+            dashboard.period_selector.current(list(FarmingPeriod).index(FarmingPeriod.RUN))
+            dashboard.period_selector.event_generate("<<ComboboxSelected>>")
             self._wait_until(lambda: dashboard.amounts[None].cget("text") == "2,205,000")
             self.master.rows[0].selected.set(False)
             self.master._update_controls()

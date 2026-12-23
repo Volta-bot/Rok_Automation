@@ -4,12 +4,12 @@
 
 ### Requirement: Show combined MuMu farming estimates
 
-The Master Controller SHALL show a dashboard with combined Food, Wood, Stone, Gold, and total estimated yield. It SHALL provide the current or latest run, past week, past month, past year, and all recorded time as selectable views and display the scope of the selected view.
+The Master Controller SHALL show a dashboard with combined Food, Wood, Stone, Gold, and total estimated yield. It SHALL provide Current Run, Last Run, past week, past month, past year, and all recorded time as selectable views. Current Run SHALL be selected by default.
 
 #### Scenario: Multiple MuMu instances farm concurrently
 
-- **WHEN** multiple discovered MuMu instances have current or latest run reports
-- **THEN** the run view shows the combined estimated totals and refreshes as those reports change
+- **WHEN** multiple discovered MuMu instances have farming reports
+- **THEN** Current Run combines the active runs' new dispatches and Last Run combines the latest ended runs
 - **AND** each instance's saved report contributes once
 
 #### Scenario: The user views historical totals

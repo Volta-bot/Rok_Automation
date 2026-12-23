@@ -68,6 +68,8 @@ class GmailCycleTests(unittest.TestCase):
         app.session_summary_path = None
         app.daily_reward_flag_path = Path('unused/daily.flag')
         app._session_targets = []
+        app._dashboard_targets = []
+        app.resource_dashboard = MagicMock()
         app.log = MagicMock()
         app.log_info = MagicMock()
         app._start_worker = MagicMock()

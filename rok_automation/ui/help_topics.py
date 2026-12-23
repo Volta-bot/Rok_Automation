@@ -84,9 +84,9 @@ HELP_TOPICS = (
             (
                 "Estimated resources",
                 "The dashboard uses estimated yields from confirmed regular gathering marches. "
-                "The period selector shows the current or latest run, the past 7, 30, or 365 days, "
-                "or all recorded time. Dated history begins with the first recorded march. "
-                "Older run reports are still available in the current or latest run view.",
+                "Current Run starts at zero and updates after each confirmed dispatch. Last Run shows "
+                "the result of the most recently ended run. The selector also offers the past 7, 30, "
+                "or 365 days and all recorded time. Older run reports can appear in Last Run.",
             ),
             (
                 "Auto Farm Resources",

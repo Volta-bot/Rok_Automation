@@ -27,8 +27,11 @@ from rok_automation.ui.app import (
     create_farming_options,
     hide_console_window,
 )
+from rok_automation.ui.branding import add_window_brand
 from rok_automation.ui.resource_dashboard import ResourceDashboard
-from rok_automation.ui.theme import ModernColors as Colors, add_header_accent
+from rok_automation.ui.icons import icon_image, set_button_icon
+from rok_automation.ui.rounded import round_corners
+from rok_automation.ui.theme import ModernColors as Colors, add_header_accent, style_primary_button
 
 
 @dataclass
@@ -65,7 +68,7 @@ class MasterController:
         shell.pack(fill=tk.BOTH, expand=True)
         title_row = ttk.Frame(shell, style="Dark.TFrame")
         title_row.pack(fill=tk.X)
-        ttk.Label(title_row, text="Master Controller", style="Title.TLabel").pack(side=tk.LEFT)
+        add_window_brand(self.root, title_row, "Master Controller", self.display_scale)
         self.settings_button = build_settings_button(
             title_row, self.options["opt_cuda_ocr"], display_scale=self.display_scale,
         )
@@ -73,7 +76,7 @@ class MasterController:
         add_header_accent(shell)
 
         self.resource_dashboard = ResourceDashboard(
-            shell, "Discovered MuMu instances", history_scope_text="All recorded MuMu instances",
+            shell, "Discovered MuMu instances", history_scope_text="All recorded MuMu instances", scale=self.display_scale,
         )
         self.resource_dashboard.set_history_scope("mumu")
         self.resource_dashboard.set_run_reports(())
@@ -87,10 +90,18 @@ class MasterController:
         self.workspace.pack(fill=tk.BOTH, expand=True)
         self.workspace.enable_traversal()
         instances = ttk.Frame(self.workspace, style="Card.TFrame", padding=12)
-        self.workspace.add(instances, text="Instances", underline=0)
+        self.workspace.add(
+            instances, text="Instances", underline=0, compound=tk.LEFT,
+            image=icon_image(self.workspace, "instances", Colors.ACCENT_PURPLE),
+        )
+        round_corners(instances, round(10 * self.display_scale))
         self._build_instances(instances)
         self.options_view = ttk.Frame(self.workspace, style="Card.TFrame", padding=12)
-        self.workspace.add(self.options_view, text="Launch Options", underline=0)
+        self.workspace.add(
+            self.options_view, text="Launch Options", underline=0, compound=tk.LEFT,
+            image=icon_image(self.workspace, "options", Colors.ACCENT_PURPLE),
+        )
+        round_corners(self.options_view, round(10 * self.display_scale))
         self._build_options(self.options_view)
 
     def _build_instances(self, instances: ttk.Frame) -> None:
@@ -98,6 +109,8 @@ class MasterController:
         header.pack(fill=tk.X)
         ttk.Label(header, text="MuMu instances", style="CardTitle.TLabel").pack(side=tk.LEFT)
         self.refresh_button = ttk.Button(header, text="Refresh", style="Workspace.TButton", command=self.refresh)
+        round_corners(self.refresh_button, round(7 * self.display_scale))
+        set_button_icon(self.refresh_button, "refresh", Colors.ACCENT_PURPLE, Colors.TEXT_MUTED)
         self.refresh_button.pack(side=tk.RIGHT)
 
         body = ttk.Frame(instances, style="Card.TFrame")
@@ -150,6 +163,8 @@ class MasterController:
 
     def _build_launch_controls(self, footer: ttk.Frame) -> None:
         self.start_button = ttk.Button(footer, text="Start selected", style="Start.TButton", command=self.start)
+        style_primary_button(self.start_button, round(8 * self.display_scale))
+        set_button_icon(self.start_button, "play", Colors.ACTION_TEXT, Colors.TEXT_MUTED)
         self.start_button.pack(side=tk.RIGHT)
         footer_info = tk.Frame(footer, bg=Colors.BG_DARK)
         footer_info.pack(side=tk.LEFT, fill=tk.X, expand=True)

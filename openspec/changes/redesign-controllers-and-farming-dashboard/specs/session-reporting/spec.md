@@ -2,6 +2,21 @@
 
 ## ADDED Requirements
 
+### Requirement: Distinguish an execution from its saved recovery targets
+
+The worker SHALL publish a separate start boundary for each farming execution and preserve the previous execution's result while the new one is running. Resumed recovery targets SHALL remain available to automation without contributing to the new execution's dashboard total.
+
+#### Scenario: A new worker resumes a force-stopped checkpoint
+
+- **WHEN** a worker resumes from a prior farming checkpoint
+- **THEN** Current Run counts dispatches confirmed since the new worker started
+- **AND** Last Run continues to show the previous execution's result until the new execution ends
+
+#### Scenario: The GUI force stops the worker
+
+- **WHEN** the worker process has exited after a force stop
+- **THEN** the matching run report records the execution as ended and makes its newly confirmed dispatches available in Last Run
+
 ### Requirement: Keep dated estimates for confirmed gathering marches
 
 The farming worker SHALL persist each newly confirmed normal gathering march with its dispatch time, emulator identity, resource, and estimated yield. Dated history SHALL survive worker and controller restarts and be maintained independently of the current run report.

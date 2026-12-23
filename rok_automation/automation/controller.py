@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import random
 import sqlite3
 import time
@@ -40,6 +41,7 @@ from rok_automation.automation.gmail_switcher import (
 )
 from rok_automation.automation.session_summary import (
     DEFAULT_SESSION_SUMMARY_PATH,
+    FARMING_RUN_ID_ENV,
     CharacterFailure,
     SessionSummary,
     character_failure_lines,
@@ -260,6 +262,9 @@ class FarmingController:
         self._selected_resource: Resource | None = None
         self._resource_levels: dict[Resource, int] = {}
         self.session_targets: list[SearchTarget] = []
+        self._report_run_id: str | None = None
+        self._report_run_start = 0
+        self._previous_run_targets: list[SearchTarget] = []
         self.session_performance: list[dict] = []
         self._next_world_screen: tuple[Path, ScreenDetection, float] | None = None
         self._stockpile_cache: tuple[float, dict[Resource, int | None]] | None = None
@@ -301,6 +306,9 @@ class FarmingController:
             saved_summary = SessionSummary.load(self.session_summary_path)
             self.session_targets = saved_summary.current_run_targets
             self._character_failures = saved_summary.current_run_failures
+            self._report_run_id = os.environ.get(FARMING_RUN_ID_ENV) or uuid4().hex
+            self._report_run_start = len(self.session_targets)
+            self._previous_run_targets = saved_summary.dispatched_this_run
         first_new_target = len(self.session_targets)
         rotation: GmailRotation | None = None
         if self.switch_gmail:
@@ -2481,6 +2489,15 @@ class FarmingController:
                 "character_failures": [failure.to_dict() for failure in self._character_failures],
                 "performance": self.session_performance,
             }
+            if self._report_run_id is not None:
+                data.update(
+                    run_id=self._report_run_id,
+                    run_start_target_count=self._report_run_start,
+                    previous_run_targets=[
+                        {"resource": target.resource.value, "level": target.level}
+                        for target in self._previous_run_targets
+                    ],
+                )
             write_json(self.session_summary_path, data)
         except (OSError, ValueError) as exc:
             self._log(f"Could not save the session summary: {exc}")

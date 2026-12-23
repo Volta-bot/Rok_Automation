@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import tkinter as tk
+from itertools import count
 from tkinter import ttk
 
+from rok_automation.ui.rounded import round_corners
+
+
+_primary_styles = count()
 
 class ModernColors:
     """Dark palette theme colors for the UI."""
 
-    BG_DARK = "#15171c"
-    BG_CARD = "#1d2028"
-    BG_CARD_LIGHT = "#292d38"
-    BG_BORDER = "#373d4b"
-    BG_CONSOLE = "#101217"
+    BG_DARK = "#15121e"
+    BG_CARD = "#201b2c"
+    BG_CARD_LIGHT = "#2e263c"
+    BG_BORDER = "#493953"
+    BG_CONSOLE = "#15111f"
 
     TEXT_PRIMARY = "#f3f4f6"
     TEXT_SECONDARY = "#b5bdcc"
@@ -24,15 +29,16 @@ class ModernColors:
     ACCENT_BLUE = "#3b82f6"
     ACCENT_BLUE_HOVER = "#2563eb"
     ACCENT_AMBER = "#edc27c"
-    ACCENT_PURPLE = "#c3b1f4"
+    ACCENT_PURPLE = "#d1b0ff"
+    ACCENT_PINK = "#ff8fc7"
 
-    FADE_VIOLET = "#ad95e4"
-    FADE_PINK = "#db9abd"
-    FADE_VIOLET_HOVER = "#bea7f2"
-    FADE_PINK_HOVER = "#e7adcb"
-    HEADER_VIOLET = "#695590"
-    HEADER_PINK = "#905b7b"
-    ACTION_TEXT = "#211828"
+    FADE_VIOLET = "#ad86ff"
+    FADE_PINK = "#ff72b5"
+    FADE_VIOLET_HOVER = "#c29cff"
+    FADE_PINK_HOVER = "#ff9acb"
+    HEADER_VIOLET = "#a170ff"
+    HEADER_PINK = "#f568b1"
+    ACTION_TEXT = "#170d25"
     BG_SUCCESS = "#20342f"
     BG_DANGER = "#39262f"
     BG_DANGER_HOVER = "#502f3a"
@@ -47,21 +53,26 @@ class ModernColors:
     LOG_PLANNED = "#c084fc"
 
 
-def _gradient(master: tk.Misc, width: int, height: int, left: str, right: str) -> tk.PhotoImage:
+def _fill_gradient(image: tk.PhotoImage, width: int, height: int, left: str, right: str) -> None:
     first, last = (tuple(int(color[i:i + 2], 16) for i in (1, 3, 5)) for color in (left, right))
     colors = []
     for x in range(width):
         fraction = x / max(width - 1, 1)
         channels = (round(start + fraction * (end - start)) for start, end in zip(first, last))
         colors.append("#" + "".join(f"{channel:02x}" for channel in channels))
-    image = tk.PhotoImage(master=master, width=width, height=height)
+    image.configure(width=width, height=height)
     image.put("{" + " ".join(colors) + "}", to=(0, 0, width, height))
+
+
+def _gradient(master: tk.Misc, width: int, height: int, left: str, right: str) -> tk.PhotoImage:
+    image = tk.PhotoImage(master=master)
+    _fill_gradient(image, width, height, left, right)
     return image
 
 
 def add_header_accent(parent: tk.Misc) -> None:
     colors = ModernColors
-    strip = tk.Canvas(parent, height=2, bg=colors.BG_DARK, highlightthickness=0)
+    strip = tk.Canvas(parent, height=3, bg=colors.BG_DARK, highlightthickness=0)
     strip.pack(fill=tk.X, pady=(10, 0))
     image = None
     item = strip.create_image(0, 0, anchor="nw")
@@ -69,10 +80,41 @@ def add_header_accent(parent: tk.Misc) -> None:
     def resize(event: tk.Event) -> None:
         nonlocal image
         if image is None or image.width() != event.width:
-            image = _gradient(strip, event.width, 2, colors.HEADER_VIOLET, colors.HEADER_PINK)
+            image = _gradient(strip, event.width, event.height, colors.HEADER_VIOLET, colors.HEADER_PINK)
             strip.itemconfigure(item, image=image)
 
     strip.bind("<Configure>", resize)
+
+
+def style_primary_button(button: ttk.Button, radius: int) -> None:
+    """Fit a single continuous gradient to the native button's actual width."""
+    colors = ModernColors
+    style = ttk.Style(button)
+    identifier = f"Primary{next(_primary_styles)}"
+    element = f"{identifier}.fade"
+    style_name = f"{identifier}.Start.TButton"
+    fades = (
+        (colors.FADE_VIOLET, colors.FADE_PINK),
+        (colors.FADE_VIOLET_HOVER, colors.FADE_PINK_HOVER),
+        (colors.BG_CARD_LIGHT, colors.BG_CARD_LIGHT),
+    )
+    images = [_gradient(button, 1, 1, *fade) for fade in fades]
+    normal, hover, disabled = images
+    style.element_create(element, "image", normal, ("disabled", disabled), ("active", hover), width=1, height=1, sticky="nsew")
+    style.layout(style_name, [(element, {"sticky": "nsew", "children": [
+        ("Button.focus", {"sticky": "nsew", "children": [
+            ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]}),
+        ]}),
+    ]})])
+    button.configure(style=style_name)
+
+    def resize(event: tk.Event) -> None:
+        for image, fade in zip(images, fades):
+            if image.width() != event.width or image.height() != event.height:
+                _fill_gradient(image, event.width, event.height, *fade)
+
+    button.bind("<Configure>", resize, add=True)
+    round_corners(button, radius)
 
 
 def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
@@ -109,22 +151,13 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
         "Stop.TButton", background=[("disabled", colors.BG_CARD_LIGHT), ("active", colors.BG_DANGER_HOVER)],
         foreground=[("disabled", colors.TEXT_MUTED)],
     )
-    if "Start.fade" not in style.element_names():
+    if "Workspace.trough" not in style.element_names():
         # Keep the images alive for all windows sharing the Tk interpreter.
         owner = root._root()
-        normal = _gradient(owner, 144, 4, colors.FADE_VIOLET, colors.FADE_PINK)
-        hover = _gradient(owner, 144, 4, colors.FADE_VIOLET_HOVER, colors.FADE_PINK_HOVER)
-        disabled = _gradient(owner, 144, 4, colors.BG_CARD_LIGHT, colors.BG_CARD_LIGHT)
         trough = _gradient(owner, 8, 12, colors.BG_DARK, colors.BG_DARK)
         thumb = _gradient(owner, 8, 24, colors.BG_BORDER, colors.BG_BORDER)
         thumb_hover = _gradient(owner, 8, 24, colors.TEXT_MUTED, colors.TEXT_MUTED)
-        owner._rokauto_style_images = (normal, hover, disabled, trough, thumb, thumb_hover)
-        style.element_create("Start.fade", "image", normal, ("disabled", disabled), ("active", hover), sticky="nsew")
-        style.layout("Start.TButton", [("Start.fade", {"sticky": "nsew", "children": [
-            ("Button.focus", {"sticky": "nsew", "children": [
-                ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]}),
-            ]}),
-        ]})])
+        owner._rokauto_style_images = (trough, thumb, thumb_hover)
         style.element_create("Workspace.trough", "image", trough, sticky="nsew")
         style.element_create("Workspace.thumb", "image", thumb, ("active", thumb_hover), sticky="nsew")
         style.layout("Workspace.Vertical.TScrollbar", [("Workspace.trough", {"sticky": "ns", "children": [

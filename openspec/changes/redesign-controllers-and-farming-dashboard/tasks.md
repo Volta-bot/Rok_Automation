@@ -20,3 +20,8 @@
 
 - [ ] 4.1 Run `python -m unittest discover -s tests` and verify both windows on Windows with local MuMu and ADB. Check live dashboard updates during a normal march, period switching, and layout at default and minimum sizes.
   - Both layouts passed default and minimum size checks on Windows with simulated dispatch data. ADB was available and no MuMu instance was running during verification, leaving the live march check pending.
+
+## 5. Run selector and branding refinements
+
+- [x] 5.1 Separate Current Run and Last Run in both dashboards. Verify that fresh and resumed runs start at zero, prior results stay visible, and a force stop promotes only the ended run's dispatches.
+- [x] 5.2 Add vibrant violet-to-pink accents, rounded surfaces, labeled icons, and the ROKauto application icon. Verify the source launchers, Windows bundle, and layouts at normal and scaled sizes.

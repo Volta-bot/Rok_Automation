@@ -32,7 +32,8 @@ CREATE INDEX IF NOT EXISTS gathering_by_instance_time
 
 
 class FarmingPeriod(Enum):
-    RUN = "Current or latest run", None
+    RUN = "Current Run", None
+    LAST_RUN = "Last Run", None
     WEEK = "Past week", 7
     MONTH = "Past month", 30
     YEAR = "Past year", 365
@@ -41,6 +42,10 @@ class FarmingPeriod(Enum):
     def __init__(self, label: str, days: int | None) -> None:
         self.label = label
         self.days = days
+
+    @property
+    def is_run(self) -> bool:
+        return self in (FarmingPeriod.RUN, FarmingPeriod.LAST_RUN)
 
 
 @dataclass(frozen=True)
@@ -86,8 +91,8 @@ def read_farming_history(
     now: datetime | None = None,
 ) -> FarmingTotals:
     """Read a consistent summary for a single instance or an emulator family."""
-    if period is FarmingPeriod.RUN:
-        raise ValueError("Current run totals come from the session report")
+    if period.is_run:
+        raise ValueError("Run totals come from the session report")
     try:
         path.stat()
     except FileNotFoundError:

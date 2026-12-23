@@ -42,9 +42,9 @@ Each Single Controller has its own controls, account list, and console. You can 
 
 ### Farming dashboard
 
-Both controllers show estimated Food, Wood, Stone, Gold, and total yields from confirmed regular gathering dispatches. Use the period selector for the current or latest run, the past 7, 30, or 365 days, or all recorded time. In the Single Controller, totals follow the selected emulator. In the Master Controller, the run view combines discovered MuMu instances, and historical views include all locally recorded MuMu instances regardless of launch selection.
+Both controllers show estimated Food, Wood, Stone, Gold, and total yields from confirmed regular gathering dispatches. **Current Run** is selected by default. It starts at zero for each launch, including when automation resumes a saved account checkpoint. **Last Run** keeps the previous result while farming and updates when the current run ends. The period selector also offers the past 7, 30, or 365 days and all recorded time. Single follows the selected emulator. Master combines run figures for discovered MuMu instances and history for all locally recorded MuMu instances.
 
-History begins with the first dated dispatch recorded by this version. Earlier run reports are available in the current or latest run view. Resetting Gmail run progress clears the run report and keeps dated history.
+History begins with the first recorded dated dispatch. Earlier run reports are available in **Last Run**. Resetting Gmail run progress clears the run report and keeps dated history.
 
 ### Optional NVIDIA CUDA OCR
 

@@ -24,6 +24,12 @@ from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 
 
+def _close_test_app(app: ROKAutomationApp) -> None:
+    app._current_process = None
+    app.root.update_idletasks()
+    app.on_close()
+
+
 class TestLiveGmailProgress(unittest.TestCase):
     def test_account_rows_show_current_position_direction_and_completed_count(self):
         from rok_automation.automation.gmail_switcher import GmailAccountRegistry, GmailIdentity, GmailRotation
@@ -179,6 +185,8 @@ class TestROKAutomationApp(unittest.TestCase):
             cls.root.destroy()
 
     def setUp(self) -> None:
+        self.root = tk.Toplevel(self.root)
+        self.root.withdraw()
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         state = Path(directory.name)
@@ -191,6 +199,7 @@ class TestROKAutomationApp(unittest.TestCase):
             gmail_state_path=state / "gmail_rotation.json",
             signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
         )
+        self.addCleanup(_close_test_app, self.app)
 
     def tearDown(self) -> None:
         self.app._release_instance_lock()
@@ -415,7 +424,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.app._output_queue.put("Subprocess output line 2")
         self.app._output_queue.put(None)  # Sentinel
 
-        self.app._poll_output_queue()
+        self.app._drain_output_queue()
         content = self.app.txt_console.get("1.0", tk.END)
         self.assertIn("Subprocess output line 1", content)
         self.assertIn("Subprocess output line 2", content)
@@ -459,30 +468,40 @@ class TestROKAutomationApp(unittest.TestCase):
             "[19:50:30] Army 2/5 dispatched to Gold Lv8 (+525,000 resources)"
         )
 
-        self.app._poll_output_queue()
+        self.app._drain_output_queue()
         self.assertEqual(len(self.app._session_targets), 2)
         dashboard = self.app.resource_dashboard
         self.assertEqual(dashboard.amounts[Resource.FOOD].cget("text"), "1,260,000")
         self.assertEqual(dashboard.amounts[Resource.GOLD].cget("text"), "525,000")
         self.assertEqual(dashboard.amounts[None].cget("text"), "1,785,000")
 
-    def test_farmed_total_survives_stop_and_next_start(self) -> None:
+    def test_current_run_restarts_at_zero_while_last_run_keeps_its_result(self) -> None:
         self.app._instance_index = 0
+        dashboard = self.app.resource_dashboard
+        self.assertIs(dashboard.period, FarmingPeriod.RUN)
         with patch.object(self.app, "_start_worker"), \
              patch("rok_automation.ui.app.set_daily_rewards"), \
              patch("rok_automation.ui.app.set_city_resources"), \
              patch("rok_automation.ui.app.set_forge_material"):
             self.app.start_automation()
+            self.assertEqual(dashboard.amounts[None].cget("text"), "0")
             self.app._output_queue.put("Army 1/5 dispatched to Food Lv6")
-            self.app._poll_output_queue()
+            self.app._drain_output_queue()
             self.app._set_running_state(True)
             self.app.stop_automation()
             self.app.start_automation()
-            self.assertIn("1 march dispatched", self.app.resource_dashboard.details.cget("text"))
+            self.assertEqual(dashboard.amounts[None].cget("text"), "0")
+            dashboard.period_selector.current(1)
+            dashboard.period_selector.event_generate("<<ComboboxSelected>>")
+            self.assertEqual(dashboard.amounts[None].cget("text"), "1,260,000")
             self.app._output_queue.put("Army 1/5 dispatched to Gold Lv8")
-            self.app._poll_output_queue()
+            self.app._drain_output_queue()
+            self.assertEqual(dashboard.amounts[None].cget("text"), "1,260,000")
+            dashboard.period_selector.current(0)
+            dashboard.period_selector.event_generate("<<ComboboxSelected>>")
         self.assertEqual(len(self.app._session_targets), 2)
-        self.assertIn("2 marches dispatched", self.app.resource_dashboard.details.cget("text"))
+        self.assertEqual(dashboard.amounts[None].cget("text"), "525,000")
+        self.assertIn("1 march dispatched", dashboard.details.cget("text"))
 
     def test_dashboard_keeps_completed_run_totals(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -501,7 +520,11 @@ class TestROKAutomationApp(unittest.TestCase):
             with patch.object(self.app, "check_emulator_connection"):
                 self.app._drain_output_queue()
 
-            self.assertEqual(self.app.resource_dashboard.amounts[None].cget("text"), "1,260,000")
+            dashboard = self.app.resource_dashboard
+            self.assertEqual(dashboard.amounts[None].cget("text"), "0")
+            dashboard.period_selector.current(1)
+            dashboard.period_selector.event_generate("<<ComboboxSelected>>")
+            self.assertEqual(dashboard.amounts[None].cget("text"), "1,260,000")
             self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))["targets"]), 1)
 
     def test_dashboard_history_switches_instances_and_survives_progress_reset(self) -> None:
@@ -657,7 +680,6 @@ class TestROKAutomationApp(unittest.TestCase):
             self.app._display_farmed_resources_summary()
             self.assertEqual([target.resource for target in self.app._session_targets],
                               [Resource.GOLD, Resource.WOOD])
-            self.assertIn("2 marches dispatched", self.app.resource_dashboard.details.cget("text"))
             self.assertIn("gathered across 2 armies", self.app.txt_console.get("1.0", tk.END))
             self.assertIn(
                 "Farm - farm@example.com - position 2 - Failed to Auto Forge Material, Collect City Resources",
@@ -699,7 +721,7 @@ class TestROKAutomationApp(unittest.TestCase):
                 "character_failures": [{"name": "Farm", "actions": ["Collect Daily Rewards"]}],
             }), encoding="utf-8")
             self.app._session_targets = [SearchTarget(Resource.FOOD, 6)]
-            self.app._update_resource_dashboard()
+            self.app.resource_dashboard.set_run_targets(FarmingPeriod.LAST_RUN, self.app._session_targets)
 
             self.app.reset_gmail_run_progress()
 
@@ -768,6 +790,8 @@ class TestPauseButton(unittest.TestCase):
             cls.root.destroy()
 
     def setUp(self) -> None:
+        self.root = tk.Toplevel(self.root)
+        self.root.withdraw()
         # The daily-reward flag must never be written to the real state
         # file by a test.
         self.flag_path = Path(tempfile.gettempdir()) / "rokauto_test_daily.flag"
@@ -781,6 +805,7 @@ class TestPauseButton(unittest.TestCase):
             display_scale=display_scale(),
             daily_reward_flag_path=self.flag_path,
         )
+        self.addCleanup(_close_test_app, self.app)
         self.flag = Path("state/_test_pause.flag")
         clear_paused(self.flag)
 
@@ -810,7 +835,7 @@ class TestPauseButton(unittest.TestCase):
             f"pause/stop buttons have different widths: "
             f"{[w.winfo_width() for w in buttons]}",
         )
-        self.assertEqual(self.app.btn_start.cget("style"), "Start.TButton")
+        self.assertTrue(self.app.btn_start.cget("style").endswith(".Start.TButton"))
         self.assertEqual(self.app.btn_pause.cget("style"), "Workspace.TButton")
         self.assertEqual(self.app.btn_stop.cget("style"), "Stop.TButton")
         # The order must read START, PAUSE, STOP from left to right.
@@ -883,6 +908,8 @@ class TestStopReliability(unittest.TestCase):
             cls.root.destroy()
 
     def setUp(self) -> None:
+        self.root = tk.Toplevel(self.root)
+        self.root.withdraw()
         # The daily-reward flag must never be written to the real state
         # file by a test.
         self.flag_path = Path(tempfile.gettempdir()) / "rokauto_test_daily.flag"
@@ -896,6 +923,7 @@ class TestStopReliability(unittest.TestCase):
             display_scale=display_scale(),
             daily_reward_flag_path=self.flag_path,
         )
+        self.addCleanup(_close_test_app, self.app)
 
     def test_process_handle_is_available_before_the_worker_thread_starts(self) -> None:
         """The handle must exist as soon as START returns.

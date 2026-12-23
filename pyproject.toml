@@ -21,3 +21,6 @@ rok-gui = "rok_automation.ui.app:launch_gui"
 
 [tool.setuptools.packages.find]
 include = ["rok_automation*"]
+
+[tool.setuptools.package-data]
+"rok_automation.ui" = ["assets/*.png", "assets/*.ico"]
