@@ -18,3 +18,7 @@
 
 - [x] 4.1 Share the preset controls and library between both controllers. Verify save, overwrite, rename, and immediate selection across windows, and check that the row fits the compact Launch Options layout.
 - [x] 4.2 Apply Master presets through the existing launch snapshot. Verify the expected options reach checked instances and that selecting a preset leaves other preferences, checked rows, and running workers alone.
+
+## 5. Startup presets
+
+- [x] 5.1 Add an opt-in startup preset in both Settings windows. Verify independent saved choices, rename and legacy file compatibility, loading on the next launch, and Master precedence when opening Single Controllers.

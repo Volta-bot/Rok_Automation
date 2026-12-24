@@ -9,6 +9,7 @@ Switching between farming setups currently means reselecting the same checkboxes
 - Add a **Settings Preset** dropdown above both option sections in the Single Controller and Master Controller. Selecting a saved preset immediately fills the current form.
 - Provide **Save as New**, **Overwrite**, and **Rename** actions. Edits to the form stay separate from the saved preset until an explicit save.
 - Save the farming checkboxes and both material and resource dropdown values in a local library shared by both controllers across app restarts.
+- Let each controller opt in to loading a preset from that library at startup through Settings.
 - Limit saved data to the configurable farming options. Run buttons, the signed-in account list, account progress, emulator selection, and general preferences are outside the preset scope.
 
 ## Capabilities

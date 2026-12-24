@@ -52,6 +52,7 @@ class MasterController:
         self.root = root
         self.display_scale = display_scale
         self.options = create_farming_options(root)
+        self._preset_store = create_farming_preset_store()
         self.rows: dict[int, InstanceRow] = {}
         self.controllers: dict[int, ROKAutomationApp] = {}
         self.pending: set[int] = set()
@@ -66,6 +67,7 @@ class MasterController:
         root.protocol("WM_DELETE_WINDOW", self.close)
         ROKAutomationApp.setup_styles(root)
         self._build()
+        self.preset_controls.load_on_startup("master")
         self.refresh()
         self._poll_id = root.after(50, self._poll_events)
 
@@ -77,6 +79,7 @@ class MasterController:
         add_window_brand(self.root, title_row, "Master Controller", self.display_scale)
         self.settings_button = build_settings_button(
             title_row, self.options["opt_cuda_ocr"], display_scale=self.display_scale,
+            preset_store=self._preset_store, preset_controller="master",
         )
         self.settings_button.pack(side=tk.RIGHT)
         add_header_accent(shell)
@@ -137,7 +140,7 @@ class MasterController:
         options = scrollable_workspace(parent, padding=padding)
         options.columnconfigure((0, 2), weight=1)
         self.preset_controls = FarmingPresetControls(
-            parent, create_farming_preset_store(), self.options, scroll_target=options.master,
+            parent, self._preset_store, self.options, scroll_target=options.master,
             warn=lambda message: self.status.configure(text=message), compact=True,
         )
         self.preset_controls.grid(row=0, column=0, sticky="ew", padx=padding, pady=(padding, 0))

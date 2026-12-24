@@ -17,6 +17,7 @@ from rok_automation.logic.resource_selector import Resource
 from rok_automation.storage import write_json
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.ui.master import MasterController
+from rok_automation.ui.preset_controls import StartupPresetControls
 
 
 class TestMasterController(unittest.TestCase):
@@ -100,6 +101,7 @@ class TestMasterController(unittest.TestCase):
         self.assertTrue(all(row.selected.get() for row in self.master.rows.values()))
         presets = self.master.preset_controls
         presets.store.create("Existing", presets.capture())
+        presets.store.set_startup("single", enabled=True, name="Existing")
         self.master.rows[1].selected.set(False)
         self.master.options["opt_switch_gmail"].set(False)
         self.master.options["opt_daily_reward"].set(True)
@@ -223,6 +225,37 @@ class TestMasterController(unittest.TestCase):
         selector.current(0)
         selector.event_generate("<<ComboboxSelected>>")
         self.assertEqual(single.opt_forge_material.get(), "Iron")
+
+    def test_master_settings_load_its_own_startup_preset_when_reopened(self):
+        master = self.master
+        store = master.preset_controls.store
+        store.create("Single", {**master.preset_controls.capture(), "opt_override_resource_choice": "Wood"})
+        store.create("Master", {**master.preset_controls.capture(), "opt_override_resource_choice": "Stone"})
+        store.set_startup("single", enabled=True, name="Single")
+
+        master.settings_button.invoke()
+        window = next(widget for widget in self.root.winfo_children() if isinstance(widget, tk.Toplevel))
+        notebook = next(widget for widget in window.winfo_children() if isinstance(widget, ttk.Notebook))
+        preferences = window.nametowidget(notebook.tabs()[0])
+        settings = next(widget for widget in preferences.winfo_children() if isinstance(widget, StartupPresetControls))
+        settings.toggle.invoke()
+        settings.selector.current(0)
+        settings.selector.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(master.options["opt_override_resource_choice"].get(), "Gold")
+        window.destroy()
+        store.rename("Master", "Launch")
+
+        new_window = tk.Toplevel(self.root)
+        new_window.withdraw()
+        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
+            "rok_automation.ui.app.FARMING_PRESETS_PATH", store.path,
+        ):
+            reopened = MasterController(new_window)
+            self.addCleanup(reopened.close)
+            self._wait_until(lambda: not reopened.refreshing)
+        self.assertEqual(reopened.preset_controls.selector.get(), "Launch")
+        self.assertEqual(reopened.options["opt_override_resource_choice"].get(), "Stone")
+        self.assertFalse(reopened.controllers)
 
     def test_refresh_preserves_selection_and_checks_new_instances(self):
         self.master.rows[1].selected.set(False)

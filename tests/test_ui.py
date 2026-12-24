@@ -27,7 +27,7 @@ from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.runtime import CUDA_OCR_ENV
 from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
-from rok_automation.ui.preset_controls import _PresetNameDialog
+from rok_automation.ui.preset_controls import StartupPresetControls, _PresetNameDialog
 from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 
@@ -493,6 +493,44 @@ class TestROKAutomationApp(unittest.TestCase):
     def _settings_control(self, tab, label):
         return next(widget for widget in self._settings_tab(tab).winfo_children()
                     if isinstance(widget, (ttk.Button, ttk.Checkbutton)) and widget.cget("text") == label)
+
+    def test_single_startup_preset_is_opt_in_and_applies_on_reopen(self):
+        app = self.app
+        store = app.preset_controls.store
+        preset = {**app.preset_controls.capture(), "opt_daily_reward": True, "opt_event_pumpkin": True}
+        store.create("Rewards", preset)
+        settings = next(widget for widget in self._settings_tab("Preferences").winfo_children()
+                        if isinstance(widget, StartupPresetControls))
+        self.assertFalse(settings.toggle.instate(["selected"]))
+        settings.selector.current(0)
+        settings.selector.event_generate("<<ComboboxSelected>>")
+        settings.toggle.invoke()
+        self.assertEqual(app.preset_controls.selected_name, "")
+        self.assertFalse(app.opt_daily_reward.get())
+
+        def reopen():
+            window = tk.Toplevel(self.root)
+            window.withdraw()
+            with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", store.path):
+                controller = ROKAutomationApp(
+                    window, session_summary_path=None, signed_in_accounts_path=app._base_accounts_path,
+                    gmail_state_path=app.gmail_state_path, daily_reward_flag_path=self.flag_path,
+                )
+            self.addCleanup(_close_test_app, controller)
+            return controller
+
+        reopened = reopen()
+        self.assertEqual(reopened.preset_controls.capture(), preset)
+        self.assertEqual(reopened.preset_controls.selector.get(), "Rewards")
+        self.assertFalse(reopened._is_running)
+        reopened._bind_instance(EmulatorInstance(0, "Farm 0"))
+        self.assertTrue(reopened.opt_event_pumpkin.get())
+
+        settings.toggle.invoke()
+        self.assertEqual(settings.selector.get(), "Rewards")
+        disabled = reopen()
+        self.assertEqual(disabled.preset_controls.selector.get(), "")
+        self.assertFalse(disabled.opt_daily_reward.get())
 
     def test_settings_window_saves_and_clears_the_cuda_preference(self):
         button = self.app.settings_button

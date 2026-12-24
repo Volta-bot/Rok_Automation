@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from rok_automation.ui.farming_presets import FarmingPresetStore
+from rok_automation.ui.farming_presets import FarmingPresetStore, StartupPreset
 
 
 class TestFarmingPresetStore(unittest.TestCase):
@@ -50,17 +50,19 @@ class TestFarmingPresetStore(unittest.TestCase):
     def test_failed_write_preserves_previous_library(self):
         options = {"enabled": True, "material": "Iron"}
         self.store.create("Daily", options)
+        self.store.set_startup("single", enabled=True, name="Daily")
         with patch("rok_automation.storage.os.fsync", side_effect=OSError("write failed")):
             with self.assertRaises(OSError):
                 self.store.rename("Daily", "City")
         self.assertEqual(self.store.read(), {"Daily": options})
+        self.assertEqual(self.store.read_startup("single")[0], StartupPreset(True, "Daily"))
         self.store.rename("Daily", "City")
         self.assertEqual(self.store.read(), {"City": options})
 
     def test_competing_store_cannot_write_while_library_is_locked(self):
         options = {"enabled": True, "material": "Iron"}
         other = self.open_store()
-        with self.store._edit() as presets:
+        with self.store._edit() as (presets, _):
             presets["Daily"] = options
             with self.assertRaisesRegex(OSError, "Another window"):
                 other.create("City", options)
@@ -73,3 +75,21 @@ class TestFarmingPresetStore(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid farming option values"):
             self.store.create("New", {"enabled": False, "material": "Bone"})
         self.assertEqual(self.path.read_text(encoding="utf-8"), invalid)
+
+    def test_legacy_presets_and_independent_startup_choices_survive_rename_and_reload(self):
+        options = {"enabled": False, "material": "Bone"}
+        # A preset called "version" is valid in the original unversioned file.
+        self.path.write_text('{"version": {"enabled": false, "material": "Bone"}}', encoding="utf-8")
+        self.assertEqual(self.store.read_startup("single"), (StartupPreset(), {"version": options}))
+        self.store.set_startup("single", name="version")
+        other = self.open_store()
+        other.set_startup("master", enabled=True, name="version")
+        self.assertEqual(other.read_startup("single")[0], StartupPreset(False, "version"))
+
+        self.store.rename("version", "Daily")
+        other.set_startup("single", enabled=True)
+        other.set_startup("master", enabled=False)
+        self.assertEqual(self.store.read_startup("master"), (StartupPreset(False, "Daily"), {"Daily": options}))
+        self.assertEqual(self.open_store().read_startup("single"), (StartupPreset(True, "Daily"), {"Daily": options}))
+        with self.assertRaisesRegex(ValueError, "no longer available"):
+            self.store.set_startup("single", name="version")

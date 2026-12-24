@@ -22,6 +22,8 @@ Use the keys in `CORE_FARMING_OPTIONS` and `ADDITIONAL_FARMING_OPTIONS` plus the
 
 Store the named snapshots in `data_root() / "state" / "farming_presets.json"`, following the existing application preference location. A single file lets a rename publish in one operation. Use `storage.write_json` for atomic replacement and serialize the read, validate, and write operations across windows using the existing platform file-locking pattern. Refresh the name list before opening the dropdown and after a successful write. Trim names and compare them case-insensitively while retaining their display spelling. Validate names and the selected target against the latest saved data before mutating it.
 
+Store the per-controller startup preferences alongside the presets so a rename can update the selected names in the same write. Read existing preset files and treat them as having startup loading disabled. Settings changes take effect on the next launch. Apply the Single Controller preference on standalone startup and apply the Master preference before the user starts any instances. Single Controllers opened by Master receive the launch form snapshot through the existing handoff.
+
 ## Risks and trade-offs
 
 - Atomic replacement protects the previous library on a failed write. The UI reports read and write errors and updates its selected name only after a successful operation. A malformed library should be surfaced as an error and preserved for recovery.

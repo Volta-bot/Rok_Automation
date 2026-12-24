@@ -16,3 +16,12 @@ The Master Controller SHALL show a **Settings Preset** dropdown above both farmi
 - **WHEN** the user applies a preset in Master and then clicks **Start selected**
 - **THEN** the selected instances receive the current launch options, including any edits made after applying the preset
 - **AND** applying the preset itself preserves instance selections, general preferences, and options in already running Single Controllers
+
+### Requirement: Choose a startup preset in Master Controller
+
+Master Controller Settings SHALL offer an option to load a preset on startup, off by default, and a dropdown of saved presets. The preference SHALL persist independently of Single Controller and follow the chosen preset when it is renamed.
+
+#### Scenario: Open Master Controller with startup loading enabled
+
+- **WHEN** the user opens Master with an available startup preset selected and automatic loading enabled
+- **THEN** Launch Options shows that preset and its saved farming options for the next explicit start

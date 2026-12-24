@@ -21,8 +21,22 @@ The Single Controller SHALL place a read-only **Settings Preset** dropdown above
 
 #### Scenario: Open a Single Controller with saved presets available
 
-- **WHEN** the user opens a Single Controller
+- **WHEN** the user opens a Single Controller with automatic startup loading off or without a saved startup choice
 - **THEN** the saved names are available for selection and the form starts with its regular initial or launch-provided options
+
+### Requirement: Choose a startup preset in Single Controller
+
+Single Controller Settings SHALL offer an option to load a preset on startup, off by default, and a dropdown of saved presets. The preference SHALL persist independently of Master and follow the chosen preset when it is renamed.
+
+#### Scenario: Open a standalone Single Controller with startup loading enabled
+
+- **WHEN** the user opens a standalone Single Controller with an available startup preset selected and automatic loading enabled
+- **THEN** the form shows that preset and its saved farming options before the user starts automation
+
+#### Scenario: Open a Single Controller from Master
+
+- **WHEN** Master opens a Single Controller and passes it launch options
+- **THEN** the Single Controller starts with the options passed by Master
 
 ### Requirement: Save and rename named farming presets
 

@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from tkinter import messagebox, simpledialog, ttk
 
 from rok_automation.ui.branding import brand_window
-from rok_automation.ui.farming_presets import FarmingPreset, FarmingPresetStore
+from rok_automation.ui.farming_presets import FarmingPreset, FarmingPresetStore, PresetController
 from rok_automation.ui.theme import BODY_FONT, ModernColors, workspace_combobox
 
 
@@ -44,6 +44,57 @@ class _PresetNameDialog(simpledialog.Dialog):
 
     def apply(self) -> None:
         self.result = self.entry.get()
+
+
+class StartupPresetControls(ttk.Frame):
+    def __init__(self, parent: ttk.Frame, store: FarmingPresetStore, controller: PresetController) -> None:
+        super().__init__(parent, style="Card.TFrame")
+        self._store = store
+        self._controller = controller
+        self._enabled = tk.BooleanVar(self)
+        self.toggle = ttk.Checkbutton(
+            self, text="Load a preset on startup", variable=self._enabled,
+            command=lambda: self._save(enabled=self._enabled.get()), style="Settings.TCheckbutton",
+        )
+        self.toggle.pack(anchor="w")
+        row = ttk.Frame(self, style="Card.TFrame")
+        row.pack(fill=tk.X, padx=(22, 0), pady=(5, 0))
+        ttk.Label(row, text="Startup preset", style="Settings.Description.TLabel").pack(side=tk.LEFT, padx=(0, 8))
+        self.selector = ttk.Combobox(
+            row, name="farming_preset", state="readonly", style="Preset.Dark.TCombobox",
+            font=BODY_FONT, width=18, postcommand=self.refresh,
+        )
+        self.selector.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.selector.bind("<<ComboboxSelected>>", lambda _event: self._save(name=self.selector.get()))
+        self._read_error = ttk.Label(
+            self, text="Could not read the startup preset settings.", style="Settings.Description.TLabel",
+            foreground=ModernColors.ACCENT_RED,
+        )
+        self.refresh()
+
+    def refresh(self) -> None:
+        try:
+            preference, presets = self._store.read_startup(self._controller)
+        except (OSError, ValueError):
+            self.toggle.configure(state=tk.DISABLED)
+            self.selector.configure(state=tk.DISABLED)
+            self._read_error.pack(anchor="w", pady=(5, 0))
+            return
+        self._read_error.pack_forget()
+        self._enabled.set(preference.enabled)
+        self.toggle.configure(state=tk.NORMAL if presets or preference.enabled else tk.DISABLED)
+        self.selector.configure(values=sorted(presets, key=str.casefold), state="readonly" if presets else tk.DISABLED)
+        if presets:
+            self.selector.set(preference.name if preference.name in presets else "")
+        else:
+            self.selector.set("No saved presets")
+
+    def _save(self, *, enabled: bool | None = None, name: str | None = None) -> None:
+        try:
+            self._store.set_startup(self._controller, enabled=enabled, name=name)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Startup Preset", str(exc), parent=self.winfo_toplevel())
+        self.refresh()
 
 
 class FarmingPresetControls(ttk.Frame):
@@ -105,6 +156,18 @@ class FarmingPresetControls(ttk.Frame):
 
     def capture(self) -> FarmingPreset:
         return {name: variable.get() for name, variable in self._option_vars.items()}
+
+    def load_on_startup(self, controller: PresetController) -> None:
+        try:
+            preference, presets = self.store.read_startup(controller)
+        except (OSError, ValueError) as exc:
+            self._warn(f"Could not load startup preset. {exc}")
+            return
+        name = preference.name
+        if preference.enabled and name is not None and name in presets:
+            self.selector.configure(values=sorted(presets, key=str.casefold))
+            self._apply(presets[name])
+            self._show_selected(name)
 
     def clear_selection(self) -> None:
         self._show_selected("")

@@ -86,10 +86,10 @@ from rok_automation.logic.resource_selector import (
     format_resource_amount,
 )
 from rok_automation.ui.branding import add_window_brand
-from rok_automation.ui.farming_presets import FarmingPresetStore
+from rok_automation.ui.farming_presets import FarmingPresetStore, PresetController
 from rok_automation.ui.help_topics import HELP_TOPICS
 from rok_automation.ui.icons import icon_image, set_button_icon
-from rok_automation.ui.preset_controls import FarmingPresetControls
+from rok_automation.ui.preset_controls import FarmingPresetControls, StartupPresetControls
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.rounded import round_corners
 from rok_automation.ui.theme import (
@@ -199,13 +199,17 @@ def _get_python_cli_executable() -> str:
 
 def build_settings_button(
     parent: tk.Misc, cuda_option: tk.Variable, *, display_scale: float,
+    preset_store: FarmingPresetStore, preset_controller: PresetController,
     action_tabs: tuple[tuple[str, tuple[tuple[str, Callable[[], None]], ...]], ...] = (),
 ) -> tk.Button:
     window: tk.Toplevel | None = None
+    startup_preset: StartupPresetControls | None = None
 
     def open_settings() -> None:
-        nonlocal window
+        nonlocal window, startup_preset
         if window is not None and window.winfo_exists():
+            if startup_preset is not None:
+                startup_preset.refresh()
             window.deiconify()
             window.lift()
             window.focus_set()
@@ -294,6 +298,16 @@ def build_settings_button(
             preferences, text="The portable build uses CPU OCR." if portable else "Applies to the next run or diagnostic.",
             style="Settings.Description.TLabel",
         ).pack(anchor="w", padx=(22, 0), pady=(3, 0))
+        tk.Frame(preferences, bg=border, height=1).pack(fill=tk.X, pady=(15, 12))
+        startup_controls = StartupPresetControls(preferences, preset_store, preset_controller)
+        startup_controls.pack(fill=tk.X)
+        startup_preset = startup_controls
+
+        def refresh_startup_preset(event: tk.Event) -> None:
+            if event.widget is window:
+                startup_controls.refresh()
+
+        window.bind("<FocusIn>", refresh_startup_preset, add=True)
 
         for tab_label, actions in action_tabs:
             panel = ttk.Frame(tabs, style="Card.TFrame", padding=(16, 16))
@@ -412,6 +426,7 @@ class ROKAutomationApp:
 
         # Options state
         self.farming_options = create_farming_options(root)
+        self._preset_store = create_farming_preset_store()
         for option, variable in self.farming_options.items():
             setattr(self, option, variable)
         self.gmail_account_entry = tk.StringVar(root)
@@ -433,6 +448,7 @@ class ROKAutomationApp:
 
         # Check emulator status initially
         if bound_instance is None:
+            self.preset_controls.load_on_startup("single")
             self._initial_refresh_id = self.root.after(200, self._refresh_at_startup)
         else:
             label = f"{bound_instance.name} (#{bound_instance.index})"
@@ -585,7 +601,7 @@ class ROKAutomationApp:
         content.columnconfigure(0, weight=3)
         content.columnconfigure(2, weight=2)
         self.preset_controls = FarmingPresetControls(
-            parent, create_farming_preset_store(), self.farming_options, scroll_target=content.master,
+            parent, self._preset_store, self.farming_options, scroll_target=content.master,
             warn=self.log_warning, on_apply=self._sync_applied_farming_options,
         )
         self.preset_controls.grid(row=0, column=0, sticky="ew", padx=padding, pady=(padding, 0))
@@ -623,6 +639,7 @@ class ROKAutomationApp:
         self.btn_help.pack(side=tk.LEFT)
         self.settings_button = build_settings_button(
             header_actions, self.opt_cuda_ocr, display_scale=self.display_scale,
+            preset_store=self._preset_store, preset_controller="single",
             action_tabs=(
                 ("Quick Tools & Diagnostics", (
                     ("Screenshot", self.run_screenshot_test),
