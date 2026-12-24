@@ -8,7 +8,7 @@ Start automation on a chosen set of MuMu instances with shared options while kee
 
 ### Requirement: Select instances and shared farming options
 
-The Master Controller SHALL provide a compact window with the Single Controller's dark theme, a default MuMu instance view with a checklist and startup status, and a dedicated Launch Options view. Start remains accessible in both views. Account lists and worker consoles SHALL remain in the Single Controllers.
+The Master Controller SHALL open on Launch Options in a window that uses the Single Controller's dark theme. Its Instances view SHALL show a MuMu checklist and startup status. Start remains accessible in both views. Account lists and worker consoles SHALL remain in the Single Controllers.
 
 #### Scenario: Discover configured instances
 
@@ -34,6 +34,7 @@ The Master Controller SHALL open and bind a Single Controller to each selected M
 
 - **WHEN** two selected instances complete Android and game startup
 - **THEN** each has a Single Controller connected to its own instance and running with the selected settings
+- **AND** Master closes after both workers confirm startup and their Single Controllers stay open
 
 #### Scenario: Start an already running instance
 
@@ -52,8 +53,9 @@ The Master Controller SHALL open and bind a Single Controller to each selected M
 
 #### Scenario: Startup fails for one instance
 
-- **WHEN** an instance is busy, times out, or cannot open the game
+- **WHEN** an instance is busy, times out, cannot open the game, or its worker fails to confirm startup
 - **THEN** the Master Controller reports the issue beside that instance and continues starting the other selected instances
+- **AND** Master stays open so the user can review startup status
 
 #### Scenario: MuMuManager temporarily fails to initialize
 
@@ -73,7 +75,7 @@ The application SHALL provide a batch file that starts the Master Controller fro
 #### Scenario: Launch by double-clicking
 
 - **WHEN** the user opens the master batch file
-- **THEN** the Master Controller opens with the MuMu checklist
+- **THEN** the Master Controller opens on Launch Options and discovers the MuMu instances for the Instances checklist
 
 ### Requirement: Share the resource override across selected instances
 

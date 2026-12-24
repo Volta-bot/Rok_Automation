@@ -38,9 +38,9 @@ The Single Controller opens to **Automation Options**. **Start automation** swit
 
 ### Master Controller
 
-Double-click `run_master.bat` to start several instances from one window. All discovered MuMu instances are checked initially. Uncheck any you want to skip in **Instances**, adjust the shared settings in **Launch Options**, then click **Start selected**. The master opens the selected emulators as needed, waits for Android, opens Rise of Kingdoms, and starts automation in a separate Single Controller for each instance.
+Double-click `run_master.bat` to open **Launch Options**. All discovered MuMu instances are checked initially. Uncheck any you want to skip in **Instances**, adjust the shared settings, then click **Start selected**. Master opens the selected emulators as needed, waits for Android, opens Rise of Kingdoms, and starts automation in a separate Single Controller for each instance.
 
-Each Single Controller opened by Master starts on **Live Log** and has its own controls and account list. You can close the master while its Single Controllers keep running. When Rise of Kingdoms is installed in both editions, startup opens the Vietnamese Gamota edition.
+Each Single Controller opened by Master starts on **Live Log** and has its own controls and account list. When exactly two instances are selected, Master closes automatically after both workers confirm startup. The Single Controllers keep running independently. A failed or skipped start keeps Master open with details in **Instances**. When Rise of Kingdoms is installed in both editions, startup opens the Vietnamese Gamota edition.
 
 ### Farming dashboard
 

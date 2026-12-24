@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
+from rok_automation.game.console import WORKER_READY
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME
 from rok_automation.logic.resource_selector import Resource
@@ -98,6 +99,7 @@ class TestMasterController(unittest.TestCase):
 
     def test_launches_selected_instances_and_copies_options_before_start(self):
         self.assertEqual(list(self.master.rows), [0, 1, 9, 12])
+        self.assertEqual(self.master.workspace.select(), str(self.master.options_view))
         self.assertTrue(all(row.selected.get() for row in self.master.rows.values()))
         presets = self.master.preset_controls
         presets.store.create("Existing", presets.capture())
@@ -198,10 +200,57 @@ class TestMasterController(unittest.TestCase):
             self.assertIn(f"127.0.0.1:{16384 + index}", controller.emulator_status_badge.cget("text"))
         self.assertIn("was not found", self.master.rows[9].status.cget("text"))
         self.assertIsNone(self.master.controllers[9]._instance_lock)
+        self.assertFalse(self.master.closed)
 
         self.master.close()
         self.assertEqual(self.root.state(), "withdrawn")
         self.assertTrue(self.master.controllers[0].root.winfo_exists())
+
+    def _start_pair(self):
+        master = self.master
+        processes = {index: MagicMock(poll=MagicMock(return_value=None)) for index in (0, 1)}
+        for index, row in master.rows.items():
+            row.selected.set(index in processes)
+
+        def prepare(_family, instance, _report):
+            return f"127.0.0.1:{16416 + instance.index}"
+
+        self.root.deiconify()
+        with patch("rok_automation.ui.master.ROKAutomationApp", side_effect=self._create_single), \
+             patch("rok_automation.ui.master.prepare_rok_instance", side_effect=prepare), \
+             patch.object(ROKAutomationApp, "_spawn_process", side_effect=lambda cmd: processes[int(cmd[-1])]), \
+             patch.object(ROKAutomationApp, "_run_subprocess_worker"):
+            master.start()
+            self._wait_until(lambda: not master.pending)
+        return processes
+
+    def test_closes_master_only_after_both_workers_report_ready(self):
+        master = self.master
+        processes = self._start_pair()
+        first, second = (master.controllers[index] for index in processes)
+        self.assertFalse(master.closed)
+        self.assertTrue(master.start_button.instate(["disabled"]))
+        first._output_queue.put(WORKER_READY)
+        self._wait_until(lambda: first._worker_ready)
+        self.assertFalse(master.closed)
+        second._output_queue.put(WORKER_READY)
+        self._wait_until(lambda: master.closed)
+        self.assertEqual(self.root.state(), "withdrawn")
+        for index, controller in master.controllers.items():
+            self.assertTrue(controller.root.winfo_viewable())
+            self.assertIs(controller._current_process, processes[index])
+            self.assertIn(f"127.0.0.1:{16416 + index}", controller.emulator_status_badge.cget("text"))
+
+    def test_keeps_master_open_if_one_worker_exits_during_startup(self):
+        master = self.master
+        processes = self._start_pair()
+        master.controllers[0]._output_queue.put(WORKER_READY)
+        processes[1].poll.return_value = 1
+        self._wait_until(lambda: master._launch_failed)
+        self.assertFalse(master.closed)
+        self.assertEqual(self.root.state(), "normal")
+        self.assertIn("stopped during startup", master.rows[1].status.cget("text"))
+        self.assertTrue(master.start_button.instate(["!disabled"]))
 
     def test_preset_library_is_shared_with_single_controller(self):
         window = tk.Toplevel(self.root)

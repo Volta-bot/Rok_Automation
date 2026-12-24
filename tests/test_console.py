@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from rok_automation.game.console import format_log, split_log
+from rok_automation.game.console import WORKER_READY, format_log, split_log
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.automation.gmail_switcher import GmailIdentity, GmailRotation, GmailSwitcher, _LilithScreen
 
@@ -17,6 +17,7 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(format_log("[ERROR] Missing frame"), "[Error] Missing frame")
         self.assertEqual(format_log("[Gmail] Signed in", "Farm"), "[Gmail] Signed in")
         self.assertEqual(format_log("[GMAIL_PROGRESS_UPDATED]"), "[GMAIL_PROGRESS_UPDATED]")
+        self.assertEqual(format_log(WORKER_READY), WORKER_READY)
         self.assertEqual(split_log("[AC:U] Vàng8", "Account"), ("Account", "[AC:U] Vàng8"))
 
     def test_gui_renders_one_timestamp_and_a_separate_colored_tag(self):

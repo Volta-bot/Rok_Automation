@@ -12,6 +12,8 @@ import sys
 import re
 
 
+WORKER_READY = "[WORKER_READY]"
+
 TAG_COLORS = {
     "Farm": "#74C7EC", "Account": "#CBA6F7", "Gmail": "#F5C2E7",
     "Search": "#89DCEB", "Troops": "#A6E3A1", "City": "#FAB387",
@@ -38,8 +40,8 @@ def split_log(message: str, default_tag: str = "Info") -> tuple[str, str]:
 
 def format_log(message: str, default_tag: str = "Info") -> str:
     # Internal progress markers are consumed by the GUI, never user-facing logs.
-    if str(message).strip() == "[GMAIL_PROGRESS_UPDATED]":
-        return str(message).strip()
+    if (marker := str(message).strip()) in {"[GMAIL_PROGRESS_UPDATED]", WORKER_READY}:
+        return marker
     tag, body = split_log(message, default_tag)
     return f"[{tag}] {body}"
 

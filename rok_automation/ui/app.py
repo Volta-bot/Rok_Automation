@@ -45,7 +45,7 @@ from rok_automation.automation.session_summary import (
 from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
 from rok_automation.game.adb import connect_instance_adb
 from rok_automation.game.display import enable_dpi_awareness
-from rok_automation.game.console import TAG_COLORS, split_log
+from rok_automation.game.console import TAG_COLORS, WORKER_READY, split_log
 from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
 from rok_automation.game.error_screenshots import (
     ERROR_PNG_FLAG_FILENAME,
@@ -415,6 +415,7 @@ class ROKAutomationApp:
 
         # Process & Thread state
         self._current_process: subprocess.Popen[str] | None = None
+        self._worker_ready = False
         self._worker_thread: threading.Thread | None = None
         self._output_queue: queue.Queue[str | None] = queue.Queue()
         self._is_running = False
@@ -2069,6 +2070,7 @@ class ROKAutomationApp:
             self._set_running_state(False)
             return
 
+        self._worker_ready = False
         self._current_process = process
         self._set_running_state(True)
         self._worker_thread = threading.Thread(
@@ -2163,6 +2165,7 @@ class ROKAutomationApp:
                 line = self._output_queue.get_nowait()
                 if line is None:
                     # Sentinel received: process finished
+                    self._worker_ready = False
                     if self._active_farm_scope is not None and not self._active_account_tasks_only:
                         self._sync_farming_report(self._finish_dashboard_run())
                     self._release_instance_lock()
@@ -2170,6 +2173,9 @@ class ROKAutomationApp:
                     self.refresh_signed_in_accounts()
                     self.check_emulator_connection()
                 else:
+                    if line == WORKER_READY:
+                        self._worker_ready = True
+                        continue
                     if GMAIL_PROGRESS_UPDATED in line:
                         self.refresh_signed_in_accounts()
                         continue

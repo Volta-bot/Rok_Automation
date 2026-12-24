@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 import tkinter as tk
 from dataclasses import dataclass
 from datetime import datetime
+from subprocess import Popen
 from tkinter import ttk
 
 from rok_automation.automation.gmail_switcher import DEFAULT_SIGNED_IN_ACCOUNTS_PATH
@@ -40,6 +42,9 @@ from rok_automation.ui.theme import (
 )
 
 
+_WORKER_START_TIMEOUT = 60.0
+
+
 @dataclass
 class InstanceRow:
     instance: EmulatorInstance
@@ -56,13 +61,15 @@ class MasterController:
         self.rows: dict[int, InstanceRow] = {}
         self.controllers: dict[int, ROKAutomationApp] = {}
         self.pending: set[int] = set()
+        self._pair_workers: dict[int, tuple[Popen[str], float]] | None = None
+        self._launch_failed = False
         self.events = queue.SimpleQueue()
         self.refreshing = False
         self.closed = False
 
         root.title("ROKauto — Master Controller")
         root.configure(bg=Colors.BG_DARK)
-        root.geometry(f"{round(740 * display_scale)}x{round(560 * display_scale)}")
+        root.geometry(f"{round(820 * display_scale)}x{round(640 * display_scale)}")
         root.minsize(round(592 * display_scale), round(460 * display_scale))
         root.protocol("WM_DELETE_WINDOW", self.close)
         ROKAutomationApp.setup_styles(root)
@@ -112,6 +119,7 @@ class MasterController:
         )
         round_corners(self.options_view, round(10 * self.display_scale))
         self._build_options(self.options_view)
+        self.workspace.select(self.options_view)
 
     def _build_instances(self, instances: ttk.Frame) -> None:
         header = ttk.Frame(instances, style="Card.TFrame")
@@ -196,9 +204,10 @@ class MasterController:
         return "break"
 
     def refresh(self) -> None:
-        if self.refreshing or self.pending:
+        if self.refreshing or self.pending or self._pair_workers is not None:
             return
         self.refreshing = True
+        self._launch_failed = False
         self._update_controls()
         threading.Thread(target=self._discover, daemon=True).start()
 
@@ -282,13 +291,17 @@ class MasterController:
 
     def _update_controls(self) -> None:
         selected = sum(row.selected.get() for row in self.rows.values())
-        busy = self.refreshing or bool(self.pending)
+        busy = self.refreshing or bool(self.pending) or self._pair_workers is not None
         self.start_button.config(state=tk.NORMAL if selected and not busy else tk.DISABLED)
         self.refresh_button.config(state=tk.DISABLED if busy else tk.NORMAL)
         if self.refreshing:
             status = "Finding MuMu instances…"
         elif self.pending:
             status = f"Starting {len(self.pending)} MuMu instance(s)…"
+        elif self._pair_workers is not None:
+            status = "Confirming automation startup…"
+        elif self._launch_failed:
+            status = "Startup incomplete. See Instances."
         elif self.rows:
             status = f"{selected} selected"
         else:
@@ -297,14 +310,24 @@ class MasterController:
 
     @error_screenshot_run()
     def start(self) -> None:
-        if self.refreshing or self.pending:
+        if self.closed or self.refreshing or self.pending or self._pair_workers is not None:
             return
+        selected = [row.instance for row in self.rows.values() if row.selected.get()]
+        self._pair_workers = {} if len(selected) == 2 else None
+        self._launch_failed = False
         self.preset_controls.load_automatically()
         options = {name: variable.get() for name, variable in self.options.items()}
-        for row in self.rows.values():
-            if row.selected.get():
-                self._open_controller(row.instance, options)
+        for instance in selected:
+            try:
+                self._open_controller(instance, options)
+            except Exception as exc:
+                self._mark_launch_failed()
+                self._show_status(instance.index, f"Could not start Single Controller: {exc}", error=True)
         self._update_controls()
+
+    def _mark_launch_failed(self) -> None:
+        self._pair_workers = None
+        self._launch_failed = True
 
     def _open_controller(self, instance: EmulatorInstance, options: dict[str, bool | str]) -> None:
         index = instance.index
@@ -312,10 +335,15 @@ class MasterController:
         if controller is None:
             window = tk.Toplevel(self.root)
             window.withdraw()
-            controller = ROKAutomationApp(window, display_scale=self.display_scale, bound_instance=instance)
+            try:
+                controller = ROKAutomationApp(window, display_scale=self.display_scale, bound_instance=instance)
+            except Exception:
+                window.destroy()
+                raise
             self.controllers[index] = controller
             window.bind("<Destroy>", lambda event: self._controller_closed(event, index))
         elif controller._is_running:
+            self._mark_launch_failed()
             self._show_status(index, "Automation already running")
             return
 
@@ -323,6 +351,7 @@ class MasterController:
             controller.farming_options[name].set(value)
         controller.preset_controls.clear_selection()
         if not controller._acquire_instance_lock():
+            self._mark_launch_failed()
             self._show_status(index, "Instance busy or lock unavailable", error=True)
             controller.root.deiconify()
             return
@@ -330,7 +359,13 @@ class MasterController:
         controller.root.withdraw()
         self.pending.add(index)
         self._show_status(index, "Starting…")
-        threading.Thread(target=self._prepare, args=(instance, error_run_start_time()), daemon=True).start()
+        try:
+            threading.Thread(target=self._prepare, args=(instance, error_run_start_time()), daemon=True).start()
+        except RuntimeError:
+            self.pending.remove(index)
+            controller._release_instance_lock()
+            controller.root.deiconify()
+            raise
 
     def _prepare(self, instance: EmulatorInstance, started_at: datetime) -> None:
         index = instance.index
@@ -346,41 +381,82 @@ class MasterController:
             self.events.put((self._finish_start, (index, started_at, serial)))
 
     def _finish_start(self, index: int, started_at: datetime, serial: str | None, error: str = "") -> None:
-        controller = self.controllers[index]
-        try:
-            with error_screenshot_run(started_at):
-                if serial:
-                    controller.show_connected(serial)
-                    controller.start_automation(from_master=True)
-                    if controller._is_running:
-                        self._show_status(index, "Automation started")
-                    else:
-                        self._show_status(index, "Automation idle. See Single Controller.")
-                else:
-                    controller.log_error(error)
-                    self._show_status(index, error, error=True)
-                    controller.emulator_status_badge.config(text="Startup failed", fg=Colors.LOG_ERROR)
-        finally:
-            if not controller._is_running:
-                controller._release_instance_lock()
-            controller.root.deiconify()
-            self.pending.remove(index)
+        controller = self.controllers.get(index)
+        if controller is None:
+            self.pending.discard(index)
+            self._mark_launch_failed()
             self._update_controls()
+            return
+        with error_screenshot_run(started_at):
+            try:
+                if not serial:
+                    controller.emulator_status_badge.config(text="Startup failed", fg=Colors.LOG_ERROR)
+                    raise RuntimeError(error or "Could not connect to MuMu.")
+                controller.show_connected(serial)
+                controller.start_automation(from_master=True)
+                process = controller._current_process
+                if not controller._is_running or process is None:
+                    self._mark_launch_failed()
+                    self._show_status(index, "Automation did not start. See Single Controller.", error=True)
+                else:
+                    self._show_status(index, "Automation started")
+                    if self._pair_workers is not None:
+                        self._pair_workers[index] = (process, time.monotonic() + _WORKER_START_TIMEOUT)
+            except Exception as exc:
+                self._mark_launch_failed()
+                controller.log_error(str(exc))
+                self._show_status(index, str(exc), error=True)
+            finally:
+                if not controller._is_running:
+                    controller._release_instance_lock()
+                controller.root.deiconify()
+                self.pending.remove(index)
+                self._update_controls()
+
+    def _check_pair_startup(self) -> None:
+        workers = self._pair_workers
+        if workers is None:
+            return
+        ready = 0
+        now = time.monotonic()
+        for index, (process, deadline) in workers.items():
+            controller = self.controllers[index]
+            if controller._current_process is not process or process.poll() is not None:
+                error = "Automation stopped during startup. See Single Controller."
+            elif controller._worker_ready:
+                ready += 1
+                continue
+            elif now >= deadline:
+                error = "Automation startup could not be confirmed. See Single Controller."
+            else:
+                continue
+            self._mark_launch_failed()
+            self._show_status(index, error, error=True)
+            self._update_controls()
+            return
+        if ready == 2 and not self.pending:
+            self.close()
 
     def _poll_events(self) -> None:
         while not self.events.empty():
             callback, args = self.events.get_nowait()
             callback(*args)
+        self._check_pair_startup()
         self._poll_id = self.root.after(50, self._poll_events)
 
     def _controller_closed(self, event: tk.Event, index: int) -> None:
         if event.widget is self.controllers[index].root:
             del self.controllers[index]
+            if self._pair_workers is not None and (index in self._pair_workers or index in self.pending):
+                self._mark_launch_failed()
+                self._show_status(index, "Single Controller closed during startup", error=True)
+                self._update_controls()
             if self.closed and not self.controllers:
                 self.root.after_idle(self._destroy)
 
     def close(self) -> None:
         self.closed = True
+        self._pair_workers = None
         if self.controllers:
             self.root.withdraw()
         else:

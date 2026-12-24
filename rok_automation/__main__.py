@@ -5,7 +5,7 @@ import os
 import sys
 from contextlib import nullcontext
 from datetime import datetime
-from rok_automation.game.console import safe_print as print, format_log
+from rok_automation.game.console import WORKER_READY, format_log, safe_print as print
 from pathlib import Path
 from typing import Any
 
@@ -446,6 +446,8 @@ def _run_game_command(game, args) -> int:
     if args.cycle_gmail_only:
         from rok_automation.automation.gmail_cycle import cycle_gmail_accounts
         try:
+            if os.environ.get("ROK_GUI_WORKER") == "1":
+                print(WORKER_READY)
             cycle_gmail_accounts(game)
         except KeyboardInterrupt:
             print("[Warning] Gmail cycle stopped by user")
@@ -505,6 +507,8 @@ def _run_game_command(game, args) -> int:
                 switch_rok_accounts=not args.current_rok_only,
                 gmail_state_path=args.gmail_state,
             )
+            if os.environ.get("ROK_GUI_WORKER") == "1":
+                print(WORKER_READY)
             context = controller.run()
         except KeyboardInterrupt:
             print("\n[!] Force stop requested by user.")
