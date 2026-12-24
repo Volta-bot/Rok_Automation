@@ -17,7 +17,7 @@ from rok_automation.logic.resource_selector import Resource
 from rok_automation.storage import write_json
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.ui.master import MasterController
-from rok_automation.ui.preset_controls import StartupPresetControls
+from rok_automation.ui.preset_controls import PresetLoadingControls
 
 
 class TestMasterController(unittest.TestCase):
@@ -101,7 +101,7 @@ class TestMasterController(unittest.TestCase):
         self.assertTrue(all(row.selected.get() for row in self.master.rows.values()))
         presets = self.master.preset_controls
         presets.store.create("Existing", presets.capture())
-        presets.store.set_startup("single", enabled=True, name="Existing")
+        presets.store.set_startup(enabled=True, name="Existing")
         self.master.rows[1].selected.set(False)
         self.master.options["opt_switch_gmail"].set(False)
         self.master.options["opt_daily_reward"].set(True)
@@ -118,7 +118,7 @@ class TestMasterController(unittest.TestCase):
         button.invoke()
         settings = next(widget for widget in self.root.winfo_children() if isinstance(widget, tk.Toplevel))
         notebook = next(widget for widget in settings.winfo_children() if isinstance(widget, ttk.Notebook))
-        self.assertEqual(tuple(notebook.tab(tab, "text") for tab in notebook.tabs()), ("Preferences",))
+        self.assertEqual(tuple(notebook.tab(tab, "text") for tab in notebook.tabs()), ("Preferences", "Preset Loading"))
         options = settings.nametowidget(notebook.tabs()[0]).winfo_children()
         labels = {widget.cget("text"): widget for widget in options if isinstance(widget, ttk.Checkbutton)}
         self.assertIn("Restart game on unrecognized screens", labels)
@@ -142,6 +142,11 @@ class TestMasterController(unittest.TestCase):
         self.assertFalse(self.master.rows[1].selected.get())
         self.assertTrue(self.master.options["opt_cuda_ocr"].get())
         self.assertFalse(self.master.controllers)
+        presets.store.set_startup(enabled=False)
+        presets.store.set_timed(enabled=True, name="Launch", start=6 * 60, end=7 * 60)
+        presets.selector.current(0)
+        presets.selector.event_generate("<<ComboboxSelected>>")
+        self.assertFalse(self.master.options["opt_override_resource"].get())
 
         def prepare(family, instance, report):
             if instance.index == 9:
@@ -151,8 +156,11 @@ class TestMasterController(unittest.TestCase):
         with patch("rok_automation.ui.master.ROKAutomationApp", side_effect=self._create_single), \
              patch("rok_automation.ui.master.prepare_rok_instance", side_effect=prepare) as prep, \
              patch.object(ROKAutomationApp, "_spawn_process", return_value=MagicMock()) as spawn, \
-             patch.object(ROKAutomationApp, "_run_subprocess_worker"):
+             patch.object(ROKAutomationApp, "_run_subprocess_worker"), \
+             patch("rok_automation.ui.preset_controls.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 24, 6, 59)
             self.master.start()
+            clock.now.return_value = datetime(2026, 12, 24, 7, 0)
             for controller in self.master.controllers.values():
                 self.assertEqual(controller.workspace.select(), str(controller.live_log_view))
             self.master.options["opt_forge_material"].set("Wood")
@@ -226,36 +234,45 @@ class TestMasterController(unittest.TestCase):
         selector.event_generate("<<ComboboxSelected>>")
         self.assertEqual(single.opt_forge_material.get(), "Iron")
 
-    def test_master_settings_load_its_own_startup_preset_when_reopened(self):
+    def test_timed_settings_are_shared_across_both_controller_launches(self):
         master = self.master
         store = master.preset_controls.store
-        store.create("Single", {**master.preset_controls.capture(), "opt_override_resource_choice": "Wood"})
-        store.create("Master", {**master.preset_controls.capture(), "opt_override_resource_choice": "Stone"})
-        store.set_startup("single", enabled=True, name="Single")
+        store.create("Night", {**master.preset_controls.capture(), "opt_override_resource_choice": "Stone"})
 
         master.settings_button.invoke()
         window = next(widget for widget in self.root.winfo_children() if isinstance(widget, tk.Toplevel))
         notebook = next(widget for widget in window.winfo_children() if isinstance(widget, ttk.Notebook))
-        preferences = window.nametowidget(notebook.tabs()[0])
-        settings = next(widget for widget in preferences.winfo_children() if isinstance(widget, StartupPresetControls))
-        settings.toggle.invoke()
-        settings.selector.current(0)
-        settings.selector.event_generate("<<ComboboxSelected>>")
+        tab = window.nametowidget(notebook.tabs()[1])
+        settings = next(widget for widget in tab.winfo_children() if isinstance(widget, PresetLoadingControls))
+        settings.start_hour.current(23)
+        settings.start_hour.event_generate("<<ComboboxSelected>>")
+        settings.end_hour.current(1)
+        settings.end_hour.event_generate("<<ComboboxSelected>>")
+        settings.timed_selector.current(0)
+        settings.timed_selector.event_generate("<<ComboboxSelected>>")
+        settings.timed_toggle.invoke()
         self.assertEqual(master.options["opt_override_resource_choice"].get(), "Gold")
         window.destroy()
-        store.rename("Master", "Launch")
+        store.rename("Night", "Launch")
 
         new_window = tk.Toplevel(self.root)
         new_window.withdraw()
         with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
             "rok_automation.ui.app.FARMING_PRESETS_PATH", store.path,
-        ):
+        ), patch("rok_automation.ui.preset_controls.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 24, 0, 30)
             reopened = MasterController(new_window)
             self.addCleanup(reopened.close)
             self._wait_until(lambda: not reopened.refreshing)
+            single_window = tk.Toplevel(self.root)
+            single_window.withdraw()
+            single = self._create_single(single_window)
+            self.addCleanup(single.on_close)
         self.assertEqual(reopened.preset_controls.selector.get(), "Launch")
         self.assertEqual(reopened.options["opt_override_resource_choice"].get(), "Stone")
         self.assertFalse(reopened.controllers)
+        self.assertEqual(single.preset_controls.selector.get(), "Launch")
+        self.assertEqual(single.opt_override_resource_choice.get(), "Stone")
 
     def test_refresh_preserves_selection_and_checks_new_instances(self):
         self.master.rows[1].selected.set(False)

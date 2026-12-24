@@ -1,9 +1,11 @@
+import json
 import tempfile
 import unittest
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from rok_automation.ui.farming_presets import FarmingPresetStore, StartupPreset
+from rok_automation.ui.farming_presets import FarmingPresetStore, PresetLoading, StartupPreset, TimedPreset
 
 
 class TestFarmingPresetStore(unittest.TestCase):
@@ -50,20 +52,20 @@ class TestFarmingPresetStore(unittest.TestCase):
     def test_failed_write_preserves_previous_library(self):
         options = {"enabled": True, "material": "Iron"}
         self.store.create("Daily", options)
-        self.store.set_startup("single", enabled=True, name="Daily")
+        self.store.set_startup(enabled=True, name="Daily")
         with patch("rok_automation.storage.os.fsync", side_effect=OSError("write failed")):
             with self.assertRaises(OSError):
                 self.store.rename("Daily", "City")
         self.assertEqual(self.store.read(), {"Daily": options})
-        self.assertEqual(self.store.read_startup("single")[0], StartupPreset(True, "Daily"))
+        self.assertEqual(self.store.read_loading()[0].startup, StartupPreset(True, "Daily"))
         self.store.rename("Daily", "City")
         self.assertEqual(self.store.read(), {"City": options})
 
     def test_competing_store_cannot_write_while_library_is_locked(self):
         options = {"enabled": True, "material": "Iron"}
         other = self.open_store()
-        with self.store._edit() as (presets, _):
-            presets["Daily"] = options
+        with self.store._edit() as library:
+            library.presets["Daily"] = options
             with self.assertRaisesRegex(OSError, "Another window"):
                 other.create("City", options)
         other.create("City", options)
@@ -76,20 +78,43 @@ class TestFarmingPresetStore(unittest.TestCase):
             self.store.create("New", {"enabled": False, "material": "Bone"})
         self.assertEqual(self.path.read_text(encoding="utf-8"), invalid)
 
-    def test_legacy_presets_and_independent_startup_choices_survive_rename_and_reload(self):
+    def test_legacy_libraries_and_shared_preferences_survive_rename_and_reload(self):
         options = {"enabled": False, "material": "Bone"}
         # A preset called "version" is valid in the original unversioned file.
         self.path.write_text('{"version": {"enabled": false, "material": "Bone"}}', encoding="utf-8")
-        self.assertEqual(self.store.read_startup("single"), (StartupPreset(), {"version": options}))
-        self.store.set_startup("single", name="version")
+        self.assertEqual(self.store.read_loading(), (PresetLoading(), {"version": options}))
+        self.path.write_text(json.dumps({
+            "version": 1, "presets": {"version": options, "Other": options},
+            "startup": {"master": {"enabled": True, "name": "version"},
+                        "single": {"enabled": True, "name": "Other"}},
+        }), encoding="utf-8")
         other = self.open_store()
-        other.set_startup("master", enabled=True, name="version")
-        self.assertEqual(other.read_startup("single")[0], StartupPreset(False, "version"))
+        self.assertEqual(other.read_loading()[0].startup, StartupPreset(True, "version"))
+        other.set_startup(enabled=False)
+        other.set_timed(enabled=True, name="version", start=23 * 60, end=60)
 
         self.store.rename("version", "Daily")
-        other.set_startup("single", enabled=True)
-        other.set_startup("master", enabled=False)
-        self.assertEqual(self.store.read_startup("master"), (StartupPreset(False, "Daily"), {"Daily": options}))
-        self.assertEqual(self.open_store().read_startup("single"), (StartupPreset(True, "Daily"), {"Daily": options}))
+        loading, presets = self.open_store().read_loading()
+        self.assertEqual(presets, {"Daily": options, "Other": options})
+        self.assertEqual(loading.startup, StartupPreset(False, "Daily"))
+        self.assertEqual(loading.timed, TimedPreset(True, "Daily", 23 * 60, 60))
+        other.set_startup(enabled=True)
+        self.assertEqual(self.store.read_loading()[0].timed, TimedPreset(False, "Daily", 23 * 60, 60))
+        with self.assertRaisesRegex(ValueError, "Turn off startup"):
+            self.store.set_timed(enabled=True)
         with self.assertRaisesRegex(ValueError, "no longer available"):
-            self.store.set_startup("single", name="version")
+            self.store.set_startup(name="version")
+
+    def test_timed_windows_include_start_exclude_end_and_keep_the_same_day_across_midnight(self):
+        overnight = TimedPreset(True, "Night", 23 * 60 + 30, 60)
+        self.assertIsNone(overnight.window_day(datetime(2026, 12, 23, 23, 29)))
+        self.assertEqual(overnight.window_day(datetime(2026, 12, 23, 23, 30)), date(2026, 12, 23))
+        self.assertEqual(overnight.window_day(datetime(2026, 12, 24, 0, 59)), date(2026, 12, 23))
+        self.assertIsNone(overnight.window_day(datetime(2026, 12, 24, 1, 0)))
+
+        daytime = TimedPreset(True, "Day", 6 * 60, 7 * 60)
+        self.assertEqual(daytime.window_day(datetime(2026, 12, 24, 6, 0)), date(2026, 12, 24))
+        self.assertIsNone(daytime.window_day(datetime(2026, 12, 24, 7, 0)))
+        self.assertIsNone(TimedPreset(start=0, end=0).window_day(datetime(2026, 12, 24)))
+        with self.assertRaisesRegex(ValueError, "valid 24-hour"):
+            self.store.set_timed(start=1440)

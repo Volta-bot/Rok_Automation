@@ -22,3 +22,8 @@
 ## 5. Startup presets
 
 - [x] 5.1 Add an opt-in startup preset in both Settings windows. Verify independent saved choices, rename and legacy file compatibility, loading on the next launch, and Master precedence when opening Single Controllers.
+
+## 6. Timed presets
+
+- [x] 6.1 Move both modes into a shared Preset Loading tab. Verify the two modes are mutually exclusive, previous preferences migrate, and renames preserve both saved choices.
+- [x] 6.2 Apply timed presets on launch and before farming. Verify local-time boundaries, overnight windows, option restoration, and Master launch snapshot behavior.

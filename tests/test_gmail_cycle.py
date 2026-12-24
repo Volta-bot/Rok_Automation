@@ -74,6 +74,7 @@ class GmailCycleTests(unittest.TestCase):
         app.live_log_view = MagicMock()
         app.log = MagicMock()
         app.log_info = MagicMock()
+        app.preset_controls = MagicMock()
         app._start_worker = MagicMock()
         return app
 

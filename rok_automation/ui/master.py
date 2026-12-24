@@ -67,7 +67,7 @@ class MasterController:
         root.protocol("WM_DELETE_WINDOW", self.close)
         ROKAutomationApp.setup_styles(root)
         self._build()
-        self.preset_controls.load_on_startup("master")
+        self.preset_controls.load_automatically(startup=True)
         self.refresh()
         self._poll_id = root.after(50, self._poll_events)
 
@@ -79,7 +79,7 @@ class MasterController:
         add_window_brand(self.root, title_row, "Master Controller", self.display_scale)
         self.settings_button = build_settings_button(
             title_row, self.options["opt_cuda_ocr"], display_scale=self.display_scale,
-            preset_store=self._preset_store, preset_controller="master",
+            preset_store=self._preset_store,
         )
         self.settings_button.pack(side=tk.RIGHT)
         add_header_accent(shell)
@@ -299,6 +299,7 @@ class MasterController:
     def start(self) -> None:
         if self.refreshing or self.pending:
             return
+        self.preset_controls.load_automatically()
         options = {name: variable.get() for name, variable in self.options.items()}
         for row in self.rows.values():
             if row.selected.get():
@@ -350,7 +351,7 @@ class MasterController:
             with error_screenshot_run(started_at):
                 if serial:
                     controller.show_connected(serial)
-                    controller.start_automation()
+                    controller.start_automation(from_master=True)
                     if controller._is_running:
                         self._show_status(index, "Automation started")
                     else:

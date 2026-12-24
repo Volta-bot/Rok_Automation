@@ -27,7 +27,7 @@ from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.runtime import CUDA_OCR_ENV
 from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
-from rok_automation.ui.preset_controls import StartupPresetControls, _PresetNameDialog
+from rok_automation.ui.preset_controls import PresetLoadingControls, _PresetNameDialog
 from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 
@@ -499,12 +499,17 @@ class TestROKAutomationApp(unittest.TestCase):
         store = app.preset_controls.store
         preset = {**app.preset_controls.capture(), "opt_daily_reward": True, "opt_event_pumpkin": True}
         store.create("Rewards", preset)
-        settings = next(widget for widget in self._settings_tab("Preferences").winfo_children()
-                        if isinstance(widget, StartupPresetControls))
-        self.assertFalse(settings.toggle.instate(["selected"]))
-        settings.selector.current(0)
-        settings.selector.event_generate("<<ComboboxSelected>>")
-        settings.toggle.invoke()
+        store.set_timed(enabled=True, name="Rewards")
+        settings = next(widget for widget in self._settings_tab("Preset Loading").winfo_children()
+                        if isinstance(widget, PresetLoadingControls))
+        self.assertFalse(settings.startup_toggle.instate(["selected"]))
+        self.assertTrue(settings.timed_toggle.instate(["selected"]))
+        settings.startup_selector.current(0)
+        settings.startup_selector.event_generate("<<ComboboxSelected>>")
+        settings.startup_toggle.invoke()
+        for widget in (settings.timed_toggle, settings.timed_selector, settings.start_hour, settings.end_minute):
+            self.assertTrue(widget.instate(["disabled"]))
+        self.assertFalse(settings.timed_toggle.instate(["selected"]))
         self.assertEqual(app.preset_controls.selected_name, "")
         self.assertFalse(app.opt_daily_reward.get())
 
@@ -526,11 +531,39 @@ class TestROKAutomationApp(unittest.TestCase):
         reopened._bind_instance(EmulatorInstance(0, "Farm 0"))
         self.assertTrue(reopened.opt_event_pumpkin.get())
 
-        settings.toggle.invoke()
-        self.assertEqual(settings.selector.get(), "Rewards")
+        settings.startup_toggle.invoke()
+        self.assertEqual(settings.startup_selector.get(), "Rewards")
+        self.assertEqual(settings.timed_selector.get(), "Rewards")
+        self.assertFalse(settings.timed_toggle.instate(["disabled"]))
         disabled = reopen()
         self.assertEqual(disabled.preset_controls.selector.get(), "")
         self.assertFalse(disabled.opt_daily_reward.get())
+
+    def test_timed_preset_loads_for_a_farm_in_its_window_and_restores_options_afterward(self):
+        app = self.app
+        app._bind_instance(EmulatorInstance(0, "Farm 0"))
+        presets = app.preset_controls
+        presets.store.create("Morning", {
+            **presets.capture(), "opt_override_resource": True,
+            "opt_override_resource_choice": "Wood", "opt_forge_material": "Bone",
+        })
+        presets.store.set_timed(enabled=True, name="Morning", start=6 * 60, end=7 * 60)
+        with patch("rok_automation.ui.preset_controls.datetime") as clock, patch.object(app, "_start_worker") as start:
+            clock.now.return_value = datetime(2026, 12, 24, 6, 45)
+            app.btn_farm_current_rok.invoke()
+            self.assertIn("--resource-override", start.call_args.args[0])
+            self.assertEqual(presets.selector.get(), "Morning")
+
+            app.opt_forge_material.set("Iron")
+            app.btn_farm_current_rok.invoke()
+            self.assertEqual(app.opt_forge_material.get(), "Iron")
+            presets.store.rename("Morning", "Early Farm")
+            presets._refresh_choices()
+            clock.now.return_value = datetime(2026, 12, 24, 7, 0)
+            app.btn_farm_current_rok.invoke()
+            self.assertNotIn("--resource-override", start.call_args.args[0])
+        self.assertEqual(presets.selector.get(), "")
+        self.assertEqual(app.opt_forge_material.get(), "Iron")
 
     def test_settings_window_saves_and_clears_the_cuda_preference(self):
         button = self.app.settings_button

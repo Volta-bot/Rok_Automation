@@ -17,11 +17,16 @@ The Master Controller SHALL show a **Settings Preset** dropdown above both farmi
 - **THEN** the selected instances receive the current launch options, including any edits made after applying the preset
 - **AND** applying the preset itself preserves instance selections, general preferences, and options in already running Single Controllers
 
-### Requirement: Choose a startup preset in Master Controller
+### Requirement: Use shared automatic loading in Master Controller
 
-Master Controller Settings SHALL offer an option to load a preset on startup, off by default, and a dropdown of saved presets. The preference SHALL persist independently of Single Controller and follow the chosen preset when it is renamed.
+Master Controller Settings SHALL use the same **Preset Loading** configuration as Single Controller. Scheduled loading SHALL use the same local time window and mutual exclusion with startup loading. Master SHALL snapshot the resulting options once for the checked instances.
 
 #### Scenario: Open Master Controller with startup loading enabled
 
 - **WHEN** the user opens Master with an available startup preset selected and automatic loading enabled
 - **THEN** Launch Options shows that preset and its saved farming options for the next explicit start
+
+#### Scenario: Use the time window when starting checked instances
+
+- **WHEN** timed loading is enabled and the user clicks **Start selected** during the configured window
+- **THEN** Master uses the timed preset for the launch and every checked instance receives the same snapshot even if it finishes booting after the window ends

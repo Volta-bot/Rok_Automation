@@ -22,7 +22,11 @@ Use the keys in `CORE_FARMING_OPTIONS` and `ADDITIONAL_FARMING_OPTIONS` plus the
 
 Store the named snapshots in `data_root() / "state" / "farming_presets.json"`, following the existing application preference location. A single file lets a rename publish in one operation. Use `storage.write_json` for atomic replacement and serialize the read, validate, and write operations across windows using the existing platform file-locking pattern. Refresh the name list before opening the dropdown and after a successful write. Trim names and compare them case-insensitively while retaining their display spelling. Validate names and the selected target against the latest saved data before mutating it.
 
-Store the per-controller startup preferences alongside the presets so a rename can update the selected names in the same write. Read existing preset files and treat them as having startup loading disabled. Settings changes take effect on the next launch. Apply the Single Controller preference on standalone startup and apply the Master preference before the user starts any instances. Single Controllers opened by Master receive the launch form snapshot through the existing handoff.
+Store one shared startup preference and timed preference alongside the presets so a rename can update both selected names in the same write. Migrate files from the previous per-controller format using an enabled preset that still exists, with Master taking precedence when both choices are enabled. An older library with no startup preferences starts with both modes off. Enabling startup loading turns timed loading off and keeps its preset and times available for later use.
+
+### Check local time before preparing farming options
+
+Check the timed setting when a controller opens and before it starts farming. Match from the selected start minute up to the selected end minute. A range ending earlier than it starts crosses midnight, and equal times match no minutes. Retain manual edits during the same window. When a later start falls outside the window, restore the pre-window values for options the user has left at the timed preset's values. A manual preset selection takes over the form. Prepare the options without updating the flags of existing workers. Master checks the clock once and passes the same snapshot to every checked Single Controller.
 
 ## Risks and trade-offs
 

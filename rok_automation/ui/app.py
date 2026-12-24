@@ -86,10 +86,10 @@ from rok_automation.logic.resource_selector import (
     format_resource_amount,
 )
 from rok_automation.ui.branding import add_window_brand
-from rok_automation.ui.farming_presets import FarmingPresetStore, PresetController
+from rok_automation.ui.farming_presets import FarmingPresetStore
 from rok_automation.ui.help_topics import HELP_TOPICS
 from rok_automation.ui.icons import icon_image, set_button_icon
-from rok_automation.ui.preset_controls import FarmingPresetControls, StartupPresetControls
+from rok_automation.ui.preset_controls import FarmingPresetControls, PresetLoadingControls
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.rounded import round_corners
 from rok_automation.ui.theme import (
@@ -199,17 +199,17 @@ def _get_python_cli_executable() -> str:
 
 def build_settings_button(
     parent: tk.Misc, cuda_option: tk.Variable, *, display_scale: float,
-    preset_store: FarmingPresetStore, preset_controller: PresetController,
+    preset_store: FarmingPresetStore,
     action_tabs: tuple[tuple[str, tuple[tuple[str, Callable[[], None]], ...]], ...] = (),
 ) -> tk.Button:
     window: tk.Toplevel | None = None
-    startup_preset: StartupPresetControls | None = None
+    preset_loading: PresetLoadingControls | None = None
 
     def open_settings() -> None:
-        nonlocal window, startup_preset
+        nonlocal window, preset_loading
         if window is not None and window.winfo_exists():
-            if startup_preset is not None:
-                startup_preset.refresh()
+            if preset_loading is not None:
+                preset_loading.refresh()
             window.deiconify()
             window.lift()
             window.focus_set()
@@ -263,6 +263,7 @@ def build_settings_button(
             "Settings.Description.TLabel", background=ModernColors.BG_CARD,
             foreground=ModernColors.TEXT_SECONDARY, font=BODY_FONT,
         )
+        style.map("Settings.Description.TLabel", foreground=[("disabled", ModernColors.TEXT_MUTED)])
         tabs = ttk.Notebook(window, style="Settings.TNotebook")
         tabs.pack(fill=tk.BOTH, expand=True)
         tabs.enable_traversal()
@@ -298,16 +299,17 @@ def build_settings_button(
             preferences, text="The portable build uses CPU OCR." if portable else "Applies to the next run or diagnostic.",
             style="Settings.Description.TLabel",
         ).pack(anchor="w", padx=(22, 0), pady=(3, 0))
-        tk.Frame(preferences, bg=border, height=1).pack(fill=tk.X, pady=(15, 12))
-        startup_controls = StartupPresetControls(preferences, preset_store, preset_controller)
-        startup_controls.pack(fill=tk.X)
-        startup_preset = startup_controls
+        preset_tab = ttk.Frame(tabs, style="Card.TFrame", padding=(16, 16))
+        tabs.add(preset_tab, text="Preset Loading")
+        loading_controls = PresetLoadingControls(preset_tab, preset_store)
+        loading_controls.pack(fill=tk.X)
+        preset_loading = loading_controls
 
-        def refresh_startup_preset(event: tk.Event) -> None:
+        def refresh_preset_loading(event: tk.Event) -> None:
             if event.widget is window:
-                startup_controls.refresh()
+                loading_controls.refresh()
 
-        window.bind("<FocusIn>", refresh_startup_preset, add=True)
+        window.bind("<FocusIn>", refresh_preset_loading, add=True)
 
         for tab_label, actions in action_tabs:
             panel = ttk.Frame(tabs, style="Card.TFrame", padding=(16, 16))
@@ -448,7 +450,7 @@ class ROKAutomationApp:
 
         # Check emulator status initially
         if bound_instance is None:
-            self.preset_controls.load_on_startup("single")
+            self.preset_controls.load_automatically(startup=True)
             self._initial_refresh_id = self.root.after(200, self._refresh_at_startup)
         else:
             label = f"{bound_instance.name} (#{bound_instance.index})"
@@ -584,9 +586,11 @@ class ROKAutomationApp:
         self._build_options_view(self.options_view)
         self.workspace.select(self.options_view if self._bound_instance is None else self.live_log_view)
 
-    def _sync_applied_farming_options(self, changed: set[str]) -> None:
+    def _sync_applied_farming_options(self, changed: set[str], live: bool) -> None:
         if changed & {"opt_farm", "opt_switch_gmail", "opt_switch_rok"}:
             self.refresh_signed_in_accounts()
+        if not live:
+            return
         if "opt_alliance_resource" in changed:
             self._on_alliance_resource_toggled()
         for name, title, _ in ADDITIONAL_FARMING_OPTIONS:
@@ -639,7 +643,7 @@ class ROKAutomationApp:
         self.btn_help.pack(side=tk.LEFT)
         self.settings_button = build_settings_button(
             header_actions, self.opt_cuda_ocr, display_scale=self.display_scale,
-            preset_store=self._preset_store, preset_controller="single",
+            preset_store=self._preset_store,
             action_tabs=(
                 ("Quick Tools & Diagnostics", (
                     ("Screenshot", self.run_screenshot_test),
@@ -1851,7 +1855,7 @@ class ROKAutomationApp:
         self._launch_utility_command([*worker_command(), "--daily-reward-only"])
 
     @error_screenshot_run()
-    def start_automation(self, scope: str = "all") -> None:
+    def start_automation(self, scope: str = "all", *, from_master: bool = False) -> None:
         """Compile selected options and launch the automation worker subprocess."""
         self.workspace.select(self.live_log_view)
         if self._is_running:
@@ -1862,6 +1866,8 @@ class ROKAutomationApp:
             return
         if scope not in {"all", "gmail", "rok"}:
             raise ValueError(f"Unsupported farm scope: {scope}")
+        if not from_master:
+            self.preset_controls.load_automatically()
 
         # Check options
         farm_enabled = bool(self.opt_farm.get())

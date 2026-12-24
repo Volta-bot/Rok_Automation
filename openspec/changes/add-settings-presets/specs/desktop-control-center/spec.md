@@ -24,9 +24,9 @@ The Single Controller SHALL place a read-only **Settings Preset** dropdown above
 - **WHEN** the user opens a Single Controller with automatic startup loading off or without a saved startup choice
 - **THEN** the saved names are available for selection and the form starts with its regular initial or launch-provided options
 
-### Requirement: Choose a startup preset in Single Controller
+### Requirement: Configure automatic preset loading
 
-Single Controller Settings SHALL offer an option to load a preset on startup, off by default, and a dropdown of saved presets. The preference SHALL persist independently of Master and follow the chosen preset when it is renamed.
+Settings SHALL expose startup and timed loading in a **Preset Loading** tab that shares preferences with Master. The timed option SHALL provide a saved preset and local 24-hour start and end times. Enabling startup loading SHALL turn timed loading off and disable its controls. Both modes SHALL follow their selected presets through a rename.
 
 #### Scenario: Open a standalone Single Controller with startup loading enabled
 
@@ -37,6 +37,17 @@ Single Controller Settings SHALL offer an option to load a preset on startup, of
 
 - **WHEN** Master opens a Single Controller and passes it launch options
 - **THEN** the Single Controller starts with the options passed by Master
+
+#### Scenario: Start within a time window
+
+- **WHEN** timed loading is enabled and a standalone Single Controller opens or the user starts farming within the time window
+- **THEN** the controller loads the timed preset for that window and preserves subsequent form edits until the window changes
+- **AND** the controller treats the start time as inclusive and the end time as exclusive, including for ranges across midnight
+
+#### Scenario: Start after the time window ends
+
+- **WHEN** the user starts a later farm after an automatically loaded time window has ended
+- **THEN** the controller restores untouched values from the pre-window form and preserves manual edits or a manually selected preset
 
 ### Requirement: Save and rename named farming presets
 
