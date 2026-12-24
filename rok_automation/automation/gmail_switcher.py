@@ -1177,8 +1177,7 @@ class GmailSwitcher:
             lilith = self._read_lilith_screen(frame)
             if lilith is None:
                 state, bounds, _ = self.rok_menus._detect_menu_state(screenshot, frame)
-                if state == "mailbox":
-                    self.rok_menus._dismiss_mailbox(screenshot)
+                if state in {"chat", "mailbox"} and self.rok_menus._recover_menu_interruption(screenshot, state):
                     continue
                 if state in {"map_or_city", "loading"}:
                     break

@@ -15,7 +15,7 @@ import numpy as np
 from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT, screen_scan_attempts
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.interface import GameInterface
-from rok_automation.game.popups import back_out_of_unknown_menu, close_mailbox
+from rok_automation.game.popups import back_out_of_unknown_menu, close_chat, close_mailbox
 from rok_automation.vision.account_label import fold_account_text, read_text_detections
 from rok_automation.vision.screen import (
     ScreenDetector,
@@ -681,11 +681,11 @@ class AccountSwitcher:
         open modal always takes priority over background UI.
         """
 
-        loading = self.detector.detect(
-            screenshot, read_account=False, candidate_states={ScreenState.LOADING},
+        interruption = self.detector.detect(
+            screenshot, read_account=False, candidate_states={ScreenState.LOADING, ScreenState.CHAT},
         )
-        if loading.state is ScreenState.LOADING:
-            return "loading", None, loading.confidence
+        if interruption.state in {ScreenState.LOADING, ScreenState.CHAT}:
+            return interruption.state.value, interruption.bounds, interruption.confidence
 
         login_yes = self._find_login_confirmation_yes(frame)
         if login_yes is not None:
@@ -753,6 +753,12 @@ class AccountSwitcher:
             self.game.wait(_ACTION_RETRY_DELAY)
 
     def _recover_menu_interruption(self, screenshot: Path, state: str) -> bool:
+        if state == "chat":
+            detection = self.detector.detect(
+                screenshot, read_account=False, candidate_states={ScreenState.CHAT},
+            )
+            close_chat(self.game, screenshot, detection, log=self._log)
+            return True
         if state == "mailbox":
             self._dismiss_mailbox(screenshot)
             return True
@@ -1410,7 +1416,8 @@ class AccountSwitcher:
                 screenshot,
                 read_account=False,
                 candidate_states={
-                    ScreenState.CITY, ScreenState.WORLD_MAP, ScreenState.MAILBOX, ScreenState.LOADING,
+                    ScreenState.CITY, ScreenState.WORLD_MAP, ScreenState.MAILBOX,
+                    ScreenState.LOADING, ScreenState.CHAT,
                 },
             )
             if detection.state is ScreenState.LOADING:
@@ -1448,6 +1455,9 @@ class AccountSwitcher:
                 self.game.wait(max(0.20, self.game.timing.poll_interval))
                 continue
 
+            if detection.state is ScreenState.CHAT:
+                close_chat(self.game, screenshot, detection, log=self._log)
+                continue
             if detection.state is ScreenState.MAILBOX:
                 self._dismiss_mailbox(screenshot)
                 continue

@@ -1,10 +1,13 @@
+import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from unittest.mock import MagicMock, call, patch
 
+import cv2
 import numpy as np
 
 from rok_automation.automation.account_switcher import AccountSwitcher, AccountTraversal
-from rok_automation.vision.screen import ScreenDetection, ScreenState
+from rok_automation.vision.screen import ScreenDetection, ScreenDetector, ScreenState
 
 
 class AccountLoginRecoveryTests(unittest.TestCase):
@@ -34,6 +37,34 @@ class AccountLoginRecoveryTests(unittest.TestCase):
             AccountTraversal(), target_index=target_index, card_offset=1,
             initial_screenshot='initial', initial_bounds=self.card_bounds,
         )
+
+    def test_open_character_list_closes_chat_before_using_the_governor_portrait(self):
+        chat_template = Path(__file__).resolve().parents[1] / 'templates/navigation/chat_close_chevron.png'
+        chevron = cv2.imread(str(chat_template))
+        height, width = chevron.shape[:2]
+        chat_bounds = (700, 340, width, height)
+        self.frame[340:340 + height, 700:700 + width] = chevron
+        screenshot = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'chat.png'
+        self.assertTrue(cv2.imwrite(str(screenshot), self.frame))
+        self.switcher.detector = ScreenDetector()
+        detect_menu = self.switcher._detect_menu_state
+        portrait = (6, 2, 96, 86)
+        self.switcher._capture = MagicMock(side_effect=[
+            (screenshot, self.frame), ('city', self.frame), ('list', self.frame),
+        ])
+
+        def detect_then_advance(path, frame):
+            if path == 'list':
+                return 'character_list', None, 1.0
+            if path == 'city':
+                return 'map_or_city', portrait, 1.0
+            return detect_menu(path, frame)
+
+        with patch.object(self.switcher, '_detect_menu_state', side_effect=detect_then_advance), \
+             patch.object(self.switcher, '_wait_for_menu_state_change'):
+            self.assertEqual(self.switcher._open_character_list(), 'character_list')
+
+        self.assertEqual(self.game.click.call_args_list, [call(chat_bounds, screenshot), call(portrait, 'city')])
 
     def test_delayed_login_during_menu_recovery_is_confirmed_without_scrolling(self):
         for target in (1, 7):
