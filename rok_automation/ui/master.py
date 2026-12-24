@@ -21,7 +21,6 @@ from rok_automation.game.rok_launch import prepare_rok_instance
 from rok_automation.ui.app import (
     ADDITIONAL_FARMING_OPTIONS,
     CORE_FARMING_OPTIONS,
-    ERROR_PNG_LABEL,
     FORGE_MATERIALS,
     ROKAutomationApp,
     build_resource_override_dropdown,
@@ -86,7 +85,7 @@ class MasterController:
         add_window_brand(self.root, title_row, "Master Controller", self.display_scale)
         self.settings_button = build_settings_button(
             title_row, self.options["opt_cuda_ocr"], display_scale=self.display_scale,
-            preset_store=self._preset_store,
+            preset_store=self._preset_store, error_png_option=self.options["opt_error_png"],
         )
         self.settings_button.pack(side=tk.RIGHT)
         add_header_accent(shell)
@@ -185,19 +184,11 @@ class MasterController:
         style_primary_button(self.start_button, round(8 * self.display_scale))
         set_button_icon(self.start_button, "play", Colors.ACTION_TEXT, Colors.TEXT_MUTED)
         self.start_button.pack(side=tk.RIGHT)
-        footer_info = tk.Frame(footer, bg=Colors.BG_DARK)
-        footer_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.status = tk.Label(
-            footer_info, bg=Colors.BG_DARK, fg=Colors.TEXT_SECONDARY, anchor="w", justify=tk.LEFT,
+            footer, bg=Colors.BG_DARK, fg=Colors.TEXT_SECONDARY, anchor="w", justify=tk.LEFT,
             font=BODY_FONT, wraplength=round(380 * self.display_scale),
         )
-        self.status.pack(fill=tk.X)
-        tk.Checkbutton(
-            footer_info, text=ERROR_PNG_LABEL, variable=self.options["opt_error_png"],
-            font=BODY_FONT, bg=Colors.BG_DARK, fg=Colors.TEXT_SECONDARY,
-            selectcolor=Colors.BG_CARD, activebackground=Colors.BG_DARK,
-            activeforeground=Colors.TEXT_PRIMARY,
-        ).pack(anchor="w")
+        self.status.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
     def _scroll_instances(self, event: tk.Event) -> str:
         self.instance_canvas.yview_scroll(-event.delta // 120, "units")

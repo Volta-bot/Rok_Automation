@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 from rok_automation.game.console import WORKER_READY
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
+from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME
 from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.storage import write_json
@@ -124,6 +125,8 @@ class TestMasterController(unittest.TestCase):
         options = settings.nametowidget(notebook.tabs()[0]).winfo_children()
         labels = {widget.cget("text"): widget for widget in options if isinstance(widget, ttk.Checkbutton)}
         self.assertIn("Restart game on unrecognized screens", labels)
+        self.assertFalse(labels["Save Error PNGs"].instate(["selected"]))
+        labels["Save Error PNGs"].invoke()
         self.master.options["opt_cuda_ocr"].set(False)
         with patch("rok_automation.game.flags._CUDA_OCR_PREFERENCE", self.state / "cuda_ocr.flag"):
             labels["Use NVIDIA CUDA for OCR"].invoke()
@@ -191,6 +194,7 @@ class TestMasterController(unittest.TestCase):
             self.assertEqual(str(controller.instance_selector.cget("state")), "disabled")
             self.assertEqual(controller.opt_forge_material.get(), "Iron")
             self.assertTrue(controller.opt_cuda_ocr.get())
+            self.assertTrue(controller._state_path(ERROR_PNG_FLAG_FILENAME).is_file())
             self.assertTrue(controller.opt_override_resource.get())
             self.assertEqual(controller.opt_override_resource_choice.get(), "Stone")
             self.assertTrue(controller.opt_daily_reward.get())

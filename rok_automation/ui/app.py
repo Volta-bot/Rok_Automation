@@ -199,7 +199,8 @@ def _get_python_cli_executable() -> str:
 
 def build_settings_button(
     parent: tk.Misc, cuda_option: tk.Variable, *, display_scale: float,
-    preset_store: FarmingPresetStore,
+    preset_store: FarmingPresetStore, error_png_option: tk.Variable,
+    on_error_png_toggled: Callable[[], None] | None = None,
     action_tabs: tuple[tuple[str, tuple[tuple[str, Callable[[], None]], ...]], ...] = (),
 ) -> tk.Button:
     window: tk.Toplevel | None = None
@@ -288,6 +289,10 @@ def build_settings_button(
             preferences, text="Resume farming on the same character after the game reloads.",
             style="Settings.Description.TLabel",
         ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
+        ttk.Checkbutton(
+            preferences, text=ERROR_PNG_LABEL, variable=error_png_option,
+            command=on_error_png_toggled, style="Settings.TCheckbutton",
+        ).pack(anchor="w", pady=(0, 12))
         tk.Frame(preferences, bg=border, height=1).pack(fill=tk.X, pady=(0, 12))
         portable = getattr(sys, "frozen", False)
         ttk.Checkbutton(
@@ -644,7 +649,8 @@ class ROKAutomationApp:
         self.btn_help.pack(side=tk.LEFT)
         self.settings_button = build_settings_button(
             header_actions, self.opt_cuda_ocr, display_scale=self.display_scale,
-            preset_store=self._preset_store,
+            preset_store=self._preset_store, error_png_option=self.opt_error_png,
+            on_error_png_toggled=self._on_error_png_toggled,
             action_tabs=(
                 ("Quick Tools & Diagnostics", (
                     ("Screenshot", self.run_screenshot_test),
@@ -1423,19 +1429,6 @@ class ROKAutomationApp:
             activeforeground=ModernColors.TEXT_PRIMARY,
         )
         cb_scroll.pack(side=tk.RIGHT, padx=(4, 6))
-
-        tk.Checkbutton(
-            header_bar,
-            text=ERROR_PNG_LABEL,
-            variable=self.opt_error_png,
-            font=BODY_FONT,
-            bg=ModernColors.BG_DARK,
-            fg=ModernColors.TEXT_SECONDARY,
-            selectcolor=ModernColors.BG_CARD,
-            activebackground=ModernColors.BG_DARK,
-            activeforeground=ModernColors.TEXT_PRIMARY,
-            command=self._on_error_png_toggled,
-        ).pack(side=tk.RIGHT, padx=(4, 6))
 
         # Console Text Box with Scrollbar
         console_container = self._rounded_panel(

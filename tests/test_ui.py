@@ -22,6 +22,7 @@ from rok_automation.game.flags import (
     restart_rok_enabled,
 )
 from rok_automation.game.emulators import EmulatorInstance
+from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
@@ -603,6 +604,18 @@ class TestROKAutomationApp(unittest.TestCase):
             self.assertNotIn("selected", option.state())
             option.invoke()
             self.assertTrue(restart_rok_enabled())
+
+    def test_save_error_pngs_in_preferences_changes_the_selected_instance(self):
+        self.app._bind_instance(EmulatorInstance(1, "Farm 1"))
+        option = self._settings_control("Preferences", "Save Error PNGs")
+        flag = self.app._state_path(ERROR_PNG_FLAG_FILENAME)
+        self.assertFalse(option.instate(["selected"]))
+        option.invoke()
+        self.assertTrue(self.app.opt_error_png.get())
+        self.assertTrue(flag.is_file())
+        self.assertFalse((self.flag_path.parent / ERROR_PNG_FLAG_FILENAME).exists())
+        option.invoke()
+        self.assertFalse(flag.exists())
 
     def test_settings_lists_the_quick_tools_and_test_actions(self):
         cases = (

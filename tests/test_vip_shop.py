@@ -584,10 +584,11 @@ class TestVipShopDesktop(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         path = Path(directory.name)
-        self.app = ROKAutomationApp(
-            root, session_summary_path=None, daily_reward_flag_path=path / "daily_reward.flag",
-            gmail_state_path=path / "gmail.json", signed_in_accounts_path=path / "accounts.json",
-        )
+        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", path / "farming_presets.json"):
+            self.app = ROKAutomationApp(
+                root, session_summary_path=None, daily_reward_flag_path=path / "daily_reward.flag",
+                gmail_state_path=path / "gmail.json", signed_in_accounts_path=path / "accounts.json",
+            )
         self.addCleanup(self.app._release_instance_lock)
 
     def _select(self, index):

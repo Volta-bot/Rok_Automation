@@ -102,14 +102,14 @@ The Single and Master Controllers SHALL open a dedicated Settings window from th
 #### Scenario: The user opens Settings in the Single Controller
 
 - **WHEN** the user clicks the gear button in the Single Controller header
-- **THEN** Preferences includes automatic game restart and the CUDA OCR preference
+- **THEN** Preferences includes automatic game restart, Save Error PNGs, and the CUDA OCR preference
 - **AND** Quick Tools & Diagnostics includes screenshots, screen detection, stockpile checks, and account skips
 - **AND** Test Actions includes the standalone tests for supported optional routines
 
 #### Scenario: The user opens Settings in the Master Controller
 
 - **WHEN** the user clicks the gear button in the Master Controller header
-- **THEN** Preferences exposes the shared settings for its farming workers
+- **THEN** Preferences exposes the shared settings for its farming workers, including Save Error PNGs
 
 #### Scenario: The Settings window is already open
 
