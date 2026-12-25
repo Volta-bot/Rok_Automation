@@ -37,24 +37,49 @@ class TestEventPumpkin(unittest.TestCase):
         frame[98:142, 455:500] = frame[185:229, 455:500]
         return frame
 
-    def _assert_tap_near(self, path, x, y):
+    def _assert_tap_near(self, path, x, y, *, zoomed_out: bool = False):
         self.game.click.assert_called_once()
         (left, top, width, height), clicked_frame = self.game.click.call_args.args
         self.assertEqual(clicked_frame, path)
         self.assertAlmostEqual(left + width / 2, x, delta=3)
         self.assertAlmostEqual(top + height / 2, y, delta=3)
-        self.game.zoom_out_city.assert_not_called()
+        if zoomed_out:
+            self.game.zoom_out_city.assert_called_once_with()
+        else:
+            self.game.zoom_out_city.assert_not_called()
 
-    def test_pumpkin_only_city_tasks_tap_the_supplied_marker_when_enabled(self):
+    def test_pumpkin_only_city_tasks_zoom_out_and_tap_the_supplied_marker_when_enabled(self):
+        events = []
+        self.game.zoom_out_city.side_effect = lambda: events.append("zoom")
+        self.game.click.side_effect = lambda *_: events.append("click")
         controller = FarmingController(self.game, detector=self.detector, farm_resources=False, log=self.log)
         controller._run_enabled_city_tasks()
         self.game.screenshot.assert_not_called()
+        self.game.zoom_out_city.assert_not_called()
 
         set_event_pumpkin(True)
         controller._run_enabled_city_tasks()
 
-        self._assert_tap_near(_CITY, 475, 119)
+        self._assert_tap_near(_CITY, 475, 119, zoomed_out=True)
+        self.assertEqual(events, ["zoom", "click"])
         self.assertEqual(controller.context.failed_actions, [])
+
+    def test_pumpkin_shares_one_zoom_out_with_city_chores_and_vip_shop(self):
+        events = []
+        self.game.zoom_out_city.side_effect = lambda: events.append("zoom")
+        controller = FarmingController(self.game, detector=self.detector, log=self.log)
+        with patch("rok_automation.automation.controller.event_pumpkin_enabled", return_value=True), \
+             patch("rok_automation.automation.controller.city_resources_enabled", return_value=True), \
+             patch("rok_automation.automation.controller.vip_shop_enabled", return_value=True), \
+             patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
+             patch("rok_automation.automation.controller.run_event_pumpkin", side_effect=lambda *_, **__: events.append("pumpkin") or True), \
+             patch.object(controller, "_run_city_tasks", side_effect=lambda **kw: events.append(("chores", kw["zoom_out"]))), \
+             patch("rok_automation.automation.controller.VipShopRunner") as shop:
+            shop.return_value.run.side_effect = lambda **kw: events.append(("shop", kw["zoom_out"])) or Mock(completed=True, navigation_ready=True)
+            controller._run_enabled_city_tasks(post_farming=True)
+
+        self.assertEqual(events, ["zoom", "pumpkin", ("chores", False), ("shop", False)])
+        self.game.zoom_out_city.assert_called_once_with()
 
     def test_taps_the_white_marker_at_a_different_position_and_scale(self):
         screenshot = self.root / "white-marker.png"

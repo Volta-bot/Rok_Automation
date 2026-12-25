@@ -26,6 +26,7 @@ from rok_automation.automation.city_tasks import (
     COLLECT_CITY_RESOURCES,
     COLLECT_EVENT_PUMPKIN,
     CityTaskRunner,
+    check_hospital_healing,
     prepare_city_zoom,
     run_event_pumpkin,
 )
@@ -599,7 +600,7 @@ class FarmingController:
 
         def save_failure() -> None:
             nonlocal failure
-            if not context.failed_actions and not context.restart_count:
+            if not context.failed_actions and not context.restart_count and not context.needs_healing:
                 return
             name = context.account_name
             if not name or name == _CURRENT_ACCOUNT_NAME:
@@ -610,6 +611,7 @@ class FarmingController:
                 index=index,
                 actions=list(context.failed_actions),
                 restart_count=context.restart_count,
+                needs_healing=context.needs_healing,
             )
             if failure is None:
                 failure = updated
@@ -618,6 +620,7 @@ class FarmingController:
                 failure.name = updated.name
                 failure.actions = updated.actions
                 failure.restart_count = updated.restart_count
+                failure.needs_healing = updated.needs_healing
             else:
                 return
             self._save_session_summary()
@@ -664,7 +667,7 @@ class FarmingController:
             total_dispatched = context.armies_dispatched
             if context.last_error:
                 return context, 0, total_dispatched
-            if context.failed_actions and index is None:
+            if (context.failed_actions or context.restart_count or context.needs_healing) and index is None:
                 self._identify_single_character_failure(self._character_failures[-1])
             scope = "first starred RoK account in this Gmail" if self.switch_gmail else "current RoK account only"
             self._log(f"{completion} {context.account_name}; {scope}")
@@ -694,7 +697,7 @@ class FarmingController:
         def record_initial_position(index, total, direction):
             if self._character_errors is not None:
                 self._character_errors.identify(index=index)
-            if context.failed_actions or context.restart_count:
+            if context.failed_actions or context.restart_count or context.needs_healing:
                 failure = self._character_failures[-1]
                 failure.index = index
                 if failure.name == _UNKNOWN_ROK_CHARACTER and traversal.initial_account_name:
@@ -1059,9 +1062,7 @@ class FarmingController:
             self._check_skip_request()
         self.context.starting_armies_out = armies_out
         account_name = self.context.account_name
-        if self.resource_override is not None:
-            self._log("[Alliance] Skipping the alliance node while Override Resource is active.")
-        elif not (self.alliance_resource or alliance_resource_enabled()):
+        if not (self.alliance_resource or alliance_resource_enabled()):
             self._log(f"[Alliance] {account_name} is skipping the alliance node because alliance farming is disabled.")
         elif armies_out > 0:
             self._log(
@@ -1267,8 +1268,37 @@ class FarmingController:
                 vip_shop.save_failure_frame()
             return
 
+        zoomed_out = False
+        healing_checked = False
+
+        def mark_needs_healing() -> None:
+            self.context.needs_healing = True
+
+        def ensure_zoomed() -> None:
+            nonlocal zoomed_out
+            if zoomed_out:
+                return
+            try:
+                prepare_city_zoom(self.game, self._log)
+            except (OSError, RuntimeError, ValueError, cv2.error) as exc:
+                if collect_pumpkin:
+                    report_failure(self.game, "event pumpkin", reason=str(exc), log=self._log)
+                if collect_resources:
+                    report_failure(self.game, "city res", reason=str(exc), log=self._log)
+                if forge_material is not None:
+                    report_failure(self.game, "forge", reason=str(exc), log=self._log)
+                if vip_shop is not None:
+                    vip_shop.save_failure_frame()
+                raise
+            zoomed_out = True
+
         if collect_pumpkin:
-            checked = run_event_pumpkin(self.game, self.detector, log=self._log)
+            ensure_zoomed()
+            checked = run_event_pumpkin(
+                self.game, self.detector, log=self._log,
+                on_needs_healing=None if self.context.needs_healing else mark_needs_healing,
+            )
+            healing_checked = True
             if checked and on_success is not None:
                 on_success(COLLECT_EVENT_PUMPKIN)
 
@@ -1280,23 +1310,28 @@ class FarmingController:
                 self._log(f"[Alliance Help] Skipped: {exc}")
 
         if buy_vip:
-            try:
-                prepare_city_zoom(self.game, self._log)
-            except (OSError, RuntimeError, ValueError, cv2.error) as exc:
-                if collect_resources:
-                    report_failure(self.game, "city res", reason=str(exc), log=self._log)
-                if forge_material is not None:
-                    report_failure(self.game, "forge", reason=str(exc), log=self._log)
-                if vip_shop is not None:
-                    vip_shop.save_failure_frame()
-                raise
+            ensure_zoomed()
         if collect_resources or forge_material is not None:
             self._run_city_tasks(
                 collect_resources=collect_resources,
                 forge_material=forge_material,
                 on_success=on_success,
-                zoom_out=not buy_vip,
+                zoom_out=not zoomed_out,
+                on_needs_healing=None if self.context.needs_healing else mark_needs_healing,
             )
+            healing_checked = True
+        if not healing_checked and not self.context.needs_healing:
+            try:
+                screenshot = self.game.screenshot()
+                if (
+                    self.detector.detect(
+                        screenshot, read_account=False, candidate_states={ScreenState.CITY},
+                    ).state is ScreenState.CITY
+                    and check_hospital_healing(screenshot, log=self._log)
+                ):
+                    mark_needs_healing()
+            except (OSError, RuntimeError, ValueError, cv2.error):
+                pass
         if vip_shop is not None:
             result = vip_shop.run(zoom_out=False)
             if result.completed and on_success is not None:
@@ -1311,6 +1346,7 @@ class FarmingController:
         forge_material: str | None,
         on_success: Callable[[str], None] | None = None,
         zoom_out: bool = True,
+        on_needs_healing: Callable[[], None] | None = None,
     ) -> None:
         """Run optional city chores without letting a missed icon stop the run."""
 
@@ -1330,6 +1366,7 @@ class FarmingController:
                 forge_material=forge_material,
                 on_success=on_success,
                 zoom_out=zoom_out,
+                on_needs_healing=on_needs_healing,
             )
         except (OSError, RuntimeError, ValueError) as exc:
             self._log(f"City tasks skipped: {exc}")

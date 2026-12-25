@@ -48,6 +48,7 @@ class CharacterFailure:
     index: int | None
     actions: list[str]
     restart_count: int = 0
+    needs_healing: bool = False
 
     def to_dict(self) -> dict:
         data = {
@@ -58,6 +59,8 @@ class CharacterFailure:
         }
         if self.restart_count:
             data["restart_count"] = self.restart_count
+        if self.needs_healing:
+            data["needs_healing"] = True
         return data
 
 
@@ -113,6 +116,7 @@ class SessionSummary:
                     index=entry.get("index"),
                     actions=entry["actions"],
                     restart_count=entry.get("restart_count", 0),
+                    needs_healing=entry.get("needs_healing", False),
                 )
                 for entry in data.get("character_failures", [])
             ]
@@ -138,6 +142,7 @@ class SessionSummary:
                 or not all(isinstance(action, str) for action in failure.actions)
                 or type(failure.restart_count) is not int
                 or failure.restart_count < 0
+                or type(failure.needs_healing) is not bool
                 for failure in failures
             ):
                 raise ValueError("Invalid target or character failure")
@@ -163,4 +168,6 @@ def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
         if failure.restart_count:
             times = "time" if failure.restart_count == 1 else "times"
             details.append(f"Game restart required {failure.restart_count} {times} after an unrecognized screen")
+        if failure.needs_healing:
+            details.append("Troop needs healing")
         yield f"[Error] {number}. {failure.name} - {gmail} - position {position} - {' - '.join(details)}"

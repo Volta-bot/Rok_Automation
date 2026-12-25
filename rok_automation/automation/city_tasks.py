@@ -18,6 +18,7 @@ from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import back_out_of_unknown_menu, close_chat, close_mailbox
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS
 from rok_automation.vision.event_pumpkin import locate_event_pumpkin
+from rok_automation.vision.hospital_healing import locate_hospital_healing
 from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHit, load_gray_frame
 
 
@@ -56,8 +57,21 @@ _CHAT_HUD_TOP = 0.84
 _FORGE_MATERIAL_SCAN_AREA = (0.072, 0.143, 0.90, 0.892)
 
 
+def check_hospital_healing(screenshot: Path, *, log: Callable[[str], None]) -> bool:
+    """Return True if the hospital healing bubble is visible in a City frame."""
+    try:
+        hit = locate_hospital_healing(screenshot)
+    except (OSError, ValueError, cv2.error):
+        return False
+    if hit is None:
+        return False
+    log(f"[City Tasks] Detected hospital healing icon (match={hit.confidence:.3f}); troop needs healing")
+    return True
+
+
 def run_event_pumpkin(
     game: GameInterface, detector: ScreenDetector, *, log: Callable[[str], None],
+    on_needs_healing: Callable[[], None] | None = None,
 ) -> bool:
     """Scan one City frame and return whether the check completed."""
     screenshot = None
@@ -66,6 +80,8 @@ def run_event_pumpkin(
         screen = detector.detect(screenshot, read_account=False, resource_details=frozenset())
         if screen.state is not ScreenState.CITY:
             raise RuntimeError(f"Expected City, found {screen.state.value}")
+        if on_needs_healing is not None and check_hospital_healing(screenshot, log=log):
+            on_needs_healing()
         hit = locate_event_pumpkin(screenshot)
         if hit is None:
             log("[Event Pumpkin] Skipped: pumpkin not visible")
@@ -112,6 +128,7 @@ class CityTaskRunner:
         forge_material: str | None,
         zoom_out: bool = True,
         on_success: Callable[[str], None] | None = None,
+        on_needs_healing: Callable[[], None] | None = None,
     ) -> None:
         """Collect each visible resource type and optionally refill the forge.
 
@@ -143,6 +160,8 @@ class CityTaskRunner:
                 if not self._is_still_in_city(screenshot):
                     self._log("Zoom left the city; skipping city tasks")
                     return
+            if on_needs_healing is not None and check_hospital_healing(screenshot, log=self._log):
+                on_needs_healing()
             if remaining_resources:
                 scan_completed = False
                 try:

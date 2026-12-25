@@ -56,18 +56,20 @@ class ResourceOverrideFarmingTests(unittest.TestCase):
              patch("rok_automation.automation.alliance_resource.AllianceResourceFarmer") as alliance, \
              patch("rok_automation.automation.controller.load_recent_farmed_nodes") as load_nodes, \
              patch("rok_automation.automation.controller.remember_farmed_node") as save_node:
+            alliance.return_value.run.return_value = 0
+            alliance.return_value.march_attempted = False
             context = self.controller._farm_account()
             self.controller._remember_farmed_node((1, 2))
 
         self.assertEqual(context.starting_armies_out, 0)
         self.assertEqual(context.account_name, "current account")
         self.assertIs(context.preferred_resource, Resource.WOOD)
-        self.assertEqual(self.detector.detect.call_count, 2)
+        self.assertEqual(self.detector.detect.call_count, 3)
         for detection in self.detector.detect.call_args_list:
             self.assertFalse(detection.kwargs["read_account"])
             self.assertTrue(detection.kwargs["read_armies"])
         self.assertEqual(farm.call_args.args[2], set())
-        alliance.assert_not_called()
+        alliance.return_value.run.assert_called_once_with("current account")
         read_stockpiles.assert_not_called()
         load_nodes.assert_not_called()
         save_node.assert_not_called()
