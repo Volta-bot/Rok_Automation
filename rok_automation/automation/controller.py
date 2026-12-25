@@ -208,6 +208,7 @@ _MARCH_LIST_SETTLE_DELAY = 0.60
 _POST_REWARD_SETTLE_DELAY = 0.60
 _STOCKPILE_CACHE_SECONDS = 30.0
 _CURRENT_ACCOUNT_NAME = "current account"
+_UNKNOWN_ROK_CHARACTER = "unknown RoK character"
 
 
 class FarmingController:
@@ -556,6 +557,8 @@ class FarmingController:
                 traversal, observe_only=True,
             )
             failure.index = traversal.current_index
+            if failure.name == _UNKNOWN_ROK_CHARACTER and traversal.initial_account_name:
+                failure.name = account_name_without_guild(traversal.initial_account_name)
         except (OSError, RuntimeError, ValueError) as exc:
             self._log(f"[Warning] Could not read the RoK position for the failure report: {exc}")
             report_failure(self.game, "rok position", reason=str(exc), log=self._log)
@@ -598,9 +601,11 @@ class FarmingController:
             nonlocal failure
             if not context.failed_actions and not context.restart_count:
                 return
-            name = context.account_name or account_name_without_guild(expected_account_name or "")
+            name = context.account_name
+            if not name or name == _CURRENT_ACCOUNT_NAME:
+                name = account_name_without_guild(expected_account_name or "")
             updated = CharacterFailure(
-                name=name or "unknown RoK character",
+                name=name or _UNKNOWN_ROK_CHARACTER,
                 gmail=self._current_gmail_for_progress,
                 index=index,
                 actions=list(context.failed_actions),
@@ -690,7 +695,10 @@ class FarmingController:
             if self._character_errors is not None:
                 self._character_errors.identify(index=index)
             if context.failed_actions or context.restart_count:
-                self._character_failures[-1].index = index
+                failure = self._character_failures[-1]
+                failure.index = index
+                if failure.name == _UNKNOWN_ROK_CHARACTER and traversal.initial_account_name:
+                    failure.name = account_name_without_guild(traversal.initial_account_name)
                 self._save_session_summary()
             record_position(index, total, direction)
 

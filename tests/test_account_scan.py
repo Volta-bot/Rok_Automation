@@ -24,6 +24,7 @@ class AccountBottomTraversalTests(unittest.TestCase):
             self.assertIsNone(switcher.switch_to_next(traversal, on_initialized=initialized,
                                                     resume_target=1, completed_index=0))
         self.assertEqual(traversal.total_accounts, 1)
+        self.assertEqual(traversal.initial_account_name, 'only account')
         self.assertFalse(traversal.has_more_accounts())
         initialized.assert_called_once_with(0, 1, 1)
         select.assert_not_called()
@@ -80,6 +81,7 @@ class AccountBottomTraversalTests(unittest.TestCase):
                 expected = [start] + [index for index in ordered if index != start]
                 self.assertEqual(visited, expected)
                 self.assertFalse(traversal.has_more_accounts())
+                self.assertEqual(traversal.initial_account_name, f'account {start}')
                 initialized.assert_called_once_with(start, 12, direction)
 
     def make_switcher(self, current_index):

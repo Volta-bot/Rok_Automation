@@ -87,6 +87,7 @@ class AccountTraversal:
     total_accounts: int | None = None
     skipped_index: int | None = None
     anchored_to_top: bool = False
+    initial_account_name: str | None = None
 
     def next_target_index(self) -> int | None:
         """Return the next 0-based account index to farm, or None if finished."""
@@ -202,6 +203,8 @@ class AccountSwitcher:
         at_bottom = self._regular_accounts_header_bounds(frame) is not None
 
         initializing = traversal.direction is None and resume_target is None
+        if initializing and active_position is not None:
+            traversal.initial_account_name = top_down_cards[active_position][0]
         if at_top and at_bottom and page_size == 1 and active_position == 0 and total == 1:
             # A completed sole character has nowhere else to go, including
             # when old saved progress requests a nonexistent second character.
@@ -209,6 +212,7 @@ class AccountSwitcher:
             traversal.current_index = 0
             traversal.skipped_index = None
             traversal.anchored_to_top = True
+            traversal.initial_account_name = top_down_cards[0][0]
             if on_initialized is not None:
                 on_initialized(0, 1, 1)
             self._log("Only one starred RoK account; character traversal complete")
@@ -271,6 +275,7 @@ class AccountSwitcher:
                     total = traversal.total_accounts = page_size
                 if initial_index is None and active_position is not None:
                     initial_index = max(0, total - page_size) + active_position
+                    traversal.initial_account_name = top_down_cards[active_position][0]
             if initial_index is None:
                 raise RuntimeError("Could not locate the current starred account")
             traversal.current_index = initial_index
