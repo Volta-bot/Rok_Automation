@@ -60,6 +60,15 @@ class AdbFrameSource:
         return frame
 
 
+_NATIVE_VERIFY_ATTEMPTS = 3
+_NATIVE_VERIFY_DELAY = 0.25
+_NATIVE_RECOVERY_INTERVAL = 30.0
+
+
+class _AdbVerificationError(AdbError):
+    """ADB could not provide a frame to verify the native renderer against."""
+
+
 def _close_native_capture(source, log: Callable[[str], None] | None) -> None:
     try:
         source.close()
@@ -69,14 +78,29 @@ def _close_native_capture(source, log: Callable[[str], None] | None) -> None:
 
 
 class FallbackFrameSource:
-    """Use the verified renderer until it fails, then continue over ADB."""
+    """Use the verified renderer, retrying after temporary failures."""
 
-    def __init__(self, primary, fallback: AdbFrameSource, log=None) -> None:
+    def __init__(
+        self,
+        primary,
+        fallback: AdbFrameSource,
+        log=None,
+        *,
+        reopen: Callable[[], object] | None = None,
+        verify: Callable[[object], bool] | None = None,
+        recovery_interval: float = _NATIVE_RECOVERY_INTERVAL,
+    ) -> None:
         self.primary = primary
         self.fallback = fallback
         self.log = log
+        self._reopen = reopen
+        self._verify = verify
+        self._recovery_interval = recovery_interval
+        self._next_recovery = time.monotonic() + recovery_interval
 
     def capture(self):
+        if self.primary is None:
+            self._recover_primary()
         if self.primary is not None:
             try:
                 return _validate_frame(self.primary.capture())
@@ -85,8 +109,42 @@ class FallbackFrameSource:
                     self.log(f"Native capture failed ({exc}); switching to ADB screenshots")
                 failed_source = self.primary
                 self.primary = None
+                self._next_recovery = time.monotonic() + self._recovery_interval
                 _close_native_capture(failed_source, self.log)
         return _validate_frame(self.fallback.capture())
+
+    def _recover_primary(self) -> None:
+        if self._reopen is None or time.monotonic() < self._next_recovery:
+            return
+        self._next_recovery = time.monotonic() + self._recovery_interval
+        try:
+            candidate = self._reopen()
+        except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+            if self.log is not None:
+                self.log(f"Native capture retry failed ({exc}); continuing with ADB screenshots")
+            return
+        if self._verify is not None:
+            try:
+                verified = bool(self._verify(candidate))
+            except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+                if self.log is not None:
+                    self.log(
+                        f"Recovered native capture could not be verified ({exc}); "
+                        "continuing with ADB screenshots"
+                    )
+                _close_native_capture(candidate, self.log)
+                return
+            if not verified:
+                if self.log is not None:
+                    self.log(
+                        "Recovered native capture did not match ADB; "
+                        "continuing with ADB screenshots"
+                    )
+                _close_native_capture(candidate, self.log)
+                return
+        self.primary = candidate
+        if self.log is not None:
+            self.log("Recovered MuMu native renderer capture")
 
 
 def _matching_displays(native_frame, adb_frame) -> bool:
@@ -96,6 +154,25 @@ def _matching_displays(native_frame, adb_frame) -> bool:
     native_small = cv2.resize(native_frame, (160, 90), interpolation=cv2.INTER_AREA)
     adb_small = cv2.resize(adb_frame, (160, 90), interpolation=cv2.INTER_AREA)
     return float(np.mean(cv2.absdiff(native_small, adb_small))) < 25.0
+
+
+def _verify_native_capture(native_source, adb_source) -> None:
+    """Confirm the renderer frame matches the display ADB will tap."""
+    native_frame = _validate_frame(native_source.capture())
+    try:
+        adb_frame = _validate_frame(adb_source.capture())
+    except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+        raise _AdbVerificationError(str(exc)) from exc
+    if not _matching_displays(native_frame, adb_frame):
+        raise EmulatorError("native and ADB frames do not match")
+
+
+def _native_capture_matches_adb(native_source, adb_source) -> bool:
+    try:
+        _verify_native_capture(native_source, adb_source)
+    except (AdbError, EmulatorError, OSError, ValueError, cv2.error):
+        return False
+    return True
 
 
 class NativeInterface(AdbInput):
@@ -245,20 +322,65 @@ def open_native_interface(
         serial = f"127.0.0.1:{instance.details['adb_port']}"
         _run_global(adb_path, ["connect", serial], timeout=25)
     adb_source = AdbFrameSource(adb_path, serial)
-    source = adb_source
     native_source = None
-    try:
-        native_source = family.open_capture(instance)
-        if not _matching_displays(_validate_frame(native_source.capture()), adb_source.capture()):
-            raise EmulatorError("native and ADB frames do not match")
-        source = FallbackFrameSource(native_source, adb_source, log)
-        if log is not None:
-            log("Using verified MuMu native renderer capture")
-    except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+    last_error: Exception | None = None
+    verified = False
+    adb_verification_failed = False
+    for attempt in range(_NATIVE_VERIFY_ATTEMPTS):
+        try:
+            native_source = family.open_capture(instance)
+            _verify_native_capture(native_source, adb_source)
+        except _AdbVerificationError as exc:
+            last_error = exc
+            adb_verification_failed = True
+        except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+            last_error = exc
+            adb_verification_failed = False
+        else:
+            verified = True
+            break
         if native_source is not None:
             _close_native_capture(native_source, log)
+            native_source = None
+        if attempt + 1 < _NATIVE_VERIFY_ATTEMPTS:
+            time.sleep(_NATIVE_VERIFY_DELAY)
+
+    if not verified and adb_verification_failed:
+        # ADB could not supply a verification frame; the renderer itself
+        # worked, so keep it instead of degrading to ADB capture as well.
+        try:
+            native_source = family.open_capture(instance)
+        except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+            last_error = exc
+            native_source = None
+        else:
+            if log is not None:
+                log(
+                    f"Could not verify MuMu native capture against ADB "
+                    f"({last_error}); using native capture"
+                )
+
+    if native_source is not None:
+        source = FallbackFrameSource(
+            native_source,
+            adb_source,
+            log,
+            reopen=lambda: family.open_capture(instance),
+            verify=lambda candidate: _native_capture_matches_adb(candidate, adb_source),
+        )
+        if log is not None and verified:
+            log("Using verified MuMu native renderer capture")
+    else:
         if log is not None:
-            log(f"MuMu native capture unavailable ({exc}); using ADB screenshots")
+            reason = last_error or "MuMu renderer connection failed"
+            log(f"MuMu native capture unavailable ({reason}); using ADB screenshots")
+        source = FallbackFrameSource(
+            None,
+            adb_source,
+            log,
+            reopen=lambda: family.open_capture(instance),
+            verify=lambda candidate: _native_capture_matches_adb(candidate, adb_source),
+        )
 
     if log is not None:
         log(

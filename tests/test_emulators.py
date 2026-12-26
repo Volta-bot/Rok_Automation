@@ -177,6 +177,7 @@ class TestMuMuAdbCapture(unittest.TestCase):
              patch.object(type(family), "discover", return_value=[instance]), \
              patch.object(type(family), "open_capture", side_effect=EmulatorError("unavailable")), \
              patch("rok_automation.game.native._run_global") as connect, \
+             patch("rok_automation.game.native.time.sleep"), \
              patch("rok_automation.game.native.NativeInterface") as interface:
             create_native_interface(emulator="mumu", index=2, adb_path="adb")
         connect.assert_called_once_with("adb", ["connect", "127.0.0.1:16416"], timeout=25)
@@ -193,6 +194,7 @@ class TestMuMuAdbCapture(unittest.TestCase):
              patch.object(type(family), "discover", return_value=instances), \
              patch.object(type(family), "open_capture", side_effect=EmulatorError("unavailable")), \
              patch("rok_automation.game.native._run_global"), \
+             patch("rok_automation.game.native.time.sleep"), \
              patch("rok_automation.game.native.NativeInterface") as interface:
             for index in (1, 2, 1):
                 create_native_interface(emulator="mumu", index=index, adb_path="adb")
@@ -210,6 +212,7 @@ class TestMuMuAdbCapture(unittest.TestCase):
         with patch("rok_automation.game.native.select_family", return_value=(family, 0)), \
              patch.object(type(family), "discover", return_value=[first, second]), \
              patch.object(type(family), "open_capture", side_effect=EmulatorError("unavailable")) as capture, \
+             patch("rok_automation.game.native.time.sleep"), \
              patch("rok_automation.game.native.NativeInterface") as interface:
             for index, serial, error in (
                 (0, "127.0.0.1:16416", "belongs to MuMu #1"),
@@ -221,7 +224,7 @@ class TestMuMuAdbCapture(unittest.TestCase):
             interface.assert_not_called()
 
             create_native_interface(serial="127.0.0.1:16416", adb_path="adb")
-            capture.assert_called_once_with(second)
+            self.assertEqual([call.args for call in capture.call_args_list], [(second,)] * 3)
             self.assertIs(interface.call_args.kwargs["instance"], second)
             self.assertEqual(interface.call_args.kwargs["serial"], "127.0.0.1:16416")
 
@@ -256,7 +259,11 @@ class TestMuMuAdbCapture(unittest.TestCase):
         self.assertEqual(fallback.capture.call_count, 2)
 
     def test_factory_rejects_a_different_native_display(self) -> None:
-        from rok_automation.game.native import AdbFrameSource, create_native_interface
+        from rok_automation.game.native import (
+            AdbFrameSource,
+            FallbackFrameSource,
+            create_native_interface,
+        )
 
         instance = EmulatorInstance(0, "MuMu", running=True, details={"adb_port": "16384"})
         family = get_family("mumu")
@@ -266,14 +273,126 @@ class TestMuMuAdbCapture(unittest.TestCase):
              patch.object(type(family), "discover", return_value=[instance]), \
              patch.object(type(family), "open_capture", return_value=primary), \
              patch("rok_automation.game.native._run_global"), \
+             patch("rok_automation.game.native.time.sleep"), \
              patch.object(AdbFrameSource, "capture", return_value=np.full((90, 160, 3), 100, dtype=np.uint8)), \
              patch("rok_automation.game.native.NativeInterface") as interface:
             create_native_interface(emulator="mumu", adb_path="adb")
-        self.assertIsInstance(interface.call_args.kwargs["source"], AdbFrameSource)
-        primary.close.assert_called_once()
+        source = interface.call_args.kwargs["source"]
+        self.assertIsInstance(source, FallbackFrameSource)
+        self.assertIsNone(source.primary)
+        self.assertIsInstance(source.fallback, AdbFrameSource)
+        self.assertEqual(primary.close.call_count, 3)
+
+    def test_factory_retries_a_transient_native_display_mismatch(self) -> None:
+        from rok_automation.game.native import (
+            AdbFrameSource,
+            FallbackFrameSource,
+            create_native_interface,
+        )
+
+        instance = EmulatorInstance(0, "MuMu", running=True, details={"adb_port": "16384"})
+        family = get_family("mumu")
+        good_frame = np.full((90, 160, 3), 100, dtype=np.uint8)
+        primary = MagicMock()
+        primary.capture.side_effect = [
+            np.zeros((90, 160, 3), dtype=np.uint8),
+            good_frame,
+        ]
+        with patch("rok_automation.game.native.select_family", return_value=(family, None)), \
+             patch.object(type(family), "discover", return_value=[instance]), \
+             patch.object(type(family), "open_capture", return_value=primary) as open_capture, \
+             patch("rok_automation.game.native._run_global"), \
+             patch("rok_automation.game.native.time.sleep") as sleep, \
+             patch.object(AdbFrameSource, "capture", return_value=good_frame), \
+             patch("rok_automation.game.native.NativeInterface") as interface:
+            create_native_interface(emulator="mumu", adb_path="adb")
+        source = interface.call_args.kwargs["source"]
+        self.assertIsInstance(source, FallbackFrameSource)
+        self.assertIs(source.primary, primary)
+        self.assertEqual(open_capture.call_count, 2)
+        sleep.assert_called_once_with(0.25)
+
+    def test_factory_keeps_native_when_only_adb_verification_fails(self) -> None:
+        from rok_automation.game.adb import AdbError
+        from rok_automation.game.native import FallbackFrameSource, open_native_interface
+
+        instance = EmulatorInstance(0, "MuMu", running=True)
+        family = get_family("mumu")
+        primary = MagicMock()
+        primary.capture.return_value = np.full((90, 160, 3), 64, dtype=np.uint8)
+        log = MagicMock()
+        with patch.object(type(family), "open_capture", return_value=primary) as open_capture, \
+             patch("rok_automation.game.native.time.sleep"), \
+             patch("rok_automation.game.native.AdbFrameSource.capture",
+                   side_effect=AdbError("adb busy")), \
+             patch("rok_automation.game.native.NativeInterface") as interface:
+            open_native_interface(family, instance, "127.0.0.1:16384", adb_path="adb", log=log)
+
+        source = interface.call_args.kwargs["source"]
+        self.assertIsInstance(source, FallbackFrameSource)
+        self.assertIs(source.primary, primary)
+        self.assertEqual(open_capture.call_count, 4)
+        self.assertEqual(primary.close.call_count, 3)
+        log.assert_any_call(
+            "Could not verify MuMu native capture against ADB (adb busy); using native capture"
+        )
+        self.assertFalse(any(
+            "MuMu native capture unavailable" in call.args[0]
+            for call in log.call_args_list
+        ))
+
+    def test_fallback_source_recovers_native_after_transient_failure(self) -> None:
+        from rok_automation.game.native import FallbackFrameSource
+
+        native_frame = np.full((90, 160, 3), 80, dtype=np.uint8)
+        adb_frame = np.full((90, 160, 3), 20, dtype=np.uint8)
+        failed = MagicMock()
+        failed.capture.side_effect = EmulatorError("busy")
+        recovered = MagicMock()
+        recovered.capture.return_value = native_frame
+        fallback = MagicMock()
+        fallback.capture.return_value = adb_frame
+        log = MagicMock()
+        source = FallbackFrameSource(
+            failed, fallback, log,
+            reopen=lambda: recovered,
+            verify=lambda candidate: True,
+            recovery_interval=0.0,
+        )
+        np.testing.assert_array_equal(source.capture(), adb_frame)
+        failed.close.assert_called_once_with()
+        self.assertIsNone(source.primary)
+        source._next_recovery = 0.0
+        np.testing.assert_array_equal(source.capture(), native_frame)
+        self.assertIs(source.primary, recovered)
+        self.assertEqual(fallback.capture.call_count, 1)
+        log.assert_any_call("Recovered MuMu native renderer capture")
+
+    def test_fallback_source_keeps_adb_when_recovered_display_does_not_match(self) -> None:
+        from rok_automation.game.native import FallbackFrameSource
+
+        adb_frame = np.full((90, 160, 3), 20, dtype=np.uint8)
+        recovered = MagicMock()
+        recovered.capture.return_value = np.zeros((90, 160, 3), dtype=np.uint8)
+        fallback = MagicMock()
+        fallback.capture.return_value = adb_frame
+        log = MagicMock()
+        source = FallbackFrameSource(
+            None, fallback, log,
+            reopen=lambda: recovered,
+            verify=lambda candidate: False,
+            recovery_interval=0.0,
+        )
+        source._next_recovery = 0.0
+        np.testing.assert_array_equal(source.capture(), adb_frame)
+        self.assertIsNone(source.primary)
+        recovered.close.assert_called_once_with()
+        log.assert_any_call(
+            "Recovered native capture did not match ADB; continuing with ADB screenshots"
+        )
 
     def test_factory_uses_adb_even_if_rejected_renderer_fails_to_close(self) -> None:
-        from rok_automation.game.native import AdbFrameSource, open_native_interface
+        from rok_automation.game.native import AdbFrameSource, FallbackFrameSource, open_native_interface
 
         instance = EmulatorInstance(0, "MuMu", running=True)
         family = get_family("mumu")
@@ -282,12 +401,16 @@ class TestMuMuAdbCapture(unittest.TestCase):
         primary.close.side_effect = OSError("renderer release failed")
         log = MagicMock()
         with patch.object(type(family), "open_capture", return_value=primary), \
+             patch("rok_automation.game.native.time.sleep"), \
              patch("rok_automation.game.native.NativeInterface") as interface:
             open_native_interface(family, instance, "127.0.0.1:16384", adb_path="adb", log=log)
 
-        primary.close.assert_called_once_with()
+        self.assertEqual(primary.close.call_count, 3)
         log.assert_any_call("Could not close failed native capture: renderer release failed")
-        self.assertIsInstance(interface.call_args.kwargs["source"], AdbFrameSource)
+        source = interface.call_args.kwargs["source"]
+        self.assertIsInstance(source, FallbackFrameSource)
+        self.assertIsNone(source.primary)
+        self.assertIsInstance(source.fallback, AdbFrameSource)
 
     def test_unsupported_saved_selection_falls_back_to_mumu(self) -> None:
         with patch("rok_automation.game.emulators.load_selection", return_value=("obsolete", 2)), \
