@@ -22,7 +22,7 @@ from rok_automation.game.flags import (
     restart_rok_enabled,
 )
 from rok_automation.game.emulators import EmulatorInstance
-from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME
+from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME, ERROR_PNG_PREFERENCE_ENV
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
@@ -223,6 +223,8 @@ class TestROKAutomationApp(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         state = Path(directory.name)
+        self.state = state
+        self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=state))
         self.flag_path = state / "daily_reward.flag"
         with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", state / "farming_presets.json"):
             self.app = ROKAutomationApp(
@@ -605,15 +607,17 @@ class TestROKAutomationApp(unittest.TestCase):
             option.invoke()
             self.assertTrue(restart_rok_enabled())
 
-    def test_save_error_pngs_in_preferences_changes_the_selected_instance(self):
+    def test_save_error_pngs_in_preferences_is_global_across_instances(self):
         self.app._bind_instance(EmulatorInstance(1, "Farm 1"))
         option = self._settings_control("Preferences", "Save Error PNGs")
-        flag = self.app._state_path(ERROR_PNG_FLAG_FILENAME)
+        flag = self.state / ERROR_PNG_FLAG_FILENAME
         self.assertFalse(option.instate(["selected"]))
         option.invoke()
         self.assertTrue(self.app.opt_error_png.get())
         self.assertTrue(flag.is_file())
-        self.assertFalse((self.flag_path.parent / ERROR_PNG_FLAG_FILENAME).exists())
+        self.assertFalse((self.state / "instances" / "1" / ERROR_PNG_FLAG_FILENAME).exists())
+        self.app._bind_instance(EmulatorInstance(2, "Farm 2"))
+        self.assertTrue(self.app.opt_error_png.get())
         option.invoke()
         self.assertFalse(flag.exists())
 
@@ -622,7 +626,7 @@ class TestROKAutomationApp(unittest.TestCase):
         app._bind_instance(EmulatorInstance(0, "Farm 0"))
         self._settings_control("Preferences", "Save Error PNGs").invoke()
         self.assertTrue(app.opt_error_png.get())
-        self.assertTrue(app._state_path(ERROR_PNG_FLAG_FILENAME).is_file())
+        self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
 
         window = tk.Toplevel(self.root)
         window.withdraw()
@@ -633,8 +637,19 @@ class TestROKAutomationApp(unittest.TestCase):
             )
         self.addCleanup(_close_test_app, reopened)
         self.assertTrue(reopened.opt_error_png.get())
-        reopened._bind_instance(EmulatorInstance(0, "Farm 0"))
+        reopened._bind_instance(EmulatorInstance(1, "Farm 1"))
         self.assertTrue(reopened.opt_error_png.get())
+
+    def test_save_error_pngs_worker_receives_the_global_preference_path(self):
+        self.app._bind_instance(EmulatorInstance(1, "Farm 1"))
+        self.app.opt_cuda_ocr.set(False)
+        self._settings_control("Preferences", "Save Error PNGs").invoke()
+        flag = self.state / ERROR_PNG_FLAG_FILENAME
+        with patch("rok_automation.ui.app.subprocess.Popen") as spawn:
+            self.app._spawn_process(["worker.exe", "--farm"])
+        env = spawn.call_args.kwargs["env"]
+        self.assertEqual(env[ERROR_PNG_PREFERENCE_ENV], str(flag.resolve()))
+        self.assertEqual(Path(env["ROK_STATE_DIR"]), (self.state / "instances" / "1").resolve())
 
     def test_settings_lists_the_quick_tools_and_test_actions(self):
         cases = (

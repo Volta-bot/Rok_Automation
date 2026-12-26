@@ -97,19 +97,20 @@ The desktop app SHALL make its built-in help available from the Help control and
 
 ### Requirement: Keep secondary actions in Settings
 
-The Single and Master Controllers SHALL open a dedicated Settings window from the gear button. Settings SHALL group preferences and available secondary actions with clear labels.
+The Single and Master Controllers SHALL open a dedicated Settings window from the gear button. Settings SHALL group global preferences, preset loading, and available secondary actions with clear labels. Preferences and preset loading SHALL be global settings shared across all instances and both controllers, while actions such as diagnostics, tests, and account skips SHALL act on the selected instance.
 
 #### Scenario: The user opens Settings in the Single Controller
 
 - **WHEN** the user clicks the gear button in the Single Controller header
 - **THEN** Preferences includes automatic game restart, Save Error PNGs, and the CUDA OCR preference
+- **AND** those preferences are global settings shared across all instances
 - **AND** Quick Tools & Diagnostics includes screenshots, screen detection, stockpile checks, and account skips
 - **AND** Test Actions includes the standalone tests for supported optional routines
 
 #### Scenario: The user opens Settings in the Master Controller
 
 - **WHEN** the user clicks the gear button in the Master Controller header
-- **THEN** Preferences exposes the shared settings for its farming workers, including Save Error PNGs
+- **THEN** Preferences exposes the same global settings for all farming workers, including Save Error PNGs
 
 #### Scenario: The Settings window is already open
 
@@ -119,7 +120,17 @@ The Single and Master Controllers SHALL open a dedicated Settings window from th
 #### Scenario: The user changes automatic game restart
 
 - **WHEN** the user switches automatic game restart on or off in Settings
-- **THEN** the app saves the preference and farming workers use it at their next recovery decision
+- **THEN** the app saves the global preference and all farming workers use it at their next recovery decision
+
+#### Scenario: The user changes Save Error PNGs
+
+- **WHEN** the user switches Save Error PNGs on or off in Settings in either controller
+- **THEN** the app saves the global preference and every instance's worker uses the updated value
+
+#### Scenario: The user changes preset loading
+
+- **WHEN** the user changes preset loading in Settings in either controller
+- **THEN** the app saves the global setting and both controllers use it for startup and timed preset loading
 
 ### Requirement: Expose the Alliance Help setting
 

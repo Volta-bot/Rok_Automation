@@ -61,7 +61,6 @@ class MasterController:
         self.root = root
         self.display_scale = display_scale
         self.options = create_farming_options(root)
-        self.options["opt_error_png"].set(error_png_enabled())
         self._preset_store = create_farming_preset_store()
         self.rows: dict[int, InstanceRow] = {}
         self.controllers: dict[int, ROKAutomationApp] = {}

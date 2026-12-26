@@ -46,11 +46,12 @@ from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, 
 from rok_automation.game.adb import connect_instance_adb
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, WORKER_READY, split_log
-from rok_automation.game.emulators import EmulatorInstance, families, get_family, load_selection, select_family
+from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
 from rok_automation.game.error_screenshots import (
-    ERROR_PNG_FLAG_FILENAME,
+    ERROR_PNG_PREFERENCE_ENV,
     RUN_STARTED_AT_ENV,
     error_png_enabled,
+    error_png_preference_path,
     error_run_start_time,
     error_screenshot_run,
     report_failure,
@@ -148,7 +149,7 @@ def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
     }
     options["opt_forge_material"] = tk.StringVar(parent, value=_load_forge_preference())
     options["opt_override_resource_choice"] = tk.StringVar(parent, value=Resource.GOLD.value)
-    options["opt_error_png"] = tk.BooleanVar(parent, value=False)
+    options["opt_error_png"] = tk.BooleanVar(parent, value=error_png_enabled())
     options["opt_cuda_ocr"] = tk.BooleanVar(
         parent, value=not getattr(sys, "frozen", False) and cuda_ocr_enabled(),
     )
@@ -437,8 +438,6 @@ class ROKAutomationApp:
         self._preset_store = create_farming_preset_store()
         for option, variable in self.farming_options.items():
             setattr(self, option, variable)
-        self._preferred_instance_index = load_selection()[1]
-        self.opt_error_png.set(error_png_enabled(self._error_png_flag_path()))
         self.gmail_account_entry = tk.StringVar(root)
         # Which emulator family to drive.
         self.opt_emulator = tk.StringVar(root, value="mumu" if bound_instance else _default_emulator_key())
@@ -1108,19 +1107,11 @@ class ROKAutomationApp:
         self._bind_instance(instance)
         self.check_emulator_connection()
 
-    def _error_png_flag_path(self) -> Path:
-        if self._instance_index is not None:
-            return self._state_path(ERROR_PNG_FLAG_FILENAME)
-        base = self._base_accounts_path or DEFAULT_SIGNED_IN_ACCOUNTS_PATH
-        return instance_state_dir(Path(base).parent, self._preferred_instance_index) / ERROR_PNG_FLAG_FILENAME
-
     def _bind_instance(self, instance: EmulatorInstance) -> None:
         self._instance_index = instance.index
-        self._preferred_instance_index = instance.index
         if not self.preset_controls.selected_name:
             self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
             self.opt_event_pumpkin.set(event_pumpkin_enabled(self._state_path(EVENT_PUMPKIN_FLAG_FILENAME)))
-        self.opt_error_png.set(error_png_enabled(self._state_path(ERROR_PNG_FLAG_FILENAME)))
         self.gmail_state_path = self._base_gmail_state_path if instance.index == 0 else self._state_path("gmail_rotation.json")
         account_base = self._base_accounts_path or DEFAULT_SIGNED_IN_ACCOUNTS_PATH
         self.session_summary_path = gui_summary_path(instance.index, self._base_summary_path, account_base.parent)
@@ -1692,12 +1683,10 @@ class ROKAutomationApp:
         self.log_info("Alliance resource option updated; takes effect from the next character.")
 
     def _on_error_png_toggled(self) -> None:
-        flag = (self._state_path(ERROR_PNG_FLAG_FILENAME)
-                if self._instance_index is not None else self._error_png_flag_path())
         try:
-            set_error_png_enabled(self.opt_error_png.get(), flag)
+            set_error_png_enabled(bool(self.opt_error_png.get()))
         except OSError as exc:
-            self.opt_error_png.set(error_png_enabled(flag))
+            self.opt_error_png.set(error_png_enabled())
             self.log_error(f"Could not update Save Error PNGs: {exc}")
 
     def _on_optional_option_toggled(self, title: str, var: tk.Variable) -> None:
@@ -1994,6 +1983,7 @@ class ROKAutomationApp:
         env[FARMING_HISTORY_ENV] = str(farming_history_path().resolve())
         env["ROK_GUI_WORKER"] = "1"
         env[RESTART_ROK_PREFERENCE_ENV] = str(restart_rok_preference_path().resolve())
+        env[ERROR_PNG_PREFERENCE_ENV] = str(error_png_preference_path().resolve())
         use_cuda = bool(self.opt_cuda_ocr.get())
         env[CUDA_OCR_ENV] = "1" if use_cuda else "0"
         if use_cuda:
@@ -2061,7 +2051,7 @@ class ROKAutomationApp:
             return
         cmd.extend(["--emulator-index", str(self._instance_index)])
         try:
-            set_error_png_enabled(self.opt_error_png.get(), self._state_path(ERROR_PNG_FLAG_FILENAME))
+            set_error_png_enabled(bool(self.opt_error_png.get()))
             clear_paused(self._state_path("pause.flag"))
             process = self._spawn_process(cmd)
         except Exception as exc:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import textwrap
 from collections.abc import Callable, Iterator
@@ -18,7 +19,7 @@ from rok_automation.game.console import safe_print
 from rok_automation.game.emulators import EmulatorFamily, EmulatorInstance
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
 from rok_automation.game.interface import GameInterface
-from rok_automation.runtime import base_state_dir, data_root, worker_state_file
+from rok_automation.runtime import base_state_dir, data_root
 from rok_automation.vision.screen import load_color_frame
 
 
@@ -28,6 +29,7 @@ _active: ContextVar[ErrorScreenshots | None] = ContextVar("error_screenshots", d
 _run: ContextVar[_ErrorRun | None] = ContextVar("error_screenshot_run", default=None)
 RUN_STARTED_AT_ENV = "ROK_RUN_STARTED_AT"
 ERROR_PNG_FLAG_FILENAME = "error_png.flag"
+ERROR_PNG_PREFERENCE_ENV = "ROK_ERROR_PNG_PREFERENCE"
 _ERROR_PNG_KINDS = frozenset({
     "daily rewards", "vip rewards", "campaign rewards", "reward exit",
     "city res", "city zoom", "forge", "vip shop", "alliance help", "event pumpkin",
@@ -35,9 +37,14 @@ _ERROR_PNG_KINDS = frozenset({
 })
 
 
+def error_png_preference_path() -> Path:
+    override = os.environ.get(ERROR_PNG_PREFERENCE_ENV)
+    return Path(override) if override else base_state_dir() / ERROR_PNG_FLAG_FILENAME
+
+
 def error_png_enabled(path: Path | None = None) -> bool:
     if path is None:
-        path = worker_state_file(base_state_dir() / ERROR_PNG_FLAG_FILENAME)
+        path = error_png_preference_path()
     try:
         return path.is_file()
     except OSError:
@@ -46,7 +53,7 @@ def error_png_enabled(path: Path | None = None) -> bool:
 
 def set_error_png_enabled(enabled: bool, path: Path | None = None) -> None:
     if path is None:
-        path = worker_state_file(base_state_dir() / ERROR_PNG_FLAG_FILENAME)
+        path = error_png_preference_path()
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(exist_ok=True)

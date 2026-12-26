@@ -197,7 +197,9 @@ class TestMasterController(unittest.TestCase):
             self.assertEqual(str(controller.instance_selector.cget("state")), "disabled")
             self.assertEqual(controller.opt_forge_material.get(), "Iron")
             self.assertTrue(controller.opt_cuda_ocr.get())
-            self.assertTrue(controller._state_path(ERROR_PNG_FLAG_FILENAME).is_file())
+            self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
+            if index:
+                self.assertFalse(controller._state_path(ERROR_PNG_FLAG_FILENAME).exists())
             self.assertTrue(controller.opt_override_resource.get())
             self.assertEqual(controller.opt_override_resource_choice.get(), "Stone")
             self.assertTrue(controller.opt_daily_reward.get())
