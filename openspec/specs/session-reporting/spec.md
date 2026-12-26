@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Persist estimated farming yields, character action failures, and timing information so runs can be supervised and interrupted runs can be reported.
+Show run progress and persist estimated farming yields, character action failures, and timing information so runs can be supervised and interrupted runs can be reported.
 
 ## Requirements
 
@@ -45,7 +45,7 @@ The worker SHALL record failed enabled daily reward, city resource, and forge ac
 
 ### Requirement: Report timings and failure evidence
 
-The worker SHALL record per-character elapsed time and measured operation timings. **Save Error PNGs** SHALL be a global preference shared by all instances and SHALL default to off. When enabled, the worker SHALL save failure evidence for Additional Automation Options.
+The worker SHALL record per-character elapsed time and measured operation timings in the structured session report. **Save Error PNGs** SHALL be a global preference shared by all instances and SHALL default to off. When enabled, the worker SHALL save failure evidence for Additional Automation Options.
 
 #### Scenario: OCR runs inside detection
 
@@ -61,6 +61,26 @@ The worker SHALL record per-character elapsed time and measured operation timing
 
 - **WHEN** **Save Error PNGs** is disabled
 - **THEN** the worker reports failures in the log without exporting an error PNG
+
+### Requirement: Show concise run progress with action tags
+
+The Single Controller SHALL show timestamped progress entries in Live Log. The worker SHALL assign tags according to the action being reported. Run logs SHALL omit elapsed timing breakdowns, internal state labels, and routine button clicks and match scores. They SHALL include meaningful retries, failures, and run totals when available.
+
+#### Scenario: A resource search leads to a gathering march
+
+- **WHEN** the worker searches for a resource node and confirms a gathering march
+- **THEN** it uses `[Search]` for the search attempt and any search misses or skipped nodes
+- **AND** it uses `[Troops]` for the confirmed dispatch, including the estimated yield and any readable coordinates
+
+#### Scenario: The worker finishes a farming run
+
+- **WHEN** the worker reports aggregate farming totals
+- **THEN** the totals use `[Farm]`
+
+#### Scenario: Save Logs is enabled
+
+- **WHEN** the Single Controller writes Live Log output to `error/<instance>/<run-start>/run.log`
+- **THEN** the saved entries carry the same timestamps and action tags as Live Log
 
 ### Requirement: Publish complete JSON saves
 
