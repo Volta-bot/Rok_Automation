@@ -36,7 +36,7 @@ SAVE_LOGS_FLAG_FILENAME = "save_logs.flag"
 _ERROR_PNG_KINDS = frozenset({
     "daily rewards", "vip rewards", "campaign rewards", "reward exit",
     "city res", "city zoom", "forge", "vip shop", "alliance help", "event pumpkin",
-    "troop heal", "troop healing screen", "unknown screen restart",
+    "troop heal", "troop healing screen", "troop heal unverified", "unknown screen restart",
 })
 
 

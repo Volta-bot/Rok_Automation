@@ -27,6 +27,7 @@ from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHi
 AUTO_HEAL_TROOPS = "Automatic Troop Healing"
 HEALED = "healed"
 FAILED = "failed"
+UNVERIFIED = "unverified"
 _ACTION_ERRORS = (OSError, RuntimeError, ValueError, cv2.error)
 _DIALOG_WAIT_SECONDS = 0.6
 _DIALOG_POLL_ATTEMPTS = 4
@@ -41,9 +42,12 @@ class TroopHealResult:
     healed: bool
     reason: str = ""
     costs: dict[Resource, int] | None = None
+    unverified: bool = False
 
     @property
     def status(self) -> str:
+        if self.unverified:
+            return UNVERIFIED
         return HEALED if self.healed else FAILED
 
 
@@ -66,6 +70,7 @@ class TroopHealer:
     def heal(self, screenshot: Path | None = None) -> TroopHealResult:
         city_shot = screenshot
         opened = None
+        heal_attempted = False
         try:
             if city_shot is None:
                 city_shot = self.game.screenshot()
@@ -132,19 +137,25 @@ class TroopHealer:
 
             original_timers = read_hospital_countdowns(city_frame, hit)
             expected_duration = read_healing_duration(frame, controls.confirm)
+            self._log("Tapping timed Heal")
+            heal_attempted = True
             self.game.click(controls.confirm.bounds, healing_shot)
             if self._wait_for_healing_start(hit, original_timers, expected_duration):
                 self._log("Troop healing started successfully")
                 return TroopHealResult(True, costs=costs)
-            return self._fail("could not verify that the hospital started healing")
+            return self._unverified("no matching hospital countdown was detected")
         except _ACTION_ERRORS as exc:
             if opened is not None:
                 try:
                     current = self.game.screenshot()
+                    if heal_attempted:
+                        self._save_healing_check(current)
                     if (controls := locate_troop_healing_screen(current)) is not None:
                         self._close_dialog(current, controls)
                 except _ACTION_ERRORS as cleanup_error:
                     self._log(f"Could not check the healing dialog after the failure: {cleanup_error}")
+            if heal_attempted:
+                return self._unverified(str(exc))
             return self._fail(str(exc), city_shot if opened is None else None)
 
     def _wait_for_healing_screen(self) -> tuple[Path, TroopHealingScreen] | None:
@@ -193,9 +204,20 @@ class TroopHealer:
                 ):
                     return True
             previous_timers = timers
+        self._save_healing_check(screenshot)
         if dialog is not None:
             self._close_dialog(screenshot, dialog)
         return False
+
+    def _save_healing_check(self, screenshot: Path) -> None:
+        save_diagnostic_screenshot(
+            self.game, "troop heal unverified", screenshot=screenshot,
+            log=self.log, log_prefix="[Troop Healing]",
+        )
+
+    def _unverified(self, reason: str) -> TroopHealResult:
+        self._log(f"Could not verify that troop healing started ({reason})")
+        return TroopHealResult(False, reason, unverified=True)
 
     def _close_dialog(self, screenshot: Path, controls: TroopHealingScreen) -> None:
         close = controls.close

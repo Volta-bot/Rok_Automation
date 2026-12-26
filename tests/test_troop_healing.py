@@ -18,7 +18,7 @@ from rok_automation.automation.session_summary import (
 )
 from rok_automation.automation.troop_healing import TroopHealResult, TroopHealer
 from rok_automation.game.emulators import EmulatorInstance
-from rok_automation.game.error_screenshots import set_error_png_enabled
+from rok_automation.game.error_screenshots import error_screenshot_run, set_error_png_enabled
 from rok_automation.game.flags import auto_heal_enabled, set_auto_heal
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.vision.hospital_healing import (
@@ -164,19 +164,33 @@ class TestTroopHealer(unittest.TestCase):
         saved, = self._saved_healing_pngs()
         np.testing.assert_array_equal(cv2.imread(str(saved)), cv2.imread(str(_HEALING_SCREEN)))
 
-    def test_disappearing_dialog_without_a_hospital_timer_is_a_failure(self):
-        set_error_png_enabled(False, self.error_flag)
-        game = Mock()
-        game.screenshot.side_effect = iter([_HEALING_SCREEN] + [_CITY] * 10)
+    def test_missing_timer_reports_unverified_and_saves_the_post_tap_frame(self):
+        game = self._game(_HEALING_SCREEN, *([_CITY] * 10))
+        with error_screenshot_run():
+            result = TroopHealer(
+                game, log=self.log, read_stockpiles=Mock(return_value=self._affordable_stockpiles()),
+            ).heal(self.city)
+        self.assertFalse(result.healed)
+        self.assertEqual(result.status, "unverified")
+        self.assertIn("countdown", result.reason)
+        self.assertEqual(game.click.call_count, 2)
+        dialog, = self._saved_healing_pngs()
+        check, = dialog.parent.glob("troop heal unverified - *.png")
+        np.testing.assert_array_equal(cv2.imread(str(check)), cv2.imread(str(_CITY)))
+        self.assertIn("Could not verify", self.log.call_args.args[0])
+
+    def test_input_error_during_heal_is_unverified(self):
+        game = self._game(_HEALING_SCREEN, _CITY)
+        game.click.side_effect = [None, OSError("Input connection lost")]
         result = TroopHealer(
             game, log=self.log, read_stockpiles=Mock(return_value=self._affordable_stockpiles()),
         ).heal(self.city)
-        self.assertFalse(result.healed)
-        self.assertIn("could not verify", result.reason)
+        self.assertEqual(result.status, "unverified")
+        self.assertIn("Input connection lost", result.reason)
         self.assertEqual(game.click.call_count, 2)
-        self.assertEqual(self._saved_healing_pngs(), [])
 
     def test_existing_timer_does_not_confirm_a_new_heal(self):
+        set_error_png_enabled(False, self.error_flag)
         before = self._city_with_countdown("00:13:41", with_marker=True)
         after = self._city_with_countdown()
         game = Mock()
@@ -185,7 +199,8 @@ class TestTroopHealer(unittest.TestCase):
             game, log=self.log, read_stockpiles=Mock(return_value=self._affordable_stockpiles()),
         ).heal(before)
         self.assertFalse(result.healed)
-        self.assertIn("could not verify", result.reason)
+        self.assertEqual(result.status, "unverified")
+        self.assertFalse((self.root / "error").exists())
 
     def test_new_timer_must_count_down_if_the_projected_duration_is_unreadable(self):
         game = self._game(_HEALING_SCREEN, self._city_with_countdown(), self._city_with_countdown("00:13:39"))
@@ -256,12 +271,14 @@ class TestTroopHealingReportingAndFlags(unittest.TestCase):
             CharacterFailure("Healed", gmail, 0, [], needs_healing=True, healing_result="healed"),
             CharacterFailure("Failed", gmail, 1, [], needs_healing=True, healing_result="failed"),
             CharacterFailure("Legacy", gmail, 2, [], needs_healing=True),
+            CharacterFailure("Unverified", gmail, 3, [], needs_healing=True, healing_result="unverified"),
         ]
         self.assertEqual(list(character_failure_lines(failures)), [
             "[Info] RoK character action results",
             "[Info] 1. Healed - farm@example.com - position 1 - Troop healing started successfully",
             "[Error] 2. Failed - farm@example.com - position 2 - Troop needs healing - Failed to heal",
             "[Error] 3. Legacy - farm@example.com - position 3 - Troop needs healing",
+            "[Warning] 4. Unverified - farm@example.com - position 4 - Troop healing start could not be verified",
         ])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "summary.json"
@@ -272,7 +289,7 @@ class TestTroopHealingReportingAndFlags(unittest.TestCase):
             }), encoding="utf-8")
             loaded = SessionSummary.load(path)
         self.assertEqual([failure.healing_result for failure in loaded.character_failures],
-                         ["healed", "failed", None])
+                         ["healed", "failed", None, "unverified"])
 
     def test_auto_heal_alone_opens_the_city_task_checkpoint(self):
         controller = FarmingController(

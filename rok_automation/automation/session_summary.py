@@ -147,7 +147,7 @@ class SessionSummary:
                 or type(failure.restart_count) is not int
                 or failure.restart_count < 0
                 or type(failure.needs_healing) is not bool
-                or failure.healing_result not in (None, "healed", "failed")
+                or failure.healing_result not in (None, "healed", "failed", "unverified")
                 for failure in failures
             ):
                 raise ValueError("Invalid target or character failure")
@@ -158,7 +158,7 @@ class SessionSummary:
 
 def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
     if failures:
-        if any(failure.healing_result == "healed" for failure in failures):
+        if any(failure.healing_result in ("healed", "unverified") for failure in failures):
             yield "[Info] RoK character action results"
         elif any(failure.restart_count for failure in failures):
             yield "[Error] RoK character action failures and restarts:"
@@ -171,6 +171,7 @@ def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
         position = failure.index + 1 if failure.index is not None else "?"
         details = []
         healing_started = failure.healing_result == "healed"
+        healing_unverified = failure.healing_result == "unverified"
         if failure.actions:
             details.append(f"Failed to {', '.join(failure.actions)}")
         if failure.restart_count:
@@ -179,9 +180,16 @@ def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
         if failure.needs_healing:
             if healing_started:
                 details.append("Troop healing started successfully")
+            elif healing_unverified:
+                details.append("Troop healing start could not be verified")
             else:
                 details.append("Troop needs healing")
                 if failure.healing_result == "failed":
                     details.append("Failed to heal")
-        level = "Info" if healing_started and not failure.actions and not failure.restart_count else "Error"
+        level = "Error"
+        if not failure.actions and not failure.restart_count:
+            if healing_started:
+                level = "Info"
+            elif healing_unverified:
+                level = "Warning"
         yield f"[{level}] {number}. {failure.name} - {gmail} - position {position} - {' - '.join(details)}"
