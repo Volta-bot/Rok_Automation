@@ -171,7 +171,8 @@ class ResourceDashboard(tk.Frame):
                         text = f"{amount / divisor:.2f}{suffix}"
                         break
                 font = self._value_fonts[-1]
-        widget.configure(text=text, font=font)
+        if widget.cget("text") != text or widget.cget("font") != str(font):
+            widget.configure(text=text, font=font)
 
     def _request(self) -> None:
         if self._pending:

@@ -8,6 +8,8 @@ from math import hypot
 from tkinter import ttk
 from typing import Any
 
+import numpy as np
+
 from rok_automation.ui.rounded import round_corners
 
 
@@ -68,13 +70,9 @@ class ModernColors:
 
 def _fill_gradient(image: tk.PhotoImage, width: int, height: int, left: str, right: str) -> None:
     first, last = (tuple(int(color[i:i + 2], 16) for i in (1, 3, 5)) for color in (left, right))
-    colors = []
-    for x in range(width):
-        fraction = x / max(width - 1, 1)
-        channels = (round(start + fraction * (end - start)) for start, end in zip(first, last))
-        colors.append("#" + "".join(f"{channel:02x}" for channel in channels))
-    image.configure(width=width, height=height)
-    image.put("{" + " ".join(colors) + "}", to=(0, 0, width, height))
+    row = np.rint(np.linspace(first, last, width)).astype(np.uint8).tobytes()
+    header = f"P6\n{width} {height}\n255\n".encode("ascii")
+    image.configure(width=width, height=height, data=header + row * height, format="PPM")
 
 
 def _gradient(master: tk.Misc, width: int, height: int, left: str, right: str) -> tk.PhotoImage:
@@ -87,14 +85,12 @@ def add_header_accent(parent: tk.Misc) -> None:
     colors = ModernColors
     strip = tk.Canvas(parent, height=3, bg=colors.BG_DARK, highlightthickness=0)
     strip.pack(fill=tk.X, pady=(10, 0))
-    image = None
-    item = strip.create_image(0, 0, anchor="nw")
+    image = _gradient(strip, 1, 3, colors.HEADER_BLUE, colors.HEADER_TEAL)
+    strip.create_image(0, 0, image=image, anchor="nw")
 
     def resize(event: tk.Event) -> None:
-        nonlocal image
-        if image is None or image.width() != event.width:
-            image = _gradient(strip, event.width, event.height, colors.HEADER_BLUE, colors.HEADER_TEAL)
-            strip.itemconfigure(item, image=image)
+        if image.width() != event.width:
+            _fill_gradient(image, event.width, event.height, colors.HEADER_BLUE, colors.HEADER_TEAL)
 
     strip.bind("<Configure>", resize)
 
@@ -271,6 +267,18 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
         padding=[("selected", (13, 7))],
     )
     style.configure("Workspace.TButton", foreground=colors.TEXT_PRIMARY, font=BODY_FONT, padding=(10, 4))
+    # Use a solid surface for the three adjacent preset buttons. The stretched
+    # image elements make this toolbar expensive to repaint during a resize.
+    style.configure(
+        "Preset.TButton", background=colors.BG_CARD_LIGHT, foreground=colors.TEXT_PRIMARY,
+        font=BODY_FONT, padding=(10, 4), borderwidth=0, relief=tk.FLAT,
+        focuscolor=colors.ACCENT_TEAL,
+    )
+    style.map(
+        "Preset.TButton",
+        background=[("disabled", colors.BG_CARD_LIGHT), ("pressed", colors.BG_FOCUS), ("active", colors.BG_BORDER)],
+        foreground=[("disabled", colors.TEXT_MUTED)],
+    )
     for name in ("Pause.TButton", "Stop.TButton"):
         style.configure(name, foreground=colors.ACTION_TEXT, font=BODY_FONT, padding=(10, 4))
     for name in ("Workspace.TButton", "Pause.TButton", "Stop.TButton"):

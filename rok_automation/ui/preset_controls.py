@@ -10,6 +10,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from rok_automation.ui.branding import brand_window
 from rok_automation.ui.farming_presets import FarmingPreset, FarmingPresetStore, TimedPreset
+from rok_automation.ui.rounded import round_corners
 from rok_automation.ui.theme import BODY_FONT, ModernColors, workspace_combobox
 
 
@@ -229,12 +230,13 @@ class FarmingPresetControls(ttk.Frame):
         )
         button_options = {"width": 0} if compact else {}
         buttons = [
-            ttk.Button(self, text=label, style="Workspace.TButton", command=command, **button_options)
+            ttk.Button(self, text=label, style="Preset.TButton", command=command, **button_options)
             for label, command in actions
         ]
         self.save_new_button, self.overwrite_button, self.rename_button = buttons
         for column, button in enumerate(buttons, start=2):
             button.grid(row=0, column=column, padx=(6, 0))
+            round_corners(button, self.winfo_pixels("4p"))
         tk.Frame(self, height=1, bg=ModernColors.BG_BORDER).grid(
             row=1, column=0, columnspan=5, sticky="ew", pady=7,
         )
