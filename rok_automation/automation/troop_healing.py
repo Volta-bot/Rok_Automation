@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 
 import cv2
 
@@ -25,9 +25,6 @@ from rok_automation.vision.screen import ScreenDetector, ScreenState, TemplateHi
 
 
 AUTO_HEAL_TROOPS = "Automatic Troop Healing"
-HEALED = "healed"
-FAILED = "failed"
-UNVERIFIED = "unverified"
 _ACTION_ERRORS = (OSError, RuntimeError, ValueError, cv2.error)
 _DIALOG_WAIT_SECONDS = 0.6
 _DIALOG_POLL_ATTEMPTS = 4
@@ -39,16 +36,13 @@ _CLOSE_WAIT_SECONDS = 0.45
 
 @dataclass(frozen=True)
 class TroopHealResult:
-    healed: bool
+    status: Literal["healed", "failed", "unverified", "in_progress"]
     reason: str = ""
     costs: dict[Resource, int] | None = None
-    unverified: bool = False
 
     @property
-    def status(self) -> str:
-        if self.unverified:
-            return UNVERIFIED
-        return HEALED if self.healed else FAILED
+    def healed(self) -> bool:
+        return self.status == "healed"
 
 
 class TroopHealer:
@@ -81,7 +75,6 @@ class TroopHealer:
             if city_frame is None:
                 raise FileNotFoundError(f"Could not read screenshot: {city_shot}")
             stockpiles = self._read_stockpiles(city_shot) if self._read_stockpiles is not None else {}
-            self._log(f"Tapping hospital healing icon (match={hit.confidence:.3f})")
             self.game.click(hit.bounds, city_shot)
             self.game.wait(_DIALOG_WAIT_SECONDS)
 
@@ -95,12 +88,16 @@ class TroopHealer:
                 log=self.log, log_prefix="[Troop Healing]",
             )
 
-            frame = load_color_frame(healing_shot)
-            if frame is None:
-                raise FileNotFoundError(f"Could not read screenshot: {healing_shot}")
+            if controls.in_progress:
+                self._log("Troop healing is already in progress")
+                self._close_dialog(healing_shot, controls)
+                return TroopHealResult("in_progress")
             if controls.confirm is None:
                 self._close_dialog(healing_shot, controls)
                 return self._fail("timed Heal button was unavailable")
+            frame = load_color_frame(healing_shot)
+            if frame is None:
+                raise FileNotFoundError(f"Could not read screenshot: {healing_shot}")
             costs = read_troop_healing_cost(frame)
             if costs is None:
                 self._close_dialog(healing_shot, controls)
@@ -133,7 +130,7 @@ class TroopHealer:
                 self._close_dialog(healing_shot, controls)
                 reason = f"not enough resources to heal troops ({', '.join(unaffordable)})"
                 self._log(f"Skipping troop healing: {reason}")
-                return TroopHealResult(False, reason)
+                return TroopHealResult("failed", reason)
 
             original_timers = read_hospital_countdowns(city_frame, hit)
             expected_duration = read_healing_duration(frame, controls.confirm)
@@ -142,8 +139,8 @@ class TroopHealer:
             self.game.click(controls.confirm.bounds, healing_shot)
             if self._wait_for_healing_start(hit, original_timers, expected_duration):
                 self._log("Troop healing started successfully")
-                return TroopHealResult(True, costs=costs)
-            return self._unverified("no matching hospital countdown was detected")
+                return TroopHealResult("healed", costs=costs)
+            return self._unverified("no active healing dialog or matching hospital countdown was detected")
         except _ACTION_ERRORS as exc:
             if opened is not None:
                 try:
@@ -183,6 +180,10 @@ class TroopHealer:
             screenshot = self.game.screenshot()
             dialog = locate_troop_healing_screen(screenshot)
             if dialog is not None:
+                if dialog.in_progress:
+                    self._log("Detected Tăng tốc on the hospital dialog")
+                    self._close_dialog(screenshot, dialog)
+                    return True
                 continue
             if self.detector.detect(
                 screenshot, read_account=False, candidate_states={ScreenState.CITY},
@@ -217,7 +218,7 @@ class TroopHealer:
 
     def _unverified(self, reason: str) -> TroopHealResult:
         self._log(f"Could not verify that troop healing started ({reason})")
-        return TroopHealResult(False, reason, unverified=True)
+        return TroopHealResult("unverified", reason)
 
     def _close_dialog(self, screenshot: Path, controls: TroopHealingScreen) -> None:
         close = controls.close
@@ -234,7 +235,7 @@ class TroopHealer:
         self._log(f"Failed to heal troops: {reason}")
         if screenshot is not None:
             report_failure(self.game, "troop heal", screenshot=screenshot, reason=reason, log=self.log)
-        return TroopHealResult(False, reason)
+        return TroopHealResult("failed", reason)
 
     def _log(self, message: str) -> None:
         self.log(f"[Troop Healing] {message}")

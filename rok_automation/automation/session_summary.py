@@ -147,7 +147,7 @@ class SessionSummary:
                 or type(failure.restart_count) is not int
                 or failure.restart_count < 0
                 or type(failure.needs_healing) is not bool
-                or failure.healing_result not in (None, "healed", "failed", "unverified")
+                or failure.healing_result not in (None, "healed", "failed", "unverified", "in_progress")
                 for failure in failures
             ):
                 raise ValueError("Invalid target or character failure")
@@ -158,7 +158,7 @@ class SessionSummary:
 
 def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
     if failures:
-        if any(failure.healing_result in ("healed", "unverified") for failure in failures):
+        if any(failure.healing_result in ("healed", "unverified", "in_progress") for failure in failures):
             yield "[Info] RoK character action results"
         elif any(failure.restart_count for failure in failures):
             yield "[Error] RoK character action failures and restarts:"
@@ -171,6 +171,7 @@ def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
         position = failure.index + 1 if failure.index is not None else "?"
         details = []
         healing_started = failure.healing_result == "healed"
+        healing_in_progress = failure.healing_result == "in_progress"
         healing_unverified = failure.healing_result == "unverified"
         if failure.actions:
             details.append(f"Failed to {', '.join(failure.actions)}")
@@ -180,6 +181,8 @@ def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
         if failure.needs_healing:
             if healing_started:
                 details.append("Troop healing started successfully")
+            elif healing_in_progress:
+                details.append("Troop healing already in progress")
             elif healing_unverified:
                 details.append("Troop healing start could not be verified")
             else:
@@ -188,7 +191,7 @@ def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
                     details.append("Failed to heal")
         level = "Error"
         if not failure.actions and not failure.restart_count:
-            if healing_started:
+            if healing_started or healing_in_progress:
                 level = "Info"
             elif healing_unverified:
                 level = "Warning"

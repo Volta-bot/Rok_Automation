@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from rok_automation.logic.resource_selector import Resource
-from rok_automation.vision.account_label import read_text_detections, read_text_region
+from rok_automation.vision.account_label import fold_account_text, read_text_detections, read_text_region
 from rok_automation.vision.resource_bar import parse_resource_amount
 from rok_automation.vision.screen import ScreenDetector, TemplateHit, load_color_frame, load_gray_frame
 
@@ -31,6 +31,7 @@ _MIN_WHITE_FRACTION = 0.45
 _REFERENCE_CROSS_SIZE = 18.0
 _SCALE_MULTIPLIERS = (0.85, 0.95, 1.0, 1.05, 1.15)
 _HEALING_TEMPLATE_CONFIDENCE = 0.78
+_ACTION_LABEL_AREA = (0.673, 0.758, 0.824, 0.842)
 _COUNTDOWN = re.compile(r"(?<![\d:])(?:(\d{1,3})\s*:\s*)?([0-5]?\d)\s*:\s*([0-5]\d)(?![\d:])")
 # Ratios of the canonical frame around the four cost amounts in the healing
 # dialog. Each crop starts just right of its resource icon and includes room
@@ -50,6 +51,7 @@ class TroopHealingScreen:
     title: TemplateHit
     confirm: TemplateHit | None
     close: TemplateHit | None
+    in_progress: bool = False
 
 
 @lru_cache(maxsize=1)
@@ -145,10 +147,14 @@ def locate_troop_healing_screen(screenshot: Path) -> TroopHealingScreen | None:
         raise FileNotFoundError(f"Could not read screenshot: {screenshot}")
     height, width = frame.shape[:2]
 
-    def locate(template: Path, area: tuple[float, float, float, float]) -> TemplateHit | None:
+    def area_pixels(area: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
         left, top, right, bottom = (
             round(value * size) for value, size in zip(area, (width, height, width, height))
         )
+        return left, top, right, bottom
+
+    def locate(template: Path, area: tuple[float, float, float, float]) -> TemplateHit | None:
+        left, top, right, bottom = area_pixels(area)
         hit = ScreenDetector._locate_in_frame(
             frame[top:bottom, left:right], template,
             confidence_threshold=_HEALING_TEMPLATE_CONFIDENCE, minimum_scale=0.55, refine_scale=True,
@@ -161,10 +167,19 @@ def locate_troop_healing_screen(screenshot: Path) -> TroopHealingScreen | None:
     title = locate(_TITLE_TEMPLATE, (0.23, 0.025, 0.78, 0.17))
     if title is None:
         return None
-    # The gem button is to the left of this search area.
-    confirm = locate(_CONFIRM_TEMPLATE, (0.65, 0.73, 0.87, 0.86))
+    color = load_color_frame(screenshot)
+    if color is None:
+        raise FileNotFoundError(f"Could not read screenshot: {screenshot}")
+    left, top, right, bottom = area_pixels(_ACTION_LABEL_AREA)
+    action_text = read_text_region(color, (left, top, right - left, bottom - top), upscale=3.0, detect_text=False)
+    labels = {"".join(fold_account_text(text).split()) for text in action_text}
+    in_progress = "tangtoc" in labels
+    # Tăng tốc uses the same blue button and can match the timed Heal template.
+    confirm = None
+    if "chualanh" in labels and not in_progress:
+        confirm = locate(_CONFIRM_TEMPLATE, (0.65, 0.73, 0.87, 0.86))
     close = locate(_CLOSE_TEMPLATE, (0.82, 0.055, 0.90, 0.15))
-    return TroopHealingScreen(title=title, confirm=confirm, close=close)
+    return TroopHealingScreen(title=title, confirm=confirm, close=close, in_progress=in_progress)
 
 
 def _countdown_seconds(text: str) -> int | None:

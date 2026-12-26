@@ -33,7 +33,16 @@ from rok_automation.vision.screen import ScreenDetection, ScreenState, cache_cap
 _FIXTURES = Path(__file__).parent / "fixtures"
 _HEAL_TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "city" / "hospital_heal_icon.png"
 _HEALING_SCREEN = _FIXTURES / "troop_healing.png"
+_ACTIVE_HEALING_DIALOG = _FIXTURES / "troop_healing_active_dialog.png"
 _CITY = _FIXTURES / "event_pumpkin_city.png"
+
+
+def _active_healing_frame():
+    # The active fixture is a dialog crop. Place it in the game's 1280×720 frame.
+    frame = cv2.imread(str(_HEALING_SCREEN))
+    dialog = cv2.imread(str(_ACTIVE_HEALING_DIALOG))
+    frame[55:670, 151:1127] = cv2.resize(dialog, (976, 615))
+    return frame
 
 
 class TestTroopHealingVision(unittest.TestCase):
@@ -72,6 +81,21 @@ class TestTroopHealingVision(unittest.TestCase):
 
     def test_city_frame_is_not_mistaken_for_the_healing_dialog(self):
         self.assertIsNone(locate_troop_healing_screen(_CITY))
+
+    def test_speed_up_label_identifies_active_healing_at_multiple_sizes(self):
+        source = _active_healing_frame()
+        for name, frame in (
+            ("canonical", source),
+            ("small", cv2.resize(source, (960, 540), interpolation=cv2.INTER_AREA)),
+        ):
+            with self.subTest(size=name):
+                path = self.root / f"active_{name}.png"
+                cache_captured_frame(path, frame, memory_only=True)
+                screen = locate_troop_healing_screen(path)
+                self.assertIsNotNone(screen)
+                self.assertTrue(screen.in_progress)
+                self.assertIsNone(screen.confirm)
+                self.assertIsNotNone(screen.close)
 
     def test_dialog_stays_identifiable_when_timed_heal_button_is_hidden(self):
         frame = cv2.imread(str(_HEALING_SCREEN))
@@ -130,6 +154,32 @@ class TestTroopHealer(unittest.TestCase):
 
     def _saved_healing_pngs(self):
         return list((self.root / "error").glob("*/*/troop healing screen - *.png"))
+
+    def _active_healing_screen(self):
+        path = self.root / "active_healing.png"
+        cache_captured_frame(path, _active_healing_frame(), memory_only=True)
+        return path
+
+    def test_speed_up_confirms_healing_when_the_dialog_stays_open(self):
+        active = self._active_healing_screen()
+        game = self._game(_HEALING_SCREEN, active)
+        result = TroopHealer(
+            game, log=self.log, read_stockpiles=Mock(return_value=self._affordable_stockpiles()),
+        ).heal(self.city)
+
+        self.assertEqual(result.status, "healed")
+        self.assertEqual(game.screenshot.call_count, 2)
+        self.assertEqual(game.click.call_count, 3)
+        self.assertEqual(game.click.call_args.args, (locate_troop_healing_screen(active).close.bounds, active))
+
+    def test_active_healing_before_the_tap_is_reported_as_already_in_progress(self):
+        active = self._active_healing_screen()
+        game = self._game(active)
+        result = TroopHealer(game, log=self.log).heal(self.city)
+
+        self.assertEqual(result.status, "in_progress")
+        self.assertEqual(game.click.call_count, 2)
+        self.assertEqual(game.click.call_args.args, (locate_troop_healing_screen(active).close.bounds, active))
 
     def test_heals_when_affordable_and_saves_dialog_before_capture_path_is_reused(self):
         path = self.root / "capture.png"
@@ -272,6 +322,7 @@ class TestTroopHealingReportingAndFlags(unittest.TestCase):
             CharacterFailure("Failed", gmail, 1, [], needs_healing=True, healing_result="failed"),
             CharacterFailure("Legacy", gmail, 2, [], needs_healing=True),
             CharacterFailure("Unverified", gmail, 3, [], needs_healing=True, healing_result="unverified"),
+            CharacterFailure("Active", gmail, 4, [], needs_healing=True, healing_result="in_progress"),
         ]
         self.assertEqual(list(character_failure_lines(failures)), [
             "[Info] RoK character action results",
@@ -279,6 +330,7 @@ class TestTroopHealingReportingAndFlags(unittest.TestCase):
             "[Error] 2. Failed - farm@example.com - position 2 - Troop needs healing - Failed to heal",
             "[Error] 3. Legacy - farm@example.com - position 3 - Troop needs healing",
             "[Warning] 4. Unverified - farm@example.com - position 4 - Troop healing start could not be verified",
+            "[Info] 5. Active - farm@example.com - position 5 - Troop healing already in progress",
         ])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "summary.json"
@@ -289,7 +341,7 @@ class TestTroopHealingReportingAndFlags(unittest.TestCase):
             }), encoding="utf-8")
             loaded = SessionSummary.load(path)
         self.assertEqual([failure.healing_result for failure in loaded.character_failures],
-                         ["healed", "failed", None, "unverified"])
+                         ["healed", "failed", None, "unverified", "in_progress"])
 
     def test_auto_heal_alone_opens_the_city_task_checkpoint(self):
         controller = FarmingController(
@@ -338,7 +390,7 @@ class TestTroopHealingReportingAndFlags(unittest.TestCase):
                  patch("rok_automation.automation.controller.TroopHealer") as healer, \
                  patch("rok_automation.automation.controller.AccountSwitcher") as characters, \
                  patch("rok_automation.automation.controller.GmailSwitcher") as gmail:
-                healer.return_value.heal.return_value = TroopHealResult(True)
+                healer.return_value.heal.return_value = TroopHealResult("healed")
                 characters.return_value.switch_to_next.side_effect = read_position
                 gmail.return_value.switch_to_next.return_value = GmailSwitchResult(
                     GmailIdentity(email="main@example.com"), False,
