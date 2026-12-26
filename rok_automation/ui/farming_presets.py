@@ -107,6 +107,11 @@ class FarmingPresetStore:
             if not name or name != name.strip() or name.casefold() in names:
                 raise ValueError("The saved preset library contains invalid or duplicate names.")
             names.add(name.casefold())
+            if isinstance(options, dict) and "opt_auto_heal" in options and "opt_auto_heal" not in self.boolean_options:
+                # Early healing builds stored this preference in farming presets.
+                options = dict(options)
+                options.pop("opt_auto_heal")
+                presets[name] = options
             self._validate_options(options)
         return _PresetLibrary(presets, loading)
 

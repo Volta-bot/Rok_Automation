@@ -105,6 +105,22 @@ class TestFarmingPresetStore(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no longer available"):
             self.store.set_startup(name="version")
 
+    def test_presets_from_early_healing_builds_ignore_the_old_healing_option(self):
+        store = self.open_store()
+        self.path.write_text(json.dumps({
+            "version": 2,
+            "presets": {"Daily": {"enabled": True, "material": "Iron", "opt_auto_heal": True}},
+            "loading": {
+                "startup": {"enabled": False, "name": None},
+                "timed": {"enabled": False, "name": None, "start": 360, "end": 420},
+            },
+        }), encoding="utf-8")
+        self.assertEqual(store.read(), {
+            "Daily": {"enabled": True, "material": "Iron"},
+        })
+        with self.assertRaisesRegex(ValueError, "invalid farming option values"):
+            store.create("Invalid", {"enabled": True, "material": "Iron", "opt_auto_heal": True})
+
     def test_timed_windows_include_start_exclude_end_and_keep_the_same_day_across_midnight(self):
         overnight = TimedPreset(True, "Night", 23 * 60 + 30, 60)
         self.assertIsNone(overnight.window_day(datetime(2026, 12, 23, 23, 29)))

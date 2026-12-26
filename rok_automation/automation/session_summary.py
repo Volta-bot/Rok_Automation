@@ -49,6 +49,7 @@ class CharacterFailure:
     actions: list[str]
     restart_count: int = 0
     needs_healing: bool = False
+    healing_result: str | None = None
 
     def to_dict(self) -> dict:
         data = {
@@ -61,6 +62,8 @@ class CharacterFailure:
             data["restart_count"] = self.restart_count
         if self.needs_healing:
             data["needs_healing"] = True
+        if self.healing_result is not None:
+            data["healing_result"] = self.healing_result
         return data
 
 
@@ -117,6 +120,7 @@ class SessionSummary:
                     actions=entry["actions"],
                     restart_count=entry.get("restart_count", 0),
                     needs_healing=entry.get("needs_healing", False),
+                    healing_result=entry.get("healing_result"),
                 )
                 for entry in data.get("character_failures", [])
             ]
@@ -143,6 +147,7 @@ class SessionSummary:
                 or type(failure.restart_count) is not int
                 or failure.restart_count < 0
                 or type(failure.needs_healing) is not bool
+                or failure.healing_result not in (None, "healed", "failed")
                 for failure in failures
             ):
                 raise ValueError("Invalid target or character failure")
@@ -153,7 +158,9 @@ class SessionSummary:
 
 def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
     if failures:
-        if any(failure.restart_count for failure in failures):
+        if any(failure.healing_result == "healed" for failure in failures):
+            yield "[Info] RoK character action results"
+        elif any(failure.restart_count for failure in failures):
             yield "[Error] RoK character action failures and restarts:"
         else:
             yield "[Error] RoK character action failures:"
@@ -163,11 +170,18 @@ def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:
             gmail = failure.gmail.email or failure.gmail.label()
         position = failure.index + 1 if failure.index is not None else "?"
         details = []
+        healing_started = failure.healing_result == "healed"
         if failure.actions:
             details.append(f"Failed to {', '.join(failure.actions)}")
         if failure.restart_count:
             times = "time" if failure.restart_count == 1 else "times"
             details.append(f"Game restart required {failure.restart_count} {times} after an unrecognized screen")
         if failure.needs_healing:
-            details.append("Troop needs healing")
-        yield f"[Error] {number}. {failure.name} - {gmail} - position {position} - {' - '.join(details)}"
+            if healing_started:
+                details.append("Troop healing started successfully")
+            else:
+                details.append("Troop needs healing")
+                if failure.healing_result == "failed":
+                    details.append("Failed to heal")
+        level = "Info" if healing_started and not failure.actions and not failure.restart_count else "Error"
+        yield f"[{level}] {number}. {failure.name} - {gmail} - position {position} - {' - '.join(details)}"

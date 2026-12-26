@@ -23,6 +23,7 @@ from typing import Any, Callable, TypeVar
 from uuid import uuid4
 
 from rok_automation.automation.city_tasks import COLLECT_EVENT_PUMPKIN
+from rok_automation.automation.troop_healing import AUTO_HEAL_TROOPS
 from rok_automation.automation.farming_history import FARMING_HISTORY_ENV, FarmingPeriod, farming_history_path
 from rok_automation.automation.gmail_switcher import (
     GMAIL_PROGRESS_UPDATED,
@@ -58,15 +59,19 @@ from rok_automation.game.error_screenshots import (
     set_error_png_enabled,
 )
 from rok_automation.game.flags import (
+    AUTO_HEAL_PREFERENCE_ENV,
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     EVENT_PUMPKIN_FLAG_FILENAME,
     RESTART_ROK_PREFERENCE_ENV,
     VIP_SHOP_FLAG_FILENAME,
+    auto_heal_enabled,
+    auto_heal_preference_path,
     cuda_ocr_enabled,
     event_pumpkin_enabled,
     restart_rok_enabled,
     restart_rok_preference_path,
     set_alliance_help,
+    set_auto_heal,
     set_city_resources,
     set_cuda_ocr_enabled,
     set_daily_rewards,
@@ -273,7 +278,14 @@ def build_settings_button(
         preferences = ttk.Frame(tabs, style="Card.TFrame", padding=(16, 16))
         tabs.add(preferences, text="Preferences")
         restart_option = tk.BooleanVar(window, value=restart_rok_enabled())
-        window.bind("<FocusIn>", lambda _event: restart_option.set(restart_rok_enabled()))
+        heal_option = tk.BooleanVar(window, value=auto_heal_enabled())
+
+        def refresh_preferences(event: tk.Event) -> None:
+            if event.widget is window:
+                restart_option.set(restart_rok_enabled())
+                heal_option.set(auto_heal_enabled())
+
+        window.bind("<FocusIn>", refresh_preferences)
 
         def save_restart_option() -> None:
             try:
@@ -281,6 +293,13 @@ def build_settings_button(
             except OSError as exc:
                 restart_option.set(restart_rok_enabled())
                 messagebox.showerror("Farming recovery", str(exc), parent=window)
+
+        def save_heal_option() -> None:
+            try:
+                set_auto_heal(bool(heal_option.get()))
+            except OSError as exc:
+                heal_option.set(auto_heal_enabled())
+                messagebox.showerror(AUTO_HEAL_TROOPS, str(exc), parent=window)
 
         ttk.Checkbutton(
             preferences, text="Restart game on unrecognized screens", variable=restart_option,
@@ -294,6 +313,14 @@ def build_settings_button(
             preferences, text=ERROR_PNG_LABEL, variable=error_png_option,
             command=on_error_png_toggled, style="Settings.TCheckbutton",
         ).pack(anchor="w", pady=(0, 12))
+        ttk.Checkbutton(
+            preferences, text=AUTO_HEAL_TROOPS, variable=heal_option,
+            command=save_heal_option, style="Settings.TCheckbutton",
+        ).pack(anchor="w")
+        ttk.Label(
+            preferences, text="Heal wounded troops during City tasks on all instances.",
+            style="Settings.Description.TLabel",
+        ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
         tk.Frame(preferences, bg=border, height=1).pack(fill=tk.X, pady=(0, 12))
         portable = getattr(sys, "frozen", False)
         ttk.Checkbutton(
@@ -1864,9 +1891,11 @@ class ROKAutomationApp:
         farm_enabled = bool(self.opt_farm.get())
         alliance_enabled = bool(self.opt_alliance_resource.get())
         daily_rewards = bool(self.opt_daily_reward.get())
+        auto_heal = auto_heal_enabled()
         city_tasks_enabled = (
             self.opt_collect_city_resources.get() or self.opt_auto_forge.get()
-            or self.opt_vip_shop.get() or self.opt_alliance.get() or self.opt_event_pumpkin.get()
+            or self.opt_vip_shop.get() or self.opt_alliance.get()
+            or self.opt_event_pumpkin.get() or auto_heal
         )
         account_actions = farm_enabled or alliance_enabled or daily_rewards or city_tasks_enabled
         switch_gmail = scope == "all" and self.opt_switch_gmail.get()
@@ -1888,6 +1917,7 @@ class ROKAutomationApp:
             COLLECT_EVENT_PUMPKIN: bool(self.opt_event_pumpkin.get()),
             "Forge Material": bool(self.opt_auto_forge.get()),
             "Alliance Help": bool(self.opt_alliance.get()),
+            AUTO_HEAL_TROOPS: auto_heal,
         }
         for name, enabled in options.items():
             detail = f" ({self.opt_forge_material.get()})" if name == "Forge Material" and enabled else ""
@@ -1984,6 +2014,7 @@ class ROKAutomationApp:
         env["ROK_GUI_WORKER"] = "1"
         env[RESTART_ROK_PREFERENCE_ENV] = str(restart_rok_preference_path().resolve())
         env[ERROR_PNG_PREFERENCE_ENV] = str(error_png_preference_path().resolve())
+        env[AUTO_HEAL_PREFERENCE_ENV] = str(auto_heal_preference_path().resolve())
         use_cuda = bool(self.opt_cuda_ocr.get())
         env[CUDA_OCR_ENV] = "1" if use_cuda else "0"
         if use_cuda:

@@ -49,6 +49,7 @@ from rok_automation.automation.session_summary import (
     worker_summary_path,
 )
 from rok_automation.automation.states import FarmState
+from rok_automation.automation.troop_healing import TroopHealer
 from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopRunner
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.emulators import EmulatorError, EmulatorFamily, EmulatorInstance
@@ -59,6 +60,7 @@ from rok_automation.game.farmed_nodes import (
 )
 from rok_automation.game.flags import (
     DEFAULT_DAILY_REWARD_FLAG_PATH,
+    auto_heal_enabled,
     city_resources_enabled,
     event_pumpkin_enabled,
     forge_material_to_produce,
@@ -612,6 +614,7 @@ class FarmingController:
                 actions=list(context.failed_actions),
                 restart_count=context.restart_count,
                 needs_healing=context.needs_healing,
+                healing_result=context.healing_result,
             )
             if failure is None:
                 failure = updated
@@ -621,6 +624,7 @@ class FarmingController:
                 failure.actions = updated.actions
                 failure.restart_count = updated.restart_count
                 failure.needs_healing = updated.needs_healing
+                failure.healing_result = updated.healing_result
             else:
                 return
             self._save_session_summary()
@@ -954,6 +958,8 @@ class FarmingController:
             raise FarmingError(
                 f"Start farming from the city or world map; detected {detection.state.value}"
             )
+        if detection.state is ScreenState.WORLD_MAP and auto_heal_enabled():
+            self._read_first_stockpiles(screenshot)
 
         read_account = self.resource_override is None
         world_detection = self.detector.detect(
@@ -1034,7 +1040,9 @@ class FarmingController:
         if self._save_current_character_failure is not None:
             self._save_current_character_failure()
         if self.farm_resources and self.context.preferred_resource is None:
-            stockpiles = self._read_stockpiles(screenshot)
+            stockpiles = self.context.first_stockpiles
+            if stockpiles is None:
+                stockpiles = self._read_stockpiles(screenshot)
             chosen = lowest_stockpile_resource(stockpiles)
             if chosen is not None:
                 self.context.preferred_resource = chosen
@@ -1204,10 +1212,14 @@ class FarmingController:
         collect_resources = city_resources_enabled()
         forge_material = forge_material_to_produce()
         collect_pumpkin = event_pumpkin_enabled()
+        auto_heal = auto_heal_enabled()
         account_checkpoint = post_farming or not self.farm_resources
         alliance_help = account_checkpoint and alliance_help_enabled()
         buy_vip = account_checkpoint and vip_shop_enabled()
-        if not (collect_resources or forge_material is not None or collect_pumpkin or alliance_help or buy_vip):
+        if not (
+            collect_resources or forge_material is not None or collect_pumpkin
+            or auto_heal or alliance_help or buy_vip
+        ):
             return
 
         enabled_actions = []
@@ -1224,7 +1236,7 @@ class FarmingController:
             self._run_city_tasks_from_current_screen(
                 collect_resources=collect_resources, forge_material=forge_material,
                 on_success=successes.add, alliance_help=alliance_help, buy_vip=buy_vip,
-                collect_pumpkin=collect_pumpkin,
+                collect_pumpkin=collect_pumpkin, auto_heal=auto_heal,
             )
         finally:
             self.context.failed_actions.extend(action for action in enabled_actions if action not in successes)
@@ -1237,6 +1249,7 @@ class FarmingController:
         alliance_help: bool = False,
         buy_vip: bool = False,
         collect_pumpkin: bool = False,
+        auto_heal: bool = False,
     ) -> None:
         """Reach the city and run the requested city tasks."""
 
@@ -1262,6 +1275,8 @@ class FarmingController:
                 report_failure(self.game, "forge", reason="City View unavailable", log=self._log)
             if collect_pumpkin:
                 report_failure(self.game, "event pumpkin", reason="City View unavailable", log=self._log)
+            if auto_heal:
+                report_failure(self.game, "troop heal", reason="City View unavailable", log=self._log)
             if alliance_help:
                 report_failure(self.game, "alliance help", reason="City View unavailable", log=self._log)
             if vip_shop is not None:
@@ -1271,8 +1286,19 @@ class FarmingController:
         zoomed_out = False
         healing_checked = False
 
-        def mark_needs_healing() -> None:
+        def mark_needs_healing() -> bool:
+            if self.context.needs_healing:
+                return False
             self.context.needs_healing = True
+            if auto_heal:
+                result = TroopHealer(
+                    self.game, self.detector, log=self._log,
+                    read_stockpiles=self._read_first_stockpiles,
+                ).heal()
+                self.context.healing_result = result.status
+                if self._save_current_character_failure is not None:
+                    self._save_current_character_failure()
+            return auto_heal
 
         def ensure_zoomed() -> None:
             nonlocal zoomed_out
@@ -1346,7 +1372,7 @@ class FarmingController:
         forge_material: str | None,
         on_success: Callable[[str], None] | None = None,
         zoom_out: bool = True,
-        on_needs_healing: Callable[[], None] | None = None,
+        on_needs_healing: Callable[[], bool | None] | None = None,
     ) -> None:
         """Run optional city chores without letting a missed icon stop the run."""
 
@@ -1721,6 +1747,12 @@ class FarmingController:
             f"last error: {last_error}"
         )
 
+    def _read_first_stockpiles(self, screenshot: Path) -> dict[Resource, int | None]:
+        """Keep the first stockpile read for healing for the life of this character."""
+        if self.context.first_stockpiles is None:
+            self.context.first_stockpiles = self._read_stockpiles(screenshot)
+        return self.context.first_stockpiles
+
     def _read_stockpiles(
         self,
         screenshot: Path,
@@ -1740,6 +1772,8 @@ class FarmingController:
             return {}
         try:
             amounts = read_resource_bar(color_frame)
+            if self.context.first_stockpiles is None:
+                self.context.first_stockpiles = dict(amounts)
             if any(amount is not None for amount in amounts.values()):
                 self._stockpile_cache = (time.monotonic(), dict(amounts))
             return amounts

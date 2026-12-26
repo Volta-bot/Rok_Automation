@@ -71,7 +71,7 @@ def check_hospital_healing(screenshot: Path, *, log: Callable[[str], None]) -> b
 
 def run_event_pumpkin(
     game: GameInterface, detector: ScreenDetector, *, log: Callable[[str], None],
-    on_needs_healing: Callable[[], None] | None = None,
+    on_needs_healing: Callable[[], bool | None] | None = None,
 ) -> bool:
     """Scan one City frame and return whether the check completed."""
     screenshot = None
@@ -81,7 +81,11 @@ def run_event_pumpkin(
         if screen.state is not ScreenState.CITY:
             raise RuntimeError(f"Expected City, found {screen.state.value}")
         if on_needs_healing is not None and check_hospital_healing(screenshot, log=log):
-            on_needs_healing()
+            if on_needs_healing():
+                screenshot = game.screenshot()
+                screen = detector.detect(screenshot, read_account=False, resource_details=frozenset())
+                if screen.state is not ScreenState.CITY:
+                    raise RuntimeError("City View unavailable after troop healing")
         hit = locate_event_pumpkin(screenshot)
         if hit is None:
             log("[Event Pumpkin] Skipped: pumpkin not visible")
@@ -128,7 +132,7 @@ class CityTaskRunner:
         forge_material: str | None,
         zoom_out: bool = True,
         on_success: Callable[[str], None] | None = None,
-        on_needs_healing: Callable[[], None] | None = None,
+        on_needs_healing: Callable[[], bool | None] | None = None,
     ) -> None:
         """Collect each visible resource type and optionally refill the forge.
 

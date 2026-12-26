@@ -24,6 +24,8 @@ EVENT_PUMPKIN_FLAG_FILENAME = "event_pumpkin.flag"
 DEFAULT_EVENT_PUMPKIN_FLAG_PATH = _STATE_DIR / EVENT_PUMPKIN_FLAG_FILENAME
 VIP_SHOP_FLAG_FILENAME = "vip_shop.flag"
 DEFAULT_VIP_SHOP_FLAG_PATH = _STATE_DIR / VIP_SHOP_FLAG_FILENAME
+AUTO_HEAL_FLAG_FILENAME = "auto_heal.flag"
+AUTO_HEAL_PREFERENCE_ENV = "ROK_AUTO_HEAL_PREFERENCE"
 DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
 DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
 DEFAULT_ALLIANCE_HELP_FLAG_PATH = _STATE_DIR / "alliance_help.flag"
@@ -176,6 +178,19 @@ def event_pumpkin_enabled(path: Path | None = None) -> bool:
 
 def set_event_pumpkin(enabled: bool, path: Path | None = None) -> None:
     _set_flag(enabled, path or worker_state_file(DEFAULT_EVENT_PUMPKIN_FLAG_PATH))
+
+
+def auto_heal_preference_path() -> Path:
+    override = os.environ.get(AUTO_HEAL_PREFERENCE_ENV)
+    return Path(override) if override else base_state_dir() / AUTO_HEAL_FLAG_FILENAME
+
+
+def auto_heal_enabled(path: Path | None = None) -> bool:
+    return _flag_enabled(path or auto_heal_preference_path())
+
+
+def set_auto_heal(enabled: bool, path: Path | None = None) -> None:
+    _set_flag(enabled, path or auto_heal_preference_path())
 
 
 def forge_material_to_produce(

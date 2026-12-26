@@ -1,4 +1,4 @@
-"""Preserve the last game frame when a workflow reports a failure."""
+"""Preserve game frames for run diagnostics."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ ERROR_PNG_PREFERENCE_ENV = "ROK_ERROR_PNG_PREFERENCE"
 _ERROR_PNG_KINDS = frozenset({
     "daily rewards", "vip rewards", "campaign rewards", "reward exit",
     "city res", "city zoom", "forge", "vip shop", "alliance help", "event pumpkin",
-    "unknown screen restart",
+    "troop heal", "troop healing screen", "unknown screen restart",
 })
 
 
@@ -185,7 +185,10 @@ class ErrorScreenshots:
             except OSError as exc:
                 self.log(f"[Error] Could not update error PNG name ({exc})")
 
-    def save(self, kind: str, screenshot: Path | None = None, *, reason: str | None = None) -> Path | None:
+    def save(
+        self, kind: str, screenshot: Path | None = None, *, reason: str | None = None,
+        log_prefix: str = "[Error]",
+    ) -> Path | None:
         if kind not in _ERROR_PNG_KINDS or not error_png_enabled():
             return None
         frame = None
@@ -211,14 +214,18 @@ class ErrorScreenshots:
             self.log(f"[Error] Could not write {kind} error PNG ({exc})")
             return None
         description = "screenshot" if has_frame else "diagnostic (no frame available)"
-        self.log(f"[Error] Saved {kind} {description} to {path}")
+        self.log(f"{log_prefix} Saved {kind} {description} to {path}")
         return path
 
 
-def report_failure(
+def save_diagnostic_screenshot(
     game: GameInterface | None, kind: str, *, screenshot: Path | None = None,
     reason: str | None = None, log: Callable[[str], None] = safe_print, instance: str | None = None,
+    log_prefix: str = "[Error]",
 ) -> Path | None:
     active = _active.get()
     reporter = active if active is not None and active.game is game else ErrorScreenshots(game, log, instance=instance)
-    return reporter.save(kind, screenshot, reason=reason)
+    return reporter.save(kind, screenshot, reason=reason, log_prefix=log_prefix)
+
+
+report_failure = save_diagnostic_screenshot

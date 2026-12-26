@@ -23,6 +23,8 @@ class FarmContext:
     failed_actions: list[str] = field(default_factory=list)
     restart_count: int = 0
     needs_healing: bool = False
+    healing_result: str | None = None
+    first_stockpiles: dict[Resource, int | None] | None = None
 
     @property
     def total_farmed_resources(self) -> dict[Resource, int]:

@@ -16,6 +16,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from rok_automation.game.flags import (
+    AUTO_HEAL_FLAG_FILENAME,
+    AUTO_HEAL_PREFERENCE_ENV,
     EVENT_PUMPKIN_FLAG_FILENAME,
     RESTART_ROK_PREFERENCE_ENV,
     VIP_SHOP_FLAG_FILENAME,
@@ -225,6 +227,7 @@ class TestROKAutomationApp(unittest.TestCase):
         state = Path(directory.name)
         self.state = state
         self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=state))
+        self.enterContext(patch("rok_automation.game.flags.base_state_dir", return_value=state))
         self.flag_path = state / "daily_reward.flag"
         with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", state / "farming_presets.json"):
             self.app = ROKAutomationApp(
@@ -1002,6 +1005,41 @@ class TestROKAutomationApp(unittest.TestCase):
         self.app._set_running_state(True)
         self.app.opt_alliance.set(False)
         self.app._on_optional_option_toggled("Alliance Help", self.app.opt_alliance)
+        self.assertFalse(flag.exists())
+
+    def test_auto_heal_settings_preference_launches_account_tasks_and_is_shared(self) -> None:
+        self.app._instance_index = 1
+        self.app.opt_farm.set(False)
+        self.app.opt_switch_gmail.set(False)
+        option = self._settings_control("Preferences", "Automatic Troop Healing")
+        option.invoke()
+        flag = self.state / AUTO_HEAL_FLAG_FILENAME
+        self.assertTrue(flag.is_file())
+        self.assertNotIn("opt_auto_heal", self.app.preset_controls.capture())
+        with patch.object(self.app, "_start_worker") as start, \
+             patch("rok_automation.ui.app.set_forge_material"), \
+             patch("rok_automation.ui.app.set_city_resources"), \
+             patch("rok_automation.ui.app.set_event_pumpkin"), \
+             patch("rok_automation.ui.app.set_alliance_resource"), \
+             patch("rok_automation.ui.app.set_alliance_help"), \
+             patch("rok_automation.ui.app.set_vip_shop"), \
+             patch("rok_automation.ui.app.set_daily_rewards"):
+            self.app.start_automation(scope="rok")
+        command = start.call_args.args[0]
+        self.assertIn("--account-tasks-only", command)
+        self.assertNotIn("--farm", command)
+        self.assertNotIn("--cycle-gmail-only", command)
+        self.assertTrue(flag.is_file())
+
+        self.app.opt_cuda_ocr.set(False)
+        with patch("rok_automation.ui.app.subprocess.Popen") as spawn:
+            self.app._spawn_process(command)
+        env = spawn.call_args.kwargs["env"]
+        self.assertEqual(env[AUTO_HEAL_PREFERENCE_ENV], str(flag.resolve()))
+        self.assertEqual(Path(env["ROK_STATE_DIR"]), (self.state / "instances" / "1").resolve())
+
+        self.app._set_running_state(True)
+        option.invoke()
         self.assertFalse(flag.exists())
 
     def test_alliance_help_test_uses_selected_index_with_option_off(self) -> None:
