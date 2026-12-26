@@ -16,7 +16,12 @@ from rok_automation.automation.session_summary import DEFAULT_SESSION_SUMMARY_PA
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.emulators.mumu import mumu
-from rok_automation.game.error_screenshots import error_run_start_time, error_screenshot_run
+from rok_automation.game.error_screenshots import (
+    error_png_enabled,
+    error_run_start_time,
+    error_screenshot_run,
+    set_error_png_enabled,
+)
 from rok_automation.game.rok_launch import prepare_rok_instance
 from rok_automation.ui.app import (
     ADDITIONAL_FARMING_OPTIONS,
@@ -56,6 +61,7 @@ class MasterController:
         self.root = root
         self.display_scale = display_scale
         self.options = create_farming_options(root)
+        self.options["opt_error_png"].set(error_png_enabled())
         self._preset_store = create_farming_preset_store()
         self.rows: dict[int, InstanceRow] = {}
         self.controllers: dict[int, ROKAutomationApp] = {}
@@ -86,6 +92,7 @@ class MasterController:
         self.settings_button = build_settings_button(
             title_row, self.options["opt_cuda_ocr"], display_scale=self.display_scale,
             preset_store=self._preset_store, error_png_option=self.options["opt_error_png"],
+            on_error_png_toggled=self._on_error_png_toggled,
         )
         self.settings_button.pack(side=tk.RIGHT)
         add_header_accent(shell)
@@ -189,6 +196,14 @@ class MasterController:
             font=BODY_FONT, wraplength=round(380 * self.display_scale),
         )
         self.status.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+    def _on_error_png_toggled(self) -> None:
+        enabled = bool(self.options["opt_error_png"].get())
+        try:
+            set_error_png_enabled(enabled)
+        except OSError as exc:
+            self.options["opt_error_png"].set(error_png_enabled())
+            self.status.config(text=f"Could not save Save Error PNGs: {exc}")
 
     def _scroll_instances(self, event: tk.Event) -> str:
         self.instance_canvas.yview_scroll(-event.delta // 120, "units")

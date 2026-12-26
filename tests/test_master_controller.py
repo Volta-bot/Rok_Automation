@@ -30,6 +30,7 @@ class TestMasterController(unittest.TestCase):
         except tk.TclError:
             self.skipTest("Tkinter display not available")
         self.state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=self.state))
         self.instances = [EmulatorInstance(index, f"Farm {index}") for index in (0, 1, 9, 12)]
         with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
             "rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "farming_presets.json",
@@ -127,6 +128,8 @@ class TestMasterController(unittest.TestCase):
         self.assertIn("Restart game on unrecognized screens", labels)
         self.assertFalse(labels["Save Error PNGs"].instate(["selected"]))
         labels["Save Error PNGs"].invoke()
+        self.assertTrue(self.master.options["opt_error_png"].get())
+        self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
         self.master.options["opt_cuda_ocr"].set(False)
         with patch("rok_automation.game.flags._CUDA_OCR_PREFERENCE", self.state / "cuda_ocr.flag"):
             labels["Use NVIDIA CUDA for OCR"].invoke()
@@ -209,6 +212,20 @@ class TestMasterController(unittest.TestCase):
         self.master.close()
         self.assertEqual(self.root.state(), "withdrawn")
         self.assertTrue(self.master.controllers[0].root.winfo_exists())
+
+    def test_save_error_pngs_preference_survives_reopen(self):
+        self.master.options["opt_error_png"].set(True)
+        self.master._on_error_png_toggled()
+
+        reopened_root = tk.Toplevel(self.root)
+        reopened_root.withdraw()
+        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
+            "rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "farming_presets.json",
+        ):
+            reopened = MasterController(reopened_root)
+            self._wait_until(lambda: not reopened.refreshing)
+            self.addCleanup(reopened.close)
+        self.assertTrue(reopened.options["opt_error_png"].get())
 
     def _start_pair(self):
         master = self.master

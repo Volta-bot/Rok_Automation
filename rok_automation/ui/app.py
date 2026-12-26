@@ -46,7 +46,7 @@ from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, 
 from rok_automation.game.adb import connect_instance_adb
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, WORKER_READY, split_log
-from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
+from rok_automation.game.emulators import EmulatorInstance, families, get_family, load_selection, select_family
 from rok_automation.game.error_screenshots import (
     ERROR_PNG_FLAG_FILENAME,
     RUN_STARTED_AT_ENV,
@@ -437,6 +437,8 @@ class ROKAutomationApp:
         self._preset_store = create_farming_preset_store()
         for option, variable in self.farming_options.items():
             setattr(self, option, variable)
+        self._preferred_instance_index = load_selection()[1]
+        self.opt_error_png.set(error_png_enabled(self._error_png_flag_path()))
         self.gmail_account_entry = tk.StringVar(root)
         # Which emulator family to drive.
         self.opt_emulator = tk.StringVar(root, value="mumu" if bound_instance else _default_emulator_key())
@@ -1106,8 +1108,15 @@ class ROKAutomationApp:
         self._bind_instance(instance)
         self.check_emulator_connection()
 
+    def _error_png_flag_path(self) -> Path:
+        if self._instance_index is not None:
+            return self._state_path(ERROR_PNG_FLAG_FILENAME)
+        base = self._base_accounts_path or DEFAULT_SIGNED_IN_ACCOUNTS_PATH
+        return instance_state_dir(Path(base).parent, self._preferred_instance_index) / ERROR_PNG_FLAG_FILENAME
+
     def _bind_instance(self, instance: EmulatorInstance) -> None:
         self._instance_index = instance.index
+        self._preferred_instance_index = instance.index
         if not self.preset_controls.selected_name:
             self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
             self.opt_event_pumpkin.set(event_pumpkin_enabled(self._state_path(EVENT_PUMPKIN_FLAG_FILENAME)))
@@ -1683,9 +1692,8 @@ class ROKAutomationApp:
         self.log_info("Alliance resource option updated; takes effect from the next character.")
 
     def _on_error_png_toggled(self) -> None:
-        if self._instance_index is None:
-            return
-        flag = self._state_path(ERROR_PNG_FLAG_FILENAME)
+        flag = (self._state_path(ERROR_PNG_FLAG_FILENAME)
+                if self._instance_index is not None else self._error_png_flag_path())
         try:
             set_error_png_enabled(self.opt_error_png.get(), flag)
         except OSError as exc:

@@ -44,7 +44,9 @@ def error_png_enabled(path: Path | None = None) -> bool:
         return False
 
 
-def set_error_png_enabled(enabled: bool, path: Path) -> None:
+def set_error_png_enabled(enabled: bool, path: Path | None = None) -> None:
+    if path is None:
+        path = worker_state_file(base_state_dir() / ERROR_PNG_FLAG_FILENAME)
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(exist_ok=True)

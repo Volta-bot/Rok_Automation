@@ -617,6 +617,25 @@ class TestROKAutomationApp(unittest.TestCase):
         option.invoke()
         self.assertFalse(flag.exists())
 
+    def test_save_error_pngs_preference_survives_reopen(self):
+        app = self.app
+        app._bind_instance(EmulatorInstance(0, "Farm 0"))
+        self._settings_control("Preferences", "Save Error PNGs").invoke()
+        self.assertTrue(app.opt_error_png.get())
+        self.assertTrue(app._state_path(ERROR_PNG_FLAG_FILENAME).is_file())
+
+        window = tk.Toplevel(self.root)
+        window.withdraw()
+        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", app._preset_store.path):
+            reopened = ROKAutomationApp(
+                window, session_summary_path=None, signed_in_accounts_path=app._base_accounts_path,
+                gmail_state_path=app.gmail_state_path, daily_reward_flag_path=self.flag_path,
+            )
+        self.addCleanup(_close_test_app, reopened)
+        self.assertTrue(reopened.opt_error_png.get())
+        reopened._bind_instance(EmulatorInstance(0, "Farm 0"))
+        self.assertTrue(reopened.opt_error_png.get())
+
     def test_settings_lists_the_quick_tools_and_test_actions(self):
         cases = (
             ("Quick Tools & Diagnostics", (
