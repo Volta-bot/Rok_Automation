@@ -54,7 +54,6 @@ def _create_ocr_engine(*, use_cuda: bool) -> Any:
     logging.getLogger("RapidOCR").disabled = True
     params = {
         "Global.log_level": "critical",
-        "EngineConfig.onnxruntime.intra_op_num_threads": 4,
         "Det.lang_type": "ch",
         "Det.ocr_version": OCRVersion.PPOCRV6,
         # UI text crops are already enlarged by their readers.
