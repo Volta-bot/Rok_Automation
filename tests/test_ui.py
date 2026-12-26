@@ -1,6 +1,8 @@
 """Unit tests for the ROKauto Graphical User Interface."""
 
 import json
+import os
+from contextvars import Context
 from io import StringIO
 import queue
 import subprocess
@@ -24,7 +26,10 @@ from rok_automation.game.flags import (
     restart_rok_enabled,
 )
 from rok_automation.game.emulators import EmulatorInstance
-from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME, ERROR_PNG_PREFERENCE_ENV
+from rok_automation.game.error_screenshots import (
+    ERROR_PNG_FLAG_FILENAME, ERROR_PNG_PREFERENCE_ENV, RUN_FOLDER_ENV, SAVE_LOGS_FLAG_FILENAME,
+    error_screenshot_run, report_failure,
+)
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
@@ -653,6 +658,60 @@ class TestROKAutomationApp(unittest.TestCase):
         env = spawn.call_args.kwargs["env"]
         self.assertEqual(env[ERROR_PNG_PREFERENCE_ENV], str(flag.resolve()))
         self.assertEqual(Path(env["ROK_STATE_DIR"]), (self.state / "instances" / "1").resolve())
+
+    def test_save_logs_works_with_or_without_error_pngs_and_shares_the_worker_folder(self):
+        from rok_automation.__main__ import main
+
+        app = self.app
+        app._bind_instance(EmulatorInstance(1, "Farm 1"))
+        app.opt_cuda_ocr.set(False)
+        option = self._settings_control("Preferences", "Save Logs")
+        self.assertFalse(option.instate(["selected"]))
+        option.invoke()
+        self.assertTrue((self.state / SAVE_LOGS_FLAG_FILENAME).is_file())
+        self.assertFalse((self.state / ERROR_PNG_FLAG_FILENAME).exists())
+
+        started_at = datetime(2026, 12, 12, 18, 19, 53)
+        instance_dir = self.state / "error" / f"{app.selected_emulator()}-1"
+        saved_pngs = []
+
+        def run_worker(_args):
+            saved_pngs.append(report_failure(None, "forge", instance=instance_dir.name, log=lambda _: None))
+            return 0
+
+        def spawn(_cmd, *, env, **_kwargs):
+            with patch.dict(os.environ, env, clear=True), \
+                 patch("sys.argv", ["rok_automation", "--detect-screen"]), \
+                 patch("rok_automation.__main__._run_worker", side_effect=run_worker):
+                self.assertEqual(Context().run(main), 0)
+            return MagicMock(stdout=StringIO("[City] Đã chữa lành\n"), returncode=0)
+
+        with patch("rok_automation.game.error_screenshots.data_root", return_value=self.state), \
+             patch("rok_automation.ui.app.subprocess.Popen", side_effect=spawn) as popen:
+            for save_pngs, suffix in ((False, ""), (True, " (2)")):
+                with self.subTest(save_pngs=save_pngs), error_screenshot_run(started_at):
+                    app.opt_error_png.set(save_pngs)
+                    app.run_detect_screen_test()
+                    app._worker_thread.join(timeout=5)
+                    self.assertFalse(app._worker_thread.is_alive())
+                    if save_pngs:
+                        app.stop_automation()
+                    else:
+                        app._drain_output_queue()
+                    folder = instance_dir / f"2026-12-12_18-19-53{suffix}"
+                    self.assertEqual(Path(popen.call_args.kwargs["env"][RUN_FOLDER_ENV]), folder)
+                    log = (folder / "run.log").read_text(encoding="utf-8")
+                    self.assertIn("[City] Đã chữa lành", log)
+                    self.assertIn("Process completed successfully", log)
+                    if save_pngs:
+                        self.assertEqual(saved_pngs[-1].parent, folder)
+                        self.assertIn("Automation stopped", log)
+                    else:
+                        self.assertIsNone(saved_pngs[-1])
+                    self.assertIsNone(app._run_log)
+        option.invoke()
+        self.assertFalse((self.state / SAVE_LOGS_FLAG_FILENAME).exists())
+        self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
 
     def test_settings_lists_the_quick_tools_and_test_actions(self):
         cases = (

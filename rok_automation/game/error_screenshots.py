@@ -1,4 +1,4 @@
-"""Preserve game frames for run diagnostics."""
+"""Store screenshots and logs together for each emulator run."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from itertools import count
 from pathlib import Path
+from typing import TextIO
 
 import cv2
 import numpy as np
@@ -28,8 +29,10 @@ _DEVICE_NAMES = re.compile(r'(?i)^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]
 _active: ContextVar[ErrorScreenshots | None] = ContextVar("error_screenshots", default=None)
 _run: ContextVar[_ErrorRun | None] = ContextVar("error_screenshot_run", default=None)
 RUN_STARTED_AT_ENV = "ROK_RUN_STARTED_AT"
+RUN_FOLDER_ENV = "ROK_RUN_FOLDER"
 ERROR_PNG_FLAG_FILENAME = "error_png.flag"
 ERROR_PNG_PREFERENCE_ENV = "ROK_ERROR_PNG_PREFERENCE"
+SAVE_LOGS_FLAG_FILENAME = "save_logs.flag"
 _ERROR_PNG_KINDS = frozenset({
     "daily rewards", "vip rewards", "campaign rewards", "reward exit",
     "city res", "city zoom", "forge", "vip shop", "alliance help", "event pumpkin",
@@ -42,23 +45,35 @@ def error_png_preference_path() -> Path:
     return Path(override) if override else base_state_dir() / ERROR_PNG_FLAG_FILENAME
 
 
-def error_png_enabled(path: Path | None = None) -> bool:
-    if path is None:
-        path = error_png_preference_path()
+def _preference_enabled(path: Path) -> bool:
     try:
         return path.is_file()
     except OSError:
         return False
 
 
-def set_error_png_enabled(enabled: bool, path: Path | None = None) -> None:
-    if path is None:
-        path = error_png_preference_path()
+def _set_preference(enabled: bool, path: Path) -> None:
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(exist_ok=True)
     else:
         path.unlink(missing_ok=True)
+
+
+def error_png_enabled(path: Path | None = None) -> bool:
+    return _preference_enabled(path if path is not None else error_png_preference_path())
+
+
+def set_error_png_enabled(enabled: bool, path: Path | None = None) -> None:
+    _set_preference(enabled, path if path is not None else error_png_preference_path())
+
+
+def save_logs_enabled() -> bool:
+    return _preference_enabled(base_state_dir() / SAVE_LOGS_FLAG_FILENAME)
+
+
+def set_save_logs_enabled(enabled: bool) -> None:
+    _set_preference(enabled, base_state_dir() / SAVE_LOGS_FLAG_FILENAME)
 
 
 def _filename_part(value: str, limit: int) -> str:
@@ -96,8 +111,9 @@ def _unavailable_frame(kind: str, reason: str | None) -> np.ndarray:
 
 
 class _ErrorRun:
-    def __init__(self, started_at: datetime | None = None) -> None:
+    def __init__(self, started_at: datetime | None = None, shared_folder: Path | None = None) -> None:
         self.started_at = started_at or datetime.now()
+        self._shared_folder = shared_folder
         self._folders: dict[str, Path] = {}
 
     def folder_for(self, instance: str) -> Path:
@@ -106,6 +122,10 @@ class _ErrorRun:
             return folder
 
         parent = data_root() / "error" / _filename_part(instance, 64)
+        shared = self._shared_folder
+        if shared is not None and shared.parent == parent and shared.is_dir():
+            self._folders[instance] = shared
+            return shared
         parent.mkdir(parents=True, exist_ok=True)
         stamp = self.started_at.strftime("%Y-%m-%d_%H-%M-%S")
         for number in count(1):
@@ -123,7 +143,7 @@ class _ErrorRun:
         try:
             return _write_unique(folder, stem, png)
         except OSError:
-            if first_write:
+            if first_write and folder != self._shared_folder:
                 try:
                     folder.rmdir()
                 except OSError:
@@ -134,12 +154,14 @@ class _ErrorRun:
 
 
 @contextmanager
-def error_screenshot_run(started_at: datetime | None = None) -> Iterator[None]:
-    """Group failures under the run start time without creating a folder yet."""
+def error_screenshot_run(
+    started_at: datetime | None = None, *, shared_folder: Path | None = None,
+) -> Iterator[None]:
+    """Group diagnostics by run without creating a folder until needed."""
     if _run.get() is not None:
         yield
         return
-    token = _run.set(_ErrorRun(started_at))
+    token = _run.set(_ErrorRun(started_at, shared_folder))
     try:
         yield
     finally:
@@ -149,6 +171,11 @@ def error_screenshot_run(started_at: datetime | None = None) -> Iterator[None]:
 def error_run_start_time() -> datetime:
     run = _run.get()
     return run.started_at if run is not None else datetime.now()
+
+
+def open_run_log(instance: str) -> TextIO:
+    run = _run.get() or _ErrorRun()
+    return (run.folder_for(instance) / "run.log").open("x", encoding="utf-8", buffering=1)
 
 
 class ErrorScreenshots:

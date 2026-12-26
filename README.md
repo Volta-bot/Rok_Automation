@@ -147,6 +147,8 @@ The `state/` directory stores emulator selection, Gmail rotation and account rec
 
 Screenshot, screen-detection and stockpile diagnostics export PNG files under `artifacts/<emulator>-<index>/<session>/` by default. An explicit `--screenshot PATH` writes to the requested path. **Save Error PNGs** is off by default. Turn it on under **Settings → Preferences** in either controller to save City task failures, the troop-healing dialog whenever it opens, and the unrecognized screen before an automatic game restart under `error/<instance>/<run-start>/`. The preference is global and shared across all instances and both controllers.
 
+**Save Logs** is a separate preference beside **Save Error PNGs**. Enable it to write the Live Log to `run.log` in the same per-instance run folder, even for runs with no PNGs. It applies to new runs in both controllers.
+
 Logs report elapsed seconds per successful army dispatch and per account, along with capture, detection, OCR, ADB input, wait and retry statistics. Completed account measurements are also stored under `performance` in `state/session_summary.json`. Component timings exclude nested measured work (for example, OCR is not counted twice inside detection); dispatch and account durations are overall wall-clock measurements, including pauses. Compare dispatch times and retry counts across similar runs when tuning performance.
 
 ## Development

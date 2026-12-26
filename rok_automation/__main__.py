@@ -12,7 +12,7 @@ from typing import Any
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import DEFAULT_GMAIL_STATE_PATH
 from rok_automation.game.emulators import EmulatorInstance, families
-from rok_automation.game.error_screenshots import RUN_STARTED_AT_ENV, error_screenshot_run, report_failure
+from rok_automation.game.error_screenshots import RUN_FOLDER_ENV, RUN_STARTED_AT_ENV, error_screenshot_run, report_failure
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
 from rok_automation.game.native import open_native_interface, resolve_native_target
 from rok_automation.game.pause import clear_paused
@@ -305,7 +305,8 @@ def main() -> int:
         started_at = datetime.fromisoformat(os.environ.get(RUN_STARTED_AT_ENV, ""))
     except ValueError:
         started_at = None
-    with error_screenshot_run(started_at):
+    shared_folder = os.environ.get(RUN_FOLDER_ENV)
+    with error_screenshot_run(started_at, shared_folder=Path(shared_folder) if shared_folder else None):
         return _run_worker(args)
 
 

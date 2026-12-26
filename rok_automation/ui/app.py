@@ -19,7 +19,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, TextIO, TypeVar
 from uuid import uuid4
 
 from rok_automation.automation.city_tasks import COLLECT_EVENT_PUMPKIN
@@ -50,13 +50,17 @@ from rok_automation.game.console import TAG_COLORS, WORKER_READY, split_log
 from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
 from rok_automation.game.error_screenshots import (
     ERROR_PNG_PREFERENCE_ENV,
+    RUN_FOLDER_ENV,
     RUN_STARTED_AT_ENV,
     error_png_enabled,
     error_png_preference_path,
     error_run_start_time,
     error_screenshot_run,
+    open_run_log,
     report_failure,
+    save_logs_enabled,
     set_error_png_enabled,
+    set_save_logs_enabled,
 )
 from rok_automation.game.flags import (
     AUTO_HEAL_PREFERENCE_ENV,
@@ -111,6 +115,7 @@ FORGE_MATERIALS = ("Leather", "Iron", "Wood", "Bone")
 RESOURCE_OVERRIDE_CHOICES = tuple(resource.value for resource in Resource)
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
 ERROR_PNG_LABEL = "Save Error PNGs"
+SAVE_LOGS_LABEL = "Save Logs"
 CORE_FARMING_OPTIONS = (
     ("opt_farm", "Auto Farm Resources", True),
     ("opt_alliance_resource", "Farm Alliance Resource Node", True),
@@ -279,11 +284,13 @@ def build_settings_button(
         tabs.add(preferences, text="Preferences")
         restart_option = tk.BooleanVar(window, value=restart_rok_enabled())
         heal_option = tk.BooleanVar(window, value=auto_heal_enabled())
+        save_logs_option = tk.BooleanVar(window, value=save_logs_enabled())
 
         def refresh_preferences(event: tk.Event) -> None:
             if event.widget is window:
                 restart_option.set(restart_rok_enabled())
                 heal_option.set(auto_heal_enabled())
+                save_logs_option.set(save_logs_enabled())
 
         window.bind("<FocusIn>", refresh_preferences)
 
@@ -301,6 +308,13 @@ def build_settings_button(
                 heal_option.set(auto_heal_enabled())
                 messagebox.showerror(AUTO_HEAL_TROOPS, str(exc), parent=window)
 
+        def save_logs_option_changed() -> None:
+            try:
+                set_save_logs_enabled(bool(save_logs_option.get()))
+            except OSError as exc:
+                save_logs_option.set(save_logs_enabled())
+                messagebox.showerror(SAVE_LOGS_LABEL, str(exc), parent=window)
+
         ttk.Checkbutton(
             preferences, text="Restart game on unrecognized screens", variable=restart_option,
             command=save_restart_option, style="Settings.TCheckbutton",
@@ -312,7 +326,15 @@ def build_settings_button(
         ttk.Checkbutton(
             preferences, text=ERROR_PNG_LABEL, variable=error_png_option,
             command=on_error_png_toggled, style="Settings.TCheckbutton",
-        ).pack(anchor="w", pady=(0, 12))
+        ).pack(anchor="w")
+        ttk.Checkbutton(
+            preferences, text=SAVE_LOGS_LABEL, variable=save_logs_option,
+            command=save_logs_option_changed, style="Settings.TCheckbutton",
+        ).pack(anchor="w")
+        ttk.Label(
+            preferences, text="Save Live Log output alongside error PNGs starting with the next run.",
+            style="Settings.Description.TLabel",
+        ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
         ttk.Checkbutton(
             preferences, text=AUTO_HEAL_TROOPS, variable=heal_option,
             command=save_heal_option, style="Settings.TCheckbutton",
@@ -406,6 +428,8 @@ def _query_emulator(query: Callable[[], _QueryResult]) -> Future[_QueryResult]:
 
 class ROKAutomationApp:
     """Main Application Window for ROKauto."""
+
+    _run_log: TextIO | None = None
 
     def __init__(
         self,
@@ -1526,6 +1550,7 @@ class ROKAutomationApp:
     def log_raw(self, message: str, tag: str | None = None) -> None:
         """Append raw line to console text widget."""
         self.txt_console.insert(tk.END, message, tag if tag else "normal")
+        self._write_run_log(message)
         if self.opt_autoscroll.get():
             self.txt_console.see(tk.END)
 
@@ -1554,6 +1579,7 @@ class ROKAutomationApp:
         self.txt_console.insert(tk.END, f"[{label}] ", f"label_{label}")
         body_tag = tag if tag in {"error", "warning"} else "normal"
         self.txt_console.insert(tk.END, action + "\n", body_tag)
+        self._write_run_log(f"{timestamp}[{label}] {action}\n")
         if self.opt_autoscroll.get():
             self.txt_console.see(tk.END)
 
@@ -1901,6 +1927,10 @@ class ROKAutomationApp:
         switch_gmail = scope == "all" and self.opt_switch_gmail.get()
         switch_rok = scope == "gmail" or (scope == "all" and self.opt_switch_rok.get())
         cycle_only = not account_actions and switch_gmail
+        if account_actions or cycle_only:
+            if not self._acquire_instance_lock():
+                return
+            self._open_run_log()
         farm_scope, target = {
             (True, True): ("all", "all starred RoK characters across signed-in Gmail accounts"),
             (True, False): ("first", "the first starred RoK character in each signed-in Gmail"),
@@ -1938,8 +1968,6 @@ class ROKAutomationApp:
                 "Daily Rewards active: VIP points, free VIP chest, and Campaign golden chest will be claimed."
             )
 
-        if not self._acquire_instance_lock():
-            return
         cmd = worker_command()
         cmd.extend(["--emulator", self.selected_emulator()])
         if self.gmail_state_path is not None:
@@ -1970,6 +1998,7 @@ class ROKAutomationApp:
                 )
             except OSError as exc:
                 self.log_error(f"Could not apply automation options: {exc}")
+                self._close_run_log()
                 self._release_instance_lock()
                 return
         if account_actions and not switch_gmail:
@@ -1981,6 +2010,7 @@ class ROKAutomationApp:
             clear_skip(self._state_path("skip_account.flag"))
         except OSError as exc:
             self.log_error(f"Could not clear a previous skip request: {exc}")
+            self._close_run_log()
             self._release_instance_lock()
             return
         self._active_farm_scope = farm_scope if account_actions else None
@@ -2020,6 +2050,9 @@ class ROKAutomationApp:
         if use_cuda:
             cmd = [worker_command(cuda_ocr=True)[0], *cmd[1:]]
         env[RUN_STARTED_AT_ENV] = error_run_start_time().isoformat()
+        env.pop(RUN_FOLDER_ENV, None)
+        if (run_log := self._run_log) is not None:
+            env[RUN_FOLDER_ENV] = str(Path(run_log.name).parent.resolve())
         if getattr(self, "_dashboard_run_id", None):
             env[FARMING_RUN_ID_ENV] = self._dashboard_run_id
         if self.session_summary_path is not None:
@@ -2072,6 +2105,34 @@ class ROKAutomationApp:
             self._instance_lock.close()
             self._instance_lock = None
 
+    def _open_run_log(self) -> None:
+        if self._run_log is not None or not save_logs_enabled():
+            return
+        instance = f"{self.selected_emulator()}-{self._instance_index}"
+        try:
+            self._run_log = open_run_log(instance)
+        except OSError as exc:
+            self.log_warning(f"Could not open the run log: {exc}")
+            return
+        self.log_info(f"Saving run log to {self._run_log.name}")
+
+    def _write_run_log(self, message: str) -> None:
+        if self._run_log is None:
+            return
+        try:
+            self._run_log.write(message)
+        except OSError as exc:
+            self._close_run_log()
+            self.log_warning(f"Could not write the run log: {exc}")
+
+    def _close_run_log(self) -> None:
+        stream, self._run_log = self._run_log, None
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError as exc:
+                self.log_warning(f"Could not close the run log: {exc}")
+
     @error_screenshot_run()
     def _start_worker(self, cmd: list[str]) -> None:
         """Spawn the worker process and start streaming its output."""
@@ -2080,6 +2141,9 @@ class ROKAutomationApp:
             return
         if not self._acquire_instance_lock():
             return
+        self._open_run_log()
+        if "--emulator" not in cmd:
+            cmd.extend(["--emulator", self.selected_emulator()])
         cmd.extend(["--emulator-index", str(self._instance_index)])
         try:
             set_error_png_enabled(bool(self.opt_error_png.get()))
@@ -2087,6 +2151,7 @@ class ROKAutomationApp:
             process = self._spawn_process(cmd)
         except Exception as exc:
             self.log_error(f"Failed to start the automation process: {exc}", kind="worker startup")
+            self._close_run_log()
             self._dashboard_run_id = None
             self._release_instance_lock()
             self._set_running_state(False)
@@ -2180,7 +2245,7 @@ class ROKAutomationApp:
         self._drain_output_queue()
         self._output_poll_id = self.root.after(50, self._poll_output_queue)
 
-    def _drain_output_queue(self) -> None:
+    def _drain_output_queue(self, *, close_run_log: bool = True) -> None:
         """Process queued worker output without scheduling another poll."""
         try:
             while True:
@@ -2190,6 +2255,8 @@ class ROKAutomationApp:
                     self._worker_ready = False
                     if self._active_farm_scope is not None and not self._active_account_tasks_only:
                         self._sync_farming_report(self._finish_dashboard_run())
+                    if close_run_log:
+                        self._close_run_log()
                     self._release_instance_lock()
                     self._set_running_state(False)
                     self.refresh_signed_in_accounts()
@@ -2262,7 +2329,7 @@ class ROKAutomationApp:
             return
         if self._worker_thread is not None:
             self._worker_thread.join(timeout=2)
-        self._drain_output_queue()
+        self._drain_output_queue(close_run_log=False)
 
         self.log_info("Automation stopped.")
         self._set_running_state(False)
@@ -2271,6 +2338,7 @@ class ROKAutomationApp:
             if self._dashboard_run_id is not None:
                 self._finish_dashboard_run()
             self._display_farmed_resources_summary(stopped_early=True)
+        self._close_run_log()
 
     def _terminate_process(self, proc: subprocess.Popen[str] | None) -> None:
         """Terminate the worker process and wait until it is really gone.
@@ -2460,6 +2528,9 @@ class ROKAutomationApp:
             ):
                 return
             self.stop_automation()
+        if self._run_log is not None:
+            self._drain_output_queue()
+            self._close_run_log()
         self._cancel_connection_retry()
         if self._initial_refresh_id is not None:
             self.root.after_cancel(self._initial_refresh_id)
