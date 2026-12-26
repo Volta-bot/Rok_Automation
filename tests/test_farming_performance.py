@@ -183,7 +183,8 @@ class PerformanceStatsTests(unittest.TestCase):
         self.assertEqual(stats.counts, {"ocr": 1, "detection": 1})
 
     def test_account_failure_keeps_timings_and_clears_observations(self):
-        controller = FarmingController(MagicMock(), detector=ScreenDetector(), log=lambda _: None)
+        logs = []
+        controller = FarmingController(MagicMock(), detector=ScreenDetector(), log=logs.append)
         @timed("capture")
         def fail(**kwargs):
             controller._stockpile_cache = (0, {Resource.GOLD: 1})
@@ -194,3 +195,4 @@ class PerformanceStatsTests(unittest.TestCase):
                 controller._run_one_account()
         self.assertIsNone(controller._stockpile_cache)
         self.assertEqual(controller.session_performance[0]["operations"]["capture"]["calls"], 1)
+        self.assertFalse(any("timing:" in line.lower() for line in logs))

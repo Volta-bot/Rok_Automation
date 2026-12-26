@@ -120,10 +120,12 @@ class AccountSwitcher:
         detector: ScreenDetector,
         *,
         log=safe_print,
+        log_tag: str = "Account",
     ) -> None:
         self.game = game
         self.detector = detector
         self.log = log
+        self.log_tag = log_tag
 
     def select_first_starred(self) -> str:
         """Load the top starred character, or return to the game if already active."""
@@ -592,7 +594,7 @@ class AccountSwitcher:
 
         for _scan in screen_scan_attempts(deadline, clock=time.monotonic):
             screenshot, frame = self._capture()
-            state, bounds, score = self._detect_menu_state(screenshot, frame)
+            state, bounds, _ = self._detect_menu_state(screenshot, frame)
             last_state = state
 
             if self._recover_menu_interruption(screenshot, state):
@@ -612,14 +614,8 @@ class AccountSwitcher:
                         f"Nhân vật button did not open character list after "
                         f"{_MAX_ACTION_ATTEMPTS} clicks"
                     )
-                retry_note = (
-                    f" (retry {clicks['characters'] - 1})"
-                    if clicks["characters"] > 1
-                    else ""
-                )
-                self._log(
-                    f"Clicking characters button (match={score:.3f}){retry_note}"
-                )
+                if clicks["characters"] > 1:
+                    self._log(f"Retrying character list (attempt {clicks['characters']})")
                 self.game.click(bounds, screenshot)
                 self._wait_for_menu_state_change("settings_menu")
                 continue
@@ -631,19 +627,8 @@ class AccountSwitcher:
                         f"Cài đặt button did not open settings after "
                         f"{_MAX_ACTION_ATTEMPTS} clicks"
                     )
-                retry_note = (
-                    f" (retry {clicks['settings'] - 1})"
-                    if clicks["settings"] > 1
-                    else ""
-                )
-                if score > 0.0:
-                    self._log(
-                        f"Clicking settings button (match={score:.3f}){retry_note}"
-                    )
-                else:
-                    self._log(
-                        f"Clicking 'Cài đặt' label on profile screen{retry_note}"
-                    )
+                if clicks["settings"] > 1:
+                    self._log(f"Retrying settings (attempt {clicks['settings']})")
                 self.game.click(bounds, screenshot)
                 self._wait_for_menu_state_change("governor_profile")
                 continue
@@ -820,18 +805,13 @@ class AccountSwitcher:
             if state == "login_confirmation" and bounds is not None:
                 login_yes = self._find_login_confirmation_yes(frame)
                 if login_yes is not None:
-                    yes_bounds, title_score, yes_score = login_yes
+                    yes_bounds, _, _ = login_yes
                     yes_clicks += 1
                     if yes_clicks > _MAX_ACTION_ATTEMPTS:
                         raise RuntimeError(
                             f"Login confirmation 'Có' button did not respond "
                             f"after {_MAX_ACTION_ATTEMPTS} clicks"
                         )
-                    self._log(
-                        f"Login confirmation dialog detected "
-                        f"(title={title_score:.3f}, yes={yes_score:.3f}); "
-                        "clicking Có and waiting for game load"
-                    )
                     self.game.click(yes_bounds, screenshot)
                     confirmed_login = True
                     self._wait_for_menu_state_change("login_confirmation")
@@ -1575,4 +1555,4 @@ class AccountSwitcher:
         return capture_account_screen(self.game)
 
     def _log(self, message: str) -> None:
-        self.log(format_log(message, "Account"))
+        self.log(format_log(message, self.log_tag))

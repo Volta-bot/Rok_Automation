@@ -218,11 +218,6 @@ class NativeInterface(AdbInput):
             samples.append(time.perf_counter() - started)
         latency = statistics.median(samples)
         self.timing = replace(self.timing, capture_latency=latency)
-        if self.log is not None:
-            self.log(
-                f"Capture latency {latency * 1000:.0f} ms; "
-                f"screen timeouts scaled {self.timeout_scale:.1f}x"
-            )
 
     def _capture_with_recovery(self):
         """Retry read-only capture once after reconnecting the selected device."""
@@ -254,8 +249,6 @@ class NativeInterface(AdbInput):
         )
         if was_native and self.source.primary is None:
             self.timing = replace(self.timing, capture_latency=time.perf_counter() - started)
-            if self.log is not None:
-                self.log(f"Screen timeouts scaled {self.timeout_scale:.1f}x for ADB capture")
         resolved = self.screenshot_path.expanduser().resolve()
         cache_captured_frame(resolved, normalized, memory_only=True)
         return resolved

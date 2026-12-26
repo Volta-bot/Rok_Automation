@@ -32,7 +32,7 @@ class TestDispatchCoordinates(unittest.TestCase):
                     self.assertTrue(controller._dispatch_army(SearchTarget(Resource.GOLD, 7), 3,
                                                               coordinates=coordinates))
                 dispatch = next(line for line in logs if "dispatched to" in line)
-                self.assertIn("Army 3/5 dispatched to Gold Lv7", dispatch)
+                self.assertTrue(dispatch.startswith("[Troops] Army 3/5 dispatched to Gold Lv7"))
                 self.assertIn("node coordinates: " + expected, dispatch)
                 totals = read_farming_history(history, FarmingPeriod.ALL, emulator="mumu", instance_index=3)
                 self.assertEqual(totals.resources, {Resource.GOLD: 472_500})

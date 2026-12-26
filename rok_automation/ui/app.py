@@ -2044,7 +2044,6 @@ class ROKAutomationApp:
             self._dashboard_run_id = uuid4().hex
             self._dashboard_targets.clear()
             self.resource_dashboard.set_run_targets(FarmingPeriod.RUN, [])
-        self.log_info(f"Starting automation with command: {' '.join(cmd)}")
         self._start_worker(cmd)
 
     def _spawn_process(self, cmd: list[str]) -> subprocess.Popen[str]:

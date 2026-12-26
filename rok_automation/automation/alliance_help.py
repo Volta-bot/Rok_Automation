@@ -41,5 +41,5 @@ def run_alliance_help(
         game.click(hit.bounds, screenshot)
     except cv2.error as exc:
         raise RuntimeError(f"Could not process the Alliance Help frame: {exc}") from exc
-    log(f"[Alliance Help] Tapped handshake in {screen.state.value} (match={hit.confidence:.3f})")
+    log(f"[Alliance Help] Tapped handshake in {screen.state.value}")
     return True

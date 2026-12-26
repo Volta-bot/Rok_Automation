@@ -119,9 +119,9 @@ class AllianceResourceFarmer:
         for attempt in range(1, ACTION_ATTEMPTS + 1):
             self._capture()
             if succeeded():
-                self.log(f"Verified {label}")
                 return True
-            self.log(f"{label}: attempt {attempt}/{ACTION_ATTEMPTS}")
+            if attempt > 1:
+                self.log(f"Retrying {label} (attempt {attempt}/{ACTION_ATTEMPTS})")
             bounds = find()
             if bounds:
                 self._click(bounds)
@@ -129,11 +129,9 @@ class AllianceResourceFarmer:
                 for _ in range(MIN_SCREEN_SCANS):
                     self._capture()
                     if succeeded():
-                        self.log(f"Verified {label}")
                         return True
                     self.game.wait(.3)
             else:
-                self.log(f"Button for {label} not found; retrying")
                 self.game.wait(.3)
         self.log(f"Could not verify {label} after {ACTION_ATTEMPTS} attempts; skipping alliance farming")
         return False
@@ -276,7 +274,6 @@ class AllianceResourceFarmer:
     def _alliance_menu_button(self):
         cached = self.button_positions.locate(self.frame, 'alliance_shield')
         if cached:
-            self.log(f"Using remembered Liên Minh button at {cached}")
             return cached
         # Search the actual bottom menu at realistic icon sizes, rather than
         # accepting a tiny global match on another control.
@@ -296,7 +293,6 @@ class AllianceResourceFarmer:
                 if score > best_score:
                     best_score = score
                     best_bounds = (left + point[0], top + point[1], w, h)
-        self.log(f"Liên Minh shield match: {best_score:.3f} at {best_bounds} (frame {fw}x{fh})")
         if best_score >= .85:
             self.button_positions.remember(self.frame, 'alliance_shield', best_bounds)
             return best_bounds
@@ -389,7 +385,6 @@ class AllianceResourceFarmer:
     def _match_preset_icon(self):
         cached = self.button_positions.locate(self.frame, 'troop_preset_1')
         if cached:
-            self.log(f"Using remembered preset #1 button at {cached}")
             return cached
         """Match inside the preset column so unrelated global hits cannot win."""
         template = cv2.imread(str(_TEMPLATES / "preset_1_button.png"))
@@ -415,14 +410,13 @@ class AllianceResourceFarmer:
                 if score > best_score:
                     best_score = score
                     best_bounds = (left + point[0], top + point[1], w, h)
-        self.log(f"Preset #1 visual match: {best_score:.3f} at {best_bounds} (frame {fw}x{fh})")
         if best_bounds and other is not None:
             x, y, w, h = best_bounds
             patch = self.frame[y:y + h, x:x + w]
             alternate = cv2.resize(other, (w, h), interpolation=cv2.INTER_AREA if w < other.shape[1] else cv2.INTER_LINEAR)
             other_score = float(cv2.matchTemplate(patch, alternate, cv2.TM_CCOEFF_NORMED)[0, 0])
             if best_score - other_score < .02:
-                self.log(f"Rejecting preset match: resembles preset #2 ({other_score:.3f})")
+                self.log("Troop preset #1 could not be distinguished from preset #2")
                 return None
         if best_score >= .88:
             self.button_positions.remember(self.frame, 'troop_preset_1', best_bounds)
@@ -558,7 +552,6 @@ class AllianceResourceFarmer:
                 if cached.get("building") or isinstance(remaining, int) and remaining <= MIN_REMAINING:
                     self.log(f"{alliance_label} node is under construction or at/below 50 million; skipping this account")
                     return None
-            self.log(f"Remembered alliance [{tag}] node: {cached.get('coordinates')}, remaining {remaining}")
 
         def menu_toggle():
             h, w = self.frame.shape[:2]

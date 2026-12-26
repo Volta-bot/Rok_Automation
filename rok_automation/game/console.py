@@ -21,6 +21,8 @@ TAG_COLORS = {
     "Info": "#89B4FA", "Success": "#A6E3A1", "Warning": "#F9E2AF",
     "Error": "#F38BA8", "Option": "#CBA6F7", "Planned": "#94A3B8",
     "Capture": "#89DCEB", "Alliance": "#F5C2E7",
+    "Alliance Help": "#F5C2E7", "Event Pumpkin": "#FAB387",
+    "Troop Healing": "#A6E3A1", "VIP Shop": "#F9E2AF",
 }
 _ALIASES = {tag.casefold(): tag for tag in TAG_COLORS}
 _ALIASES.update({"city tasks": "City", "daily reward": "Rewards", "notice": "Info"})

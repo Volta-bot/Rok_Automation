@@ -65,7 +65,7 @@ def check_hospital_healing(screenshot: Path, *, log: Callable[[str], None]) -> b
         return False
     if hit is None:
         return False
-    log(f"[City Tasks] Detected hospital healing icon (match={hit.confidence:.3f}); troop needs healing")
+    log("[Troop Healing] Troops need healing")
     return True
 
 
@@ -95,17 +95,16 @@ def run_event_pumpkin(
         log(f"[Event Pumpkin] Check failed: {exc}")
         report_failure(game, "event pumpkin", screenshot=screenshot, reason=str(exc), log=log)
         return False
-    log(f"[Event Pumpkin] Tapped visible marker (match={hit.confidence:.3f})")
+    log("[Event Pumpkin] Tapped the pumpkin marker")
     return True
 
 
 def prepare_city_zoom(game: GameInterface, log: Callable[[str], None]) -> None:
     """Use the same slight City zoom for all chores that need it."""
-    log("Zooming out slightly for city tasks")
     try:
         game.zoom_out_city()
     except AdbError as exc:
-        log(f"Could not zoom out ({exc}); scanning the current city view")
+        log(f"[City] Could not zoom out ({exc}); scanning the current city view")
         report_failure(game, "city zoom", reason=str(exc), log=log)
     game.wait(0.50)
 

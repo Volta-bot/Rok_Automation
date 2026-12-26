@@ -77,15 +77,17 @@ class DailyRewardClaimer:
         detector: ScreenDetector | None = None,
         *,
         log: Callable[[str], None] = safe_print,
+        log_tag: str = "Daily Reward",
     ) -> None:
         self.game = game
         self.detector = detector or ScreenDetector()
         self.log = log
+        self.log_tag = log_tag
         self._confirmed_rewards: set[str] | None = None
         self._last_capture: Path | None = None
 
     def _log(self, message: str) -> None:
-        self.log(f"[Daily Reward] {message}")
+        self.log(f"[{self.log_tag}] {message}")
 
     def _click(
         self, bounds: _Bounds, screenshot: Path, *, settle_delay: float = _MENU_SETTLE_DELAY,
@@ -288,7 +290,8 @@ class DailyRewardClaimer:
             screenshot, frame, (w, h) = self._capture()
             detection = self.detector.detect(screenshot, read_account=False, resource_details=frozenset())
             if detection.state is ScreenState.CITY:
-                self._log(f"City view confirmed after {presses} navigation press(es).")
+                if presses:
+                    self._log("Returned to City View")
                 return True
             if attempt == max_attempts:
                 break
@@ -300,8 +303,7 @@ class DailyRewardClaimer:
             if detection.state is ScreenState.WORLD_MAP:
                 toggle = locate_view_toggle(self.detector, screenshot)
                 if toggle is not None:
-                    template, hit = toggle
-                    self._log(f"Returning to City with {template.stem} (match={hit.confidence:.3f})")
+                    _, hit = toggle
                     self._click(hit.bounds, screenshot, settle_delay=_CITY_VIEW_SETTLE_DELAY)
                     presses += 1
                     if self._wait_for_condition(
@@ -310,7 +312,7 @@ class DailyRewardClaimer:
                         ).state is ScreenState.CITY,
                         timeout=1.5,
                     ):
-                        self._log(f"City view confirmed after {presses} navigation press(es).")
+                        self._log("Returned to City View")
                         return True
                 else:
                     self._log("World Map detected; waiting for a fortress or map button...")

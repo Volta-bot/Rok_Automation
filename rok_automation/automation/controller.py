@@ -323,12 +323,12 @@ class FarmingController:
             rotation = GmailRotation.load(state_path if self.farm_resources else None)
             if rotation.is_resumed:
                 self._log(
-                    f"Resuming Gmail run started from {rotation.first.label()}; "
+                    f"[Gmail] Resuming Gmail run started from {rotation.first.label()}; "
                     f"already farmed: "
                     + ", ".join(identity.label() for identity in rotation.farmed)
                 )
             else:
-                self._log("Starting a new Gmail run")
+                self._log("[Gmail] Starting a new Gmail run")
 
         account_work = "farming" if self.farm_resources else "running enabled routines for"
         completed_gmail = "already marked as farmed" if self.farm_resources else "already handled"
@@ -386,14 +386,14 @@ class FarmingController:
                         self.signed_in_accounts.place(known_current, position)
                         self._log(GMAIL_PROGRESS_UPDATED)
                     except OSError as exc:
-                        self._log(f"Could not save the signed-in Gmail list: {exc}")
+                        self._log(f"[Gmail] Could not save the signed-in Gmail list: {exc}")
                         report_failure(self.game, "gmail", reason=str(exc), log=self._log)
                 skip_current = (
                     progress is not None and known_current is not None
                     and progress.is_farmed(known_current)
                 )
                 if skip_current:
-                    self._log(f"Skipping {known_current.label()}: {completed_gmail} this run")
+                    self._log(f"[Gmail] Skipping {known_current.label()}: {completed_gmail} this run")
                     context, characters, dispatched = self.context, 0, 0
                 else:
                     self._current_gmail_for_progress = known_current
@@ -432,8 +432,8 @@ class FarmingController:
                     self._save_session_summary(status="complete")
                     self._transition(
                         FarmState.COMPLETE,
-                        ("Gmail already marked as farmed; skipped" if skip_current else
-                         f"Finished {characters} RoK account(s) linked to this Gmail account"),
+                        ("[Gmail] Gmail already marked as farmed; skipped" if skip_current else
+                         f"[Account] Finished {characters} RoK account(s) linked to this Gmail account"),
                     )
                     if self.farm_resources:
                         self._log_resource_summary(
@@ -450,8 +450,8 @@ class FarmingController:
                     switcher._register_current(rotation, known_current)
                 self._transition(
                     FarmState.SWITCH_GMAIL,
-                    (f"Gmail {completed_gmail}; switching Gmail account" if skip_current else
-                     f"Finished {characters} RoK account(s) in this Gmail; switching Gmail account"),
+                    (f"[Gmail] Gmail {completed_gmail}; switching Gmail account" if skip_current else
+                     f"[Gmail] Finished {characters} RoK account(s) in this Gmail; switching Gmail account"),
                 )
                 result = switcher.switch_to_next(rotation, visit_only=not self.farm_resources)
                 known_current = result.identity
@@ -461,7 +461,7 @@ class FarmingController:
                         context.armies_dispatched = total_dispatched
                         self._transition(
                             FarmState.COMPLETE,
-                            f"Finished enabled routines for {total_characters} RoK account(s) "
+                            f"[Gmail] Finished enabled routines for {total_characters} RoK account(s) "
                             f"across {len(rotation.farmed)} Gmail account(s)",
                         )
                         return context
@@ -472,7 +472,7 @@ class FarmingController:
                         report_failure(self.game, "gmail", reason=str(exc), log=self._log)
                     else:
                         if removed:
-                            self._log(f"Removed {removed} unmatched OCR account(s) from the signed-in Gmail list")
+                            self._log(f"[Gmail] Removed {removed} unmatched OCR account(s) from the signed-in list")
                             self._log(GMAIL_PROGRESS_UPDATED)
                     context.armies_dispatched = total_dispatched
                     context.dispatched_targets = self.session_targets[first_new_target:]
@@ -480,7 +480,7 @@ class FarmingController:
                     self._save_session_summary(status="complete")
                     self._transition(
                         FarmState.COMPLETE,
-                        f"Gmail run complete: {len(rotation.farmed)} Gmail account(s) "
+                        f"[Gmail] Run complete: {len(rotation.farmed)} Gmail account(s) "
                         f"farmed in total; {total_characters} RoK account(s) and "
                         f"{total_dispatched} armies this session",
                     )
@@ -494,22 +494,22 @@ class FarmingController:
                         self._log(f"[Warning] Run finished, but could not reset Gmail run progress: {exc}")
                         report_failure(self.game, "gmail progress", reason=str(exc), log=self._log)
                     else:
-                        self._log("Gmail run progress reset automatically; all accounts are pending for the next run")
+                        self._log("[Gmail] Run progress reset automatically; all accounts are pending for the next run")
                         self._log(GMAIL_PROGRESS_UPDATED)
                     return context
                 if rotation.is_farmed(result.identity):
                     self._log(
-                        f"Switched to Gmail {result.identity.label()}; {completed_gmail}, "
+                        f"[Gmail] Switched to {result.identity.label()}; {completed_gmail}, "
                         "switching to the next Gmail"
                     )
                 else:
                     self._log(
-                        f"Switched to Gmail {result.identity.label()}; "
+                        f"[Gmail] Switched to {result.identity.label()}; "
                         f"{account_work} its RoK accounts ({gmail_accounts + 1} Gmail "
                         "account(s) this session)"
                     )
         except KeyboardInterrupt:
-            self._log("Force stop requested by user (KeyboardInterrupt).")
+            self._log("[System] Force stop requested by user")
             self.context.dispatched_targets = self.session_targets[first_new_target:]
             self.context.armies_dispatched = len(self.context.dispatched_targets)
             self.context.last_error = "Force stopped by user"
@@ -583,9 +583,9 @@ class FarmingController:
         from rok_automation.game.skip import consume_skip
         kind = consume_skip()
         if kind == "rok" and not self.switch_rok_accounts:
-            self._log("Cannot skip a RoK account when RoK switching is disabled")
+            self._log("[Account] Cannot skip a RoK account when RoK switching is disabled")
         elif kind == "gmail" and not self.switch_gmail:
-            self._log("Cannot skip Gmail when Gmail switching is disabled")
+            self._log("[Gmail] Cannot skip Gmail when Gmail switching is disabled")
         elif kind:
             raise _SkipAccount(kind)
 
@@ -638,7 +638,8 @@ class FarmingController:
                 return context, None
         except _SkipAccount as request:
             self.context.last_error = None
-            self._log(f"Skipping current {request.kind.upper()} account at user request")
+            tag = "Gmail" if request.kind == "gmail" else "Account"
+            self._log(f"Skipping current {request.kind.upper()} account at user request", tag)
             return self.context, request.kind
         finally:
             self._save_current_character_failure = None
@@ -674,7 +675,7 @@ class FarmingController:
             if (context.failed_actions or context.restart_count or context.needs_healing) and index is None:
                 self._identify_single_character_failure(self._character_failures[-1])
             scope = "first starred RoK account in this Gmail" if self.switch_gmail else "current RoK account only"
-            self._log(f"{completion} {context.account_name}; {scope}")
+            self._log(f"[Account] {completion} {context.account_name}; {scope}")
             return context, 1, total_dispatched
 
         traversal = AccountTraversal()
@@ -721,11 +722,11 @@ class FarmingController:
         if saved is not None and _can_resume_character_traversal(saved):
             traversal, target = _saved_character_target(saved)
             if target is None:
-                self._log("Saved RoK traversal is complete")
+                self._log("[Account] Saved RoK traversal is complete")
                 return self.context, 0, 0
             if not isinstance(target, int) or traversal.direction not in (-1, 1):
                 raise RuntimeError("Saved RoK progress is invalid; reset progress to start over")
-            self._log(f"Resuming saved RoK account position {target + 1}")
+            self._log(f"[Account] Resuming saved RoK account position {target + 1}")
             resumed_name = AccountSwitcher(self.game, self.detector, log=self._log).switch_to_next(
                 traversal, resume_target=target, completed_index=saved.get("index"))
             if resumed_name is None:
@@ -733,7 +734,7 @@ class FarmingController:
                 # account 2 when this Gmail has only one starred character).
                 # None means traversal is complete, not "farm the current
                 # screen". GmailSwitcher closes the list before rotating.
-                self._log("RoK character traversal complete; finishing this Gmail")
+                self._log("[Account] RoK character traversal complete; finishing this Gmail")
                 self.context = FarmContext()
                 return self.context, 0, 0
             record_selected_position()
@@ -754,7 +755,7 @@ class FarmingController:
 
             farmed_accounts += 1
             self._log(
-                f"{completion} {context.account_name}; "
+                f"[Account] {completion} {context.account_name}; "
                 f"{farmed_accounts} account(s) handled this run"
             )
 
@@ -775,7 +776,6 @@ class FarmingController:
                 return context, farmed_accounts, total_dispatched
             expected_account_name = next_name
             record_selected_position()
-            self._log(f"Selected {next_name}; starting its farming run")
 
     def _open_world_map_directly(self) -> tuple[Path, ScreenDetection]:
         """Enter the world map only from a recognized city view."""
@@ -794,12 +794,9 @@ class FarmingController:
                 change_timeout=self._budget(_CITY_TO_MAP_TIMEOUT),
             )
             if changed is not None and changed[1].state is ScreenState.WORLD_MAP:
-                self._log("World map confirmed")
                 return changed
             self.game.wait(_ACTION_RETRY_DELAY)
             screenshot, detection = self._read_screen()
-            if detection.state is ScreenState.WORLD_MAP:
-                self._log("World map confirmed")
         return screenshot, detection
 
     def _should_claim_daily_rewards(self) -> bool:
@@ -820,14 +817,14 @@ class FarmingController:
         if daily_rewards_enabled(self.daily_rewards_flag_path):
             if not self._daily_rewards_enabled_before:
                 self._log(
-                    "Daily rewards switched on; they will be claimed from the "
+                    "[Rewards] Daily rewards switched on; they will be claimed from the "
                     "next account"
                 )
                 self._daily_rewards_enabled_before = True
             return True
 
         if self._daily_rewards_enabled_before:
-            self._log("Daily rewards switched off; skipping the claim")
+            self._log("[Rewards] Daily rewards switched off; skipping the claim")
             self._daily_rewards_enabled_before = False
         return False
 
@@ -840,7 +837,7 @@ class FarmingController:
         try:
             remember_farmed_node(account_name, coordinates)
         except (OSError, ValueError) as exc:
-            self._log(f"Could not save recent node {coordinates}: {exc}")
+            self._log(f"[Warning] Could not save recent node {coordinates}: {exc}")
             report_failure(self.game, "farm progress", reason=str(exc), log=self._log)
 
     def _node_history_account(self) -> str | None:
@@ -876,11 +873,6 @@ class FarmingController:
                     "operations": snapshot,
                 })
                 self._save_session_summary(status="running")
-                details = ", ".join(
-                    f"{name} {sample['total_ms'] / 1000:.2f}s/{sample['calls']} calls"
-                    for name, sample in snapshot.items()
-                )
-                self._log(f"Account timing: {elapsed:.2f}s; {details or 'no measured operations'}")
                 self._invalidate_observations()
 
     def _invalidate_observations(self) -> None:
@@ -897,10 +889,7 @@ class FarmingController:
         self._transition(FarmState.DETECT_ACCOUNT)
         claimer = None
         if self._should_claim_daily_rewards():
-            self._transition(
-                FarmState.CLAIM_DAILY_REWARD,
-                "Claiming daily VIP and campaign rewards",
-            )
+            self._transition(FarmState.CLAIM_DAILY_REWARD)
             from rok_automation.automation.daily_reward import DailyRewardClaimer
 
             claimer = DailyRewardClaimer(
@@ -1047,7 +1036,7 @@ class FarmingController:
             if chosen is not None:
                 self.context.preferred_resource = chosen
                 self._log(
-                    f"No resource keyword in {self.context.account_name!r}; "
+                    f"[Farm] No resource keyword in {self.context.account_name!r}; "
                     f"selected {chosen.value} — lowest top-bar stockpile "
                     f"({format_resource_amount(stockpiles[chosen] or 0)})"
                 )
@@ -1056,7 +1045,7 @@ class FarmingController:
                     self.rng
                 )
                 self._log(
-                    f"No resource keyword in {self.context.account_name!r} "
+                    f"[Farm] No resource keyword in {self.context.account_name!r} "
                     "and the top-bar stockpiles were unreadable; randomly "
                     f"selected {self.context.preferred_resource.value} "
                     "(Gold weighted higher)"
@@ -1116,18 +1105,18 @@ class FarmingController:
         )
 
         self._log(
-            f"Account: {self.context.account_name}; preferred resource: "
+            f"[Account] {self.context.account_name}; preferred resource: "
             f"{self.context.preferred_resource.value}"
         )
         self._log(
-            f"Armies already marching: {armies_out}/5; "
+            f"[Troops] Armies already marching: {armies_out}/5; "
             f"available slots: {5 - armies_out}"
         )
         if dispatch_limit == 0:
             self._run_enabled_city_tasks(post_farming=True)
             self._transition(
                 FarmState.COMPLETE,
-                "All 5 army slots are already in use; nothing to dispatch",
+                "[Troops] All 5 army slots are already in use; nothing to dispatch",
             )
             return self.context
 
@@ -1145,13 +1134,7 @@ class FarmingController:
         # there has arrived, when its route is no longer visible.
         history_account = self._node_history_account()
         if history_account:
-            recent_nodes = load_recent_farmed_nodes(history_account)
-            seen_resource_coordinates.update(recent_nodes)
-            if recent_nodes:
-                self._log(
-                    f"Remembering {len(recent_nodes)} resource node(s) this "
-                    "account farmed in the last 30 minutes"
-                )
+            seen_resource_coordinates.update(load_recent_farmed_nodes(history_account))
 
         for army_number in range(1, dispatch_limit + 1):
             total_army_number = armies_out + army_number
@@ -1168,13 +1151,9 @@ class FarmingController:
                 break
             elapsed = time.perf_counter() - started
             record_event("dispatch" if dispatched else "exhausted_search", elapsed)
-            self._log(
-                f"Army {total_army_number}/5 timing: {elapsed:.2f}s "
-                f"({'dispatched' if dispatched else 'no usable node'})"
-            )
             if not dispatched:
                 self._log(
-                    "No available resource location found for any supported "
+                    "[Search] No available resource location found for any supported "
                     "resource at levels 8–5",
                 )
                 break
@@ -1185,7 +1164,7 @@ class FarmingController:
         yield_str = f" (+{acc_total:,} resources)" if acc_total > 0 else ""
         self._transition(
             FarmState.COMPLETE,
-            f"Dispatched {self.context.armies_dispatched} new armies{yield_str}; "
+            f"[Troops] Dispatched {self.context.armies_dispatched} new armies{yield_str}; "
             f"started with {self.context.starting_armies_out}/5 already marching",
         )
         return self.context
@@ -1257,17 +1236,16 @@ class FarmingController:
 
         vip_shop = VipShopRunner(self.game, self.detector, log=self._log) if buy_vip else None
 
-        self._log("Returning to City View for city tasks")
         try:
             returned = DailyRewardClaimer(
-                self.game, self.detector, log=self._log,
+                self.game, self.detector, log=self._log, log_tag="City",
             ).ensure_city_view(max_attempts=3)
         except (OSError, RuntimeError, ValueError, cv2.error) as exc:
-            self._log(f"Could not return to City View; skipping city tasks: {exc}")
+            self._log(f"[City] Could not return to City View; skipping city tasks: {exc}")
             returned = False
         else:
             if not returned:
-                self._log("Could not reach City View; skipping city tasks")
+                self._log("[City] Could not reach City View; skipping city tasks")
         if not returned:
             if collect_resources:
                 report_failure(self.game, "city res", reason="City View unavailable", log=self._log)
@@ -1381,7 +1359,7 @@ class FarmingController:
             activities.append("collect resources")
         if forge_material:
             activities.append(f"forge {forge_material.title()}")
-        self._log("Checking city tasks: " + ", ".join(activities))
+        self._log("[City] Checking city tasks: " + ", ".join(activities))
         try:
             CityTaskRunner(
                 self.game,
@@ -1395,7 +1373,7 @@ class FarmingController:
                 on_needs_healing=on_needs_healing,
             )
         except (OSError, RuntimeError, ValueError) as exc:
-            self._log(f"City tasks skipped: {exc}")
+            self._log(f"[City] City tasks skipped: {exc}")
 
     def _farm_one_army(
         self,
@@ -1493,7 +1471,7 @@ class FarmingController:
                     continue
 
                 if state is ScreenState.WORLD_MAP:
-                    self._transition(FarmState.OPEN_SEARCH, "Opening resource search")
+                    self._transition(FarmState.OPEN_SEARCH)
                     pending_screen = self._press_and_wait(
                         screenshot,
                         screen,
@@ -1539,22 +1517,18 @@ class FarmingController:
                             target_list[target_index:] = remaining
                             chosen = remaining[0].resource
                             self._log(
-                                f"No usable {self.context.preferred_resource.value} node; "
+                                f"[Search] No usable {self.context.preferred_resource.value} node; "
                                 f"trying {chosen.value} next — lowest readable "
                                 f"available stockpile ({format_resource_amount(known[chosen])})"
                             )
                         else:
                             self._log(
-                                "No fallback stockpiles could be read; "
+                                "[Search] No fallback stockpiles could be read; "
                                 "trying remaining resources in random order"
                             )
                     target = target_list[target_index]
                     self.context.current_target = target
-                    self._transition(
-                        FarmState.SELECT_TARGET,
-                        f"Army {army_number}/5: selecting "
-                        f"{target.resource.value} Lv{target.level}",
-                    )
+                    self._transition(FarmState.SELECT_TARGET)
                     # Determine which resource tab is currently active on screen.
                     active_resource = screen.preferred_resource
                     if active_resource == target.resource:
@@ -1576,16 +1550,16 @@ class FarmingController:
                         initial_screenshot=screenshot,
                     )
 
-                    self._transition(
-                        FarmState.SEARCH_RESOURCE,
-                        f"Searching {target.resource.value} Lv{target.level}",
-                    )
+                    self._transition(FarmState.SEARCH_RESOURCE)
                     if search_screen.bounds is None:
                         raise FarmingError("Could not locate Search on the verified resource panel")
                     before_search = load_color_frame(before_search_path)
                     if before_search is None:
                         raise FarmingError("Could not read the pre-search screenshot")
-                    self._log(f"Clicking submit_button (match={search_screen.confidence:.3f})")
+                    self._log(
+                        f"[Search] Army {army_number}/5: searching for "
+                        f"{target.resource.value} Lv{target.level}"
+                    )
                     self.game.click(search_screen.bounds, before_search_path)
                     _result_path, result = self._wait_for_search_result(before_search)
                     self._transition(FarmState.PROCESS_RESULT)
@@ -1596,9 +1570,7 @@ class FarmingController:
                             target.level - 1,
                         )
                         self._log(
-                            f"No {target.resource.value} Lv{target.level} found; "
-                            f"remembering Lv{highest_candidate_level[target.resource]} "
-                            "as the highest level to try next"
+                            f"[Search] No {target.resource.value} Lv{target.level} node found"
                         )
                         target_index += 1
                         continue
@@ -1611,7 +1583,7 @@ class FarmingController:
                     and state in _DISPATCH_BUTTONS
                 ):
                     last_error = f"Unverified gather flow on the {state.value} screen"
-                    self._log(f"{last_error}; returning to resource search")
+                    self._log(f"[Troops] {last_error}; returning to resource search")
                     if state is ScreenState.RESOURCE_FOUND:
                         pending_screen = self._press_and_wait(
                             screenshot, screen, _NAVIGATION_TEMPLATES / "world_search_button.png",
@@ -1628,7 +1600,7 @@ class FarmingController:
                 if state is ScreenState.RESOURCE_FOUND:
                     target = current_target()
                     if pending_result is None:
-                        self._log("Resource panel is open; continuing from Thu thập")
+                        self._log("[Troops] Resource panel is open; continuing from Thu thập")
                     result = screen
                     pending_result = None
                     coordinates = result.resource_coordinates
@@ -1649,10 +1621,6 @@ class FarmingController:
                                 coordinates = retry.resource_coordinates
                         except OSError:
                             pass
-                    if coordinates is not None:
-                        self._log(
-                            f"Resource location: X:{coordinates[0]} Y:{coordinates[1]}"
-                        )
                     duplicate_coordinates = next(
                         (
                             prior
@@ -1671,30 +1639,22 @@ class FarmingController:
                         # has already been assigned there, even when its
                         # route is not visible in this particular frame.
                         skip_reason = (
-                            f"Already handled nearby resource at "
-                            f"X:{coordinates[0]} Y:{coordinates[1]} "
-                            f"(previously X:{duplicate_coordinates[0]} "
-                            f"Y:{duplicate_coordinates[1]})"
+                            f"Already handled a node near X:{coordinates[0]} Y:{coordinates[1]}"
                         )
                     elif result.green_route_detected:
                         if coordinates is not None:
                             seen_resource_coordinates.add(coordinates)
-                        skip_reason = (
-                            "Green incoming march route at this location "
-                            f"(confidence={result.green_route_confidence or 0.0:.3f})"
-                        )
+                        skip_reason = "A gathering march is already headed to this node"
                     if skip_reason is not None:
                         highest_candidate_level[target.resource] = min(
                             highest_candidate_level[target.resource],
                             target.level - 1,
                         )
                         self._log(
-                            f"{skip_reason}; skipping {target.resource.value} "
-                            f"Lv{target.level} and remembering a maximum level of "
-                            f"{highest_candidate_level[target.resource]}"
+                            f"[Search] {skip_reason}; skipping {target.resource.value} Lv{target.level}"
                         )
                         target_index += 1
-                        self._transition(FarmState.OPEN_SEARCH, "Opening resource search")
+                        self._transition(FarmState.OPEN_SEARCH)
                         fresh_path = self.game.screenshot()
                         pending_screen = self._press_and_wait(
                             fresh_path,
@@ -1719,7 +1679,7 @@ class FarmingController:
                     ScreenState.TROOP_COMPOSITION,
                 }:
                     self._log(
-                        f"On the {state.value} screen; continuing the gather flow"
+                        f"[Troops] On the {state.value} screen; continuing the gather flow"
                     )
                     if self._dispatch_army(current_target(), army_number):
                         return True
@@ -1737,7 +1697,7 @@ class FarmingController:
                 self._selected_resource = None
                 self._resource_levels.clear()
                 self._log(
-                    f"Step failed ({error}); checking which screen is showing "
+                    f"[Warning] Step failed ({error}); checking which screen is showing "
                     f"and continuing from there ({recoveries}/{_MAX_RECOVERY_ATTEMPTS})"
                 )
                 self.game.wait(_ACTION_RETRY_DELAY)
@@ -1778,7 +1738,7 @@ class FarmingController:
                 self._stockpile_cache = (time.monotonic(), dict(amounts))
             return amounts
         except RuntimeError as error:
-            self._log(f"Could not read the top-bar stockpiles: {error}")
+            self._log(f"[Warning] Could not read the top-bar stockpiles: {error}")
             return {}
 
     def _read_screen(self, *, initial_screenshot: Path | None = None) -> tuple[Path, ScreenDetection]:
@@ -1974,7 +1934,6 @@ class FarmingController:
                     return self._read_screen()
             button_name = "the fortress or map button" if opening_world else template_path.name
             raise FarmingError(f"Could not locate {button_name} on the {screen.state.value} screen")
-        self._log(f"Clicking {button_template.stem} (match={hit.confidence:.3f})")
         self.game.click(hit.bounds, screenshot)
         next_expected = (
             (ScreenState.RESOURCE_SEARCH,)
@@ -2018,9 +1977,6 @@ class FarmingController:
             increasing = current_level < desired_level
             control = slider.plus if increasing else slider.minus
             next_level = current_level + (1 if increasing else -1)
-            self._log(f"Changing search level {current_level} → {next_level}")
-            direction = "plus" if increasing else "minus"
-            self._log(f"Clicking level_{direction} (match={control.confidence:.3f})")
             self.game.click(control.bounds, screenshot)
             self.game.wait(_LEVEL_SETTLE_DELAY)
 
@@ -2102,10 +2058,7 @@ class FarmingController:
         misses and lands on another screen.
         """
 
-        self._transition(
-            FarmState.SEND_TROOPS,
-            f"Found {target.resource.value} Lv{target.level}; opening gather",
-        )
+        self._transition(FarmState.SEND_TROOPS)
         deadline = time.monotonic() + self._budget(_DISPATCH_TIMEOUT)
         clicks = {state: 0 for state in _DISPATCH_BUTTONS}
         marched = False
@@ -2186,7 +2139,7 @@ class FarmingController:
                         else "unreadable; duplicate check unavailable"
                     )
                     self._log(
-                        f"Army {army_number}/5 dispatched to "
+                        f"[Troops] Army {army_number}/5 dispatched to "
                         f"{target.resource.value} Lv{target.level} "
                         f"(+{node_yield:,} resources); node coordinates: {location}"
                     )
@@ -2203,7 +2156,7 @@ class FarmingController:
                             else "Thu thập"
                         )
                         self._log(
-                            f"Gather flow failed: expected the {expected} screen "
+                            f"[Troops] Gather flow failed: expected the {expected} screen "
                             f"but landed on {state.value}; continuing from {state.value}"
                         )
                         return False
@@ -2219,7 +2172,7 @@ class FarmingController:
                 and state is not ScreenState.RESOURCE_FOUND
                 and not clicks[ScreenState.RESOURCE_FOUND]
             ):
-                self._log("The verified gather result was replaced before opening it; restarting search")
+                self._log("[Troops] The verified gather result was replaced before opening it; restarting search")
                 return False
             clicks[state] += 1
             template_name = _DISPATCH_BUTTONS[state]
@@ -2229,12 +2182,9 @@ class FarmingController:
                     f"{_MAX_ACTION_ATTEMPTS} clicks"
                 )
             if state is ScreenState.TROOP_COMPOSITION and not marched:
-                self._transition(FarmState.VERIFY_GATHERING, "Checking the march screen")
-            retry_note = f" (retry {clicks[state] - 1})" if clicks[state] > 1 else ""
-            self._log(
-                f"Clicking {template_name} (match={detection.confidence:.3f})"
-                f"{retry_note}"
-            )
+                self._transition(FarmState.VERIFY_GATHERING)
+            if clicks[state] > 1:
+                self._log(f"[Troops] Retrying {template_name} (attempt {clicks[state]})")
             self.game.click(detection.bounds, screenshot)
             if state is ScreenState.TROOP_COMPOSITION:
                 marched = True
@@ -2349,7 +2299,6 @@ class FarmingController:
             )
             if hit is not None:
                 last_state = expected_state
-                self._log(f"Clicking {template_path.stem} (match={hit.confidence:.3f})")
                 self.game.click(hit.bounds, screenshot)
                 return screenshot
 
@@ -2530,7 +2479,8 @@ class FarmingController:
 
     def _transition(self, state: FarmState, message: str | None = None) -> None:
         self.context.current_state = state
-        self._log(message or f"State: {state.value}")
+        if message is not None:
+            self._log(message)
 
     def _save_gathering_history(self, resource: Resource, amount: int) -> None:
         emulator = getattr(self.game, "emulator", None)
@@ -2579,7 +2529,7 @@ class FarmingController:
                 )
             write_json(self.session_summary_path, data)
         except (OSError, ValueError) as exc:
-            self._log(f"Could not save the session summary: {exc}")
+            self._log(f"[Warning] Could not save the session summary: {exc}")
             report_failure(self.game, "run summary", reason=str(exc), log=self._log)
 
     def _log_resource_summary(
@@ -2611,9 +2561,7 @@ class FarmingController:
             else "TOTAL RESOURCES FARMED THIS RUN"
         )
 
-        self._log("=" * 62)
         self._log(header_title)
-        self._log("=" * 62)
         for resource in (Resource.FOOD, Resource.WOOD, Resource.STONE, Resource.GOLD):
             amount = totals[resource]
             armies = army_counts[resource]
@@ -2622,7 +2570,6 @@ class FarmingController:
                 f"  • {resource_labels[resource]:<14}: {formatted:<18} "
                 f"across {armies} arm{'y' if armies == 1 else 'ies'}"
             )
-        self._log("-" * 62)
         self._log(
             f"  GRAND TOTAL    : {format_resource_amount(grand_total)} "
             f"gathered across {len(self.session_targets)} armies"
@@ -2641,21 +2588,6 @@ class FarmingController:
             )
         if not self.session_targets:
             self._log("  No new gathering marches were confirmed. Totals count marches confirmed during this run.")
-        self._log("=" * 62)
 
-    def _log(self, message: str) -> None:
-        lower = message.lower()
-        tag = "Farm"
-        if "timing:" in lower:
-            tag = "Timing"
-        elif any(word in lower for word in ("failed", "could not", "timed out")):
-            tag = "Warning"
-        elif any(word in lower for word in ("search", "resource location", "node", "selecting")):
-            tag = "Search"
-        elif any(word in lower for word in ("army", "troop", "march", "gather")):
-            tag = "Troops"
-        elif "gmail" in lower:
-            tag = "Gmail"
-        elif "account" in lower:
-            tag = "Account"
+    def _log(self, message: str, tag: str = "Farm") -> None:
         self.log(format_log(message, tag))

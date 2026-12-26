@@ -32,7 +32,8 @@ class SearchRetryTests(unittest.TestCase):
         game = MagicMock(timing=TimingConfig())
         game.screenshot.return_value = screenshot
         detector = ScreenDetector()
-        controller = FarmingController(game, detector=detector, log=lambda _: None)
+        logs = []
+        controller = FarmingController(game, detector=detector, log=logs.append)
         controller.context.preferred_resource = Resource.GOLD
 
         _, opened = controller._wait_for_dispatch_change(
@@ -62,6 +63,7 @@ class SearchRetryTests(unittest.TestCase):
         x, y, width, height = game.click.call_args_list[0].args[0]
         self.assertTrue(970 < x + width / 2 < 1075 and 585 < y + height / 2 < 690)
         self.assertEqual(game.click.call_args_list[1].args, (gold.bounds, screenshot))
+        self.assertEqual(logs, ["[Search] Army 1/5: searching for Gold Lv8"])
 
     def run_wait(self, *, capture_latency=0.021, map_changed=True, result_at=None, menu_visible=True):
         game, detector = MagicMock(), MagicMock()

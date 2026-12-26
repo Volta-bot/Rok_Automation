@@ -16,6 +16,8 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(format_log("[City Tasks] Collecting wood", "Farm"), "[City] Collecting wood")
         self.assertEqual(format_log("[ERROR] Missing frame"), "[Error] Missing frame")
         self.assertEqual(format_log("[Gmail] Signed in", "Farm"), "[Gmail] Signed in")
+        self.assertEqual(format_log("[Event Pumpkin] Tapped marker", "Farm"), "[Event Pumpkin] Tapped marker")
+        self.assertEqual(format_log("[Troop Healing] Troops need healing", "Farm"), "[Troop Healing] Troops need healing")
         self.assertEqual(format_log("[GMAIL_PROGRESS_UPDATED]"), "[GMAIL_PROGRESS_UPDATED]")
         self.assertEqual(format_log(WORKER_READY), WORKER_READY)
         self.assertEqual(split_log("[AC:U] Vàng8", "Account"), ("Account", "[AC:U] Vàng8"))

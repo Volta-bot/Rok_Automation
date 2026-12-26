@@ -628,7 +628,7 @@ class GmailSwitcher:
         self.signed_in_accounts = signed_in_accounts
         # Reuse the RoK menu-chain detection (portrait → Cài đặt → settings)
         # and the game-load wait from the character switcher.
-        self.rok_menus = AccountSwitcher(game, detector, log=log)
+        self.rok_menus = AccountSwitcher(game, detector, log=log, log_tag="Gmail")
 
     # ------------------------------------------------------------------ #
     # Public entry point
@@ -699,7 +699,7 @@ class GmailSwitcher:
             lilith = self._read_lilith_screen(frame)
 
             if lilith is None:
-                state, bounds, score = self.rok_menus._detect_menu_state(
+                state, bounds, _ = self.rok_menus._detect_menu_state(
                     screenshot,
                     frame,
                 )
@@ -731,19 +731,15 @@ class GmailSwitcher:
                         self._log("Could not find 'Tài khoản' in settings yet; retrying")
                         self.game.wait(_ACTION_RETRY_DELAY)
                         continue
-                    self._log(
-                        "Clicking 'Tài khoản' in settings"
-                        + self._retry_note(clicks["account"])
-                    )
+                    if clicks["account"] > 1:
+                        self._log("Retrying 'Tài khoản' in settings" + self._retry_note(clicks["account"]))
                     self.game.click(account_bounds, screenshot)
                     self._wait_for_state_change("settings_menu")
                     continue
                 if state == "governor_profile" and bounds is not None:
                     self._bump(clicks, "settings", "Cài đặt button")
-                    self._log(
-                        f"Clicking settings button (match={score:.3f})"
-                        + self._retry_note(clicks["settings"])
-                    )
+                    if clicks["settings"] > 1:
+                        self._log("Retrying settings" + self._retry_note(clicks["settings"]))
                     self.game.click(bounds, screenshot)
                     self._wait_for_state_change("governor_profile")
                     continue
@@ -1170,7 +1166,6 @@ class GmailSwitcher:
         extra_clicks = 0
         # RoK can briefly expose stale settings/character menus while the
         # account switch is loading. Let the transition settle before detection.
-        self._log("Waiting 3 seconds for Gmail switch to settle before checking the screen")
         self.game.wait(_LOGIN_SETTLE_DELAY)
         for _scan in screen_scan_attempts(deadline, clock=time.monotonic):
             screenshot, frame = self._capture()
@@ -1296,7 +1291,8 @@ class GmailSwitcher:
 
             if key is not None and bounds is not None:
                 self._bump(clicks, key, f"{key} close button")
-                self._log(f"Closing {key.replace('_', ' ')}")
+                if clicks[key] > 1:
+                    self._log(f"Retrying close on {key.replace('_', ' ')}" + self._retry_note(clicks[key]))
                 self.game.click(bounds, screenshot)
             self.game.wait(0.6)
             screenshot, frame = self._capture()
