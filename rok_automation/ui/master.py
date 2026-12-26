@@ -113,14 +113,14 @@ class MasterController:
         instances = ttk.Frame(self.workspace, style="Card.TFrame", padding=12)
         add_workspace_tab(
             self.workspace, instances, text="Instances",
-            image=icon_image(self.workspace, "instances", Colors.ACCENT_PURPLE),
+            image=icon_image(self.workspace, "instances", Colors.ACCENT_TEAL),
         )
         round_corners(instances, round(10 * self.display_scale))
         self._build_instances(instances)
         self.options_view = ttk.Frame(self.workspace, style="Card.TFrame")
         add_workspace_tab(
             self.workspace, self.options_view, text="Launch Options",
-            image=icon_image(self.workspace, "options", Colors.ACCENT_PURPLE),
+            image=icon_image(self.workspace, "options", Colors.ACCENT_TEAL),
         )
         round_corners(self.options_view, round(10 * self.display_scale))
         self._build_options(self.options_view)
@@ -131,7 +131,7 @@ class MasterController:
         header.pack(fill=tk.X)
         ttk.Label(header, text="MuMu instances", style="CardTitle.TLabel").pack(side=tk.LEFT)
         self.refresh_button = ttk.Button(header, text="Refresh", style="Workspace.TButton", command=self.refresh)
-        set_button_icon(self.refresh_button, "refresh", Colors.ACCENT_PURPLE, Colors.TEXT_MUTED)
+        set_button_icon(self.refresh_button, "refresh", Colors.ACCENT_TEAL, Colors.TEXT_MUTED)
         self.refresh_button.pack(side=tk.RIGHT)
 
         body = ttk.Frame(instances, style="Card.TFrame")

@@ -350,7 +350,6 @@ class TestROKAutomationApp(unittest.TestCase):
         controls._refresh_choices()
         controls.selector.current(0)
         controls.selector.event_generate("<<ComboboxSelected>>")
-        app._toggle_signed_in_accounts()
         width, height = self.root.minsize()
         self.root.geometry(f"{width}x{height}")
         self.root.deiconify()
@@ -992,6 +991,27 @@ class TestROKAutomationApp(unittest.TestCase):
                 wait_for_total("20")
                 self.assertIn("History since", dashboard.details.cget("text"))
 
+    def test_signed_in_accounts_expand_below_live_log(self) -> None:
+        app = self.app
+        width, height = self.root.minsize()
+        self.root.geometry(f"{width}x{height}")
+        self.root.deiconify()
+        self.root.update_idletasks()
+        self.assertFalse(app.btn_toggle_accounts.winfo_viewable())
+
+        app.workspace.select(app.live_log_view)
+        self.root.update_idletasks()
+        self.assertTrue(app.btn_toggle_accounts.winfo_viewable())
+        self.assertFalse(app.signed_in_accounts_details.winfo_viewable())
+        app.btn_toggle_accounts.invoke()
+        self.root.update_idletasks()
+
+        self.assertTrue(app.txt_console.winfo_viewable())
+        log_bottom = app.txt_console.winfo_rooty() + app.txt_console.winfo_height()
+        self.assertGreaterEqual(app.btn_toggle_accounts.winfo_rooty(), log_bottom)
+        self.assertTrue(app.signed_in_accounts_canvas.winfo_viewable())
+        self.assertTrue(app.btn_reset_gmail_progress.winfo_viewable())
+
     def test_reset_gmail_progress_button_stays_at_right_edge(self) -> None:
         button = self.app.btn_reset_gmail_progress
         self.assertEqual(button.pack_info()["side"], "right")
@@ -1309,7 +1329,7 @@ class TestPauseButton(unittest.TestCase):
             f"{[w.winfo_width() for w in buttons]}",
         )
         self.assertTrue(self.app.btn_start.cget("style").endswith(".Start.TButton"))
-        self.assertEqual(self.app.btn_pause.cget("style"), "Workspace.TButton")
+        self.assertEqual(self.app.btn_pause.cget("style"), "Pause.TButton")
         self.assertEqual(self.app.btn_stop.cget("style"), "Stop.TButton")
         # The order must read START, PAUSE, STOP from left to right.
         columns = [int(w.grid_info()["column"]) for w in buttons]

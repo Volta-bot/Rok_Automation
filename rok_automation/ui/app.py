@@ -564,12 +564,18 @@ class ROKAutomationApp:
             "Dark.TCheckbutton",
             background=ModernColors.BG_CARD,
             foreground=ModernColors.TEXT_PRIMARY,
+            indicatorbackground=ModernColors.BG_DARK,
+            upperbordercolor=ModernColors.TEXT_MUTED,
+            lowerbordercolor=ModernColors.TEXT_MUTED,
+            focuscolor=ModernColors.ACCENT_TEAL,
             font=BODY_FONT,
         )
         style.map(
             "Dark.TCheckbutton",
             background=[("active", ModernColors.BG_CARD)],
             foreground=[("active", ModernColors.TEXT_PRIMARY)],
+            indicatorbackground=[("selected", ModernColors.ACCENT_TEAL)],
+            indicatorforeground=[("selected", ModernColors.ACTION_TEXT)],
         )
 
         # Combobox styles (the emulator picker)
@@ -589,7 +595,7 @@ class ROKAutomationApp:
             fieldbackground=[("readonly", ModernColors.BG_CARD_LIGHT)],
             background=[("readonly", ModernColors.BG_CARD_LIGHT)],
             foreground=[("readonly", ModernColors.TEXT_PRIMARY)],
-            bordercolor=[("focus", ModernColors.ACCENT_PURPLE)],
+            bordercolor=[("focus", ModernColors.ACCENT_TEAL)],
         )
         style.configure(
             "Preset.Dark.TCombobox", padding=("5p", 0), arrowsize="9p",
@@ -601,7 +607,7 @@ class ROKAutomationApp:
             selectforeground=ModernColors.TEXT_PRIMARY, bordercolor=ModernColors.BG_BORDER,
             lightcolor=ModernColors.BG_DARK, darkcolor=ModernColors.BG_DARK, padding=(8, 5),
         )
-        style.map("Dark.TEntry", bordercolor=[("focus", ModernColors.ACCENT_PURPLE)])
+        style.map("Dark.TEntry", bordercolor=[("focus", ModernColors.ACCENT_TEAL)])
 
     def _rounded_panel(self, parent: tk.Widget, **options: Any) -> tk.Frame:
         panel = tk.Frame(parent, **options)
@@ -632,13 +638,16 @@ class ROKAutomationApp:
         self.live_log_view = ttk.Frame(self.workspace, style="Dark.TFrame", padding=(0, 6, 0, 0))
         add_workspace_tab(
             self.workspace, self.live_log_view, text="Live Log",
-            image=icon_image(self.workspace, "log", ModernColors.ACCENT_PURPLE),
+            image=icon_image(self.workspace, "log", ModernColors.ACCENT_TEAL),
         )
-        self._build_console(self.live_log_view)
+        log = ttk.Frame(self.live_log_view, style="Dark.TFrame")
+        self._build_console(log)
+        self._build_signed_in_accounts_panel(self.live_log_view)
+        log.pack(fill=tk.BOTH, expand=True)
         self.options_view = ttk.Frame(self.workspace, style="Card.TFrame")
         add_workspace_tab(
             self.workspace, self.options_view, text="Automation Options",
-            image=icon_image(self.workspace, "options", ModernColors.ACCENT_PURPLE),
+            image=icon_image(self.workspace, "options", ModernColors.ACCENT_TEAL),
         )
         round_corners(self.options_view, round(10 * self.display_scale))
         self._build_options_view(self.options_view)
@@ -848,15 +857,15 @@ class ROKAutomationApp:
         set_button_icon(self.btn_start, "play", ModernColors.ACTION_TEXT, ModernColors.TEXT_MUTED)
         self.btn_start.grid(row=0, column=0, sticky="ew", padx=(0, 8))
         self.btn_pause = ttk.Button(
-            btn_box, text="Pause", style="Workspace.TButton", state=tk.DISABLED, command=self.toggle_pause,
+            btn_box, text="Pause", style="Pause.TButton", state=tk.DISABLED, command=self.toggle_pause,
         )
         self.btn_pause.grid(row=0, column=1, sticky="ew", padx=(0, 8))
-        set_button_icon(self.btn_pause, "pause", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
+        set_button_icon(self.btn_pause, "pause", ModernColors.ACTION_TEXT, ModernColors.TEXT_MUTED)
         self.btn_stop = ttk.Button(
             btn_box, text="Stop", style="Stop.TButton", state=tk.DISABLED, command=self.stop_automation,
         )
         self.btn_stop.grid(row=0, column=2, sticky="ew", padx=(0, 8))
-        set_button_icon(self.btn_stop, "stop", ModernColors.ACCENT_RED, ModernColors.TEXT_MUTED)
+        set_button_icon(self.btn_stop, "stop", ModernColors.ACTION_TEXT, ModernColors.TEXT_MUTED)
 
     def _build_farming_options(self, parent: tk.Widget) -> None:
         ttk.Label(parent, text="Core Farming Options", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 8))
@@ -953,8 +962,6 @@ class ROKAutomationApp:
         ).pack(side=tk.LEFT)
         build_resource_override_dropdown(row, self.opt_override_resource_choice).pack(side=tk.LEFT, padx=(4, 0))
 
-        self._build_signed_in_accounts_panel(parent)
-
     def request_account_skip(self, kind: str) -> None:
         if not self._is_running:
             cmd = [*worker_command(),
@@ -993,7 +1000,7 @@ class ROKAutomationApp:
             padx=8,
             pady=7,
         )
-        panel.pack(fill=tk.X, pady=(8, 6))
+        panel.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
 
         self.btn_toggle_accounts = self._rounded_button(
             panel,
@@ -1021,6 +1028,8 @@ class ROKAutomationApp:
             font=BODY_FONT,
             bg=ModernColors.BG_DARK,
             fg=ModernColors.TEXT_PRIMARY,
+            disabledbackground=ModernColors.BG_CARD,
+            disabledforeground=ModernColors.TEXT_MUTED,
             insertbackground=ModernColors.TEXT_PRIMARY,
             relief=tk.FLAT,
             highlightthickness=1,
@@ -1068,16 +1077,18 @@ class ROKAutomationApp:
 
         list_box = tk.Frame(self.signed_in_accounts_details, bg=ModernColors.BG_CARD_LIGHT)
         list_box.pack(fill=tk.X)
+        max_list_height = round(112 * self.display_scale)
         self.signed_in_accounts_canvas = tk.Canvas(
             list_box,
-            height=112,
+            height=max_list_height,
             bg=ModernColors.BG_CARD_LIGHT,
             highlightthickness=0,
             bd=0,
         )
-        scrollbar = tk.Scrollbar(
+        scrollbar = ttk.Scrollbar(
             list_box,
             orient=tk.VERTICAL,
+            style="Workspace.Vertical.TScrollbar",
             command=self.signed_in_accounts_canvas.yview,
         )
         self.signed_in_accounts_canvas.configure(yscrollcommand=scrollbar.set)
@@ -1088,6 +1099,14 @@ class ROKAutomationApp:
             bg=ModernColors.BG_CARD_LIGHT,
         )
         embed_scrollable_content(self.signed_in_accounts_canvas, self.signed_in_accounts_rows)
+
+        def fit_account_list(event: tk.Event) -> None:
+            # Leave most of the tab available for live output at shorter window heights.
+            height = max(1, min(max_list_height, event.height // 4))
+            if self.signed_in_accounts_canvas.winfo_reqheight() != height:
+                self.signed_in_accounts_canvas.configure(height=height)
+
+        parent.bind("<Configure>", fit_account_list, add=True)
         for widget in (list_box, self.signed_in_accounts_canvas, self.signed_in_accounts_rows, scrollbar):
             self._bind_account_scroll(widget)
         self.refresh_signed_in_accounts()
@@ -1508,7 +1527,7 @@ class ROKAutomationApp:
             bd=0,
             highlightthickness=1,
             highlightbackground=ModernColors.BG_CONSOLE,
-            highlightcolor=ModernColors.ACCENT_PURPLE,
+            highlightcolor=ModernColors.ACCENT_TEAL,
             relief=tk.FLAT,
         )
         self.txt_console.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -2297,7 +2316,7 @@ class ROKAutomationApp:
                 text="● Running...", fg=ModernColors.ACCENT_GREEN
             )
             self.btn_pause.config(text="Pause")
-            set_button_icon(self.btn_pause, "pause", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
+            set_button_icon(self.btn_pause, "pause", ModernColors.ACTION_TEXT, ModernColors.TEXT_MUTED)
         else:
             set_paused(self._state_path("pause.flag"))
             self._is_paused = True
@@ -2306,7 +2325,7 @@ class ROKAutomationApp:
                 text="● Paused", fg=ModernColors.ACCENT_AMBER
             )
             self.btn_pause.config(text="Resume")
-            set_button_icon(self.btn_pause, "play", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
+            set_button_icon(self.btn_pause, "play", ModernColors.ACTION_TEXT, ModernColors.TEXT_MUTED)
 
     def stop_automation(self) -> None:
         """Stop the running automation process and show the resources farmed."""
@@ -2513,7 +2532,7 @@ class ROKAutomationApp:
             # Reset the pause button so the next run starts unpaused.
             self._is_paused = False
             self.btn_pause.config(text="Pause")
-            set_button_icon(self.btn_pause, "pause", ModernColors.ACCENT_PURPLE, ModernColors.TEXT_MUTED)
+            set_button_icon(self.btn_pause, "pause", ModernColors.ACTION_TEXT, ModernColors.TEXT_MUTED)
             self.lbl_run_state.config(text="● Idle", fg=ModernColors.TEXT_MUTED)
             self.console_line_count.config(text="(Ready)", fg=ModernColors.TEXT_MUTED)
         self.refresh_signed_in_accounts()

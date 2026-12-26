@@ -127,7 +127,8 @@ HELP_TOPICS = (
         (
             (
                 "Signed-in accounts",
-                "Expand the panel to see the selected instance's saved Gmail list. Enter an address "
+                "In Live Log, expand Signed-in accounts below the log to see the selected instance's "
+                "saved Gmail list. Enter an address "
                 "and click Add or press Enter. Added accounts show as unknown until verified in-game. "
                 "Rotation can also learn accounts it encounters. Remove deletes the saved entry "
                 "from this list while leaving the Android sign-in intact.",

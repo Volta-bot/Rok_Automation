@@ -70,11 +70,11 @@ class ResourceDashboard(tk.Frame):
         metrics.columnconfigure(tuple(range(5)), weight=1, uniform="resource")
         self.amounts: dict[Resource | None, tk.Label] = {}
         tiles = (
-            (None, "totals", "#321947", colors.ACCENT_PINK),
-            (Resource.FOOD, "food", "#172b23", "#8af6b4"),
-            (Resource.WOOD, "wood", "#2f201e", "#ffbc92"),
-            (Resource.STONE, "stone", "#251b38", "#dac4ff"),
-            (Resource.GOLD, "gold", "#302414", "#ffda80"),
+            (None, "totals", "#1a353b", colors.ACCENT_TEAL),
+            (Resource.FOOD, "food", "#192d27", "#92e1b5"),
+            (Resource.WOOD, "wood", "#302822", "#edba94"),
+            (Resource.STONE, "stone", "#252e38", "#c4d4e3"),
+            (Resource.GOLD, "gold", "#312b1c", "#f3d182"),
         )
         for column, (resource, icon, background, foreground) in enumerate(tiles):
             tile = tk.Frame(metrics, bg=background, padx=round(8 * scale), pady=round(6 * scale))

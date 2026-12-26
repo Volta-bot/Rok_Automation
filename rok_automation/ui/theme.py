@@ -21,35 +21,40 @@ _WHEEL_EVENTS = ("<MouseWheel>", "<Button-4>", "<Button-5>")
 class ModernColors:
     """Dark palette theme colors for the UI."""
 
-    BG_DARK = "#0b0812"
-    BG_CARD = "#15101f"
-    BG_CARD_LIGHT = "#251a33"
-    BG_BORDER = "#483354"
-    BG_CONSOLE = "#0d0915"
-    BG_FOCUS = "#532a70"
+    BG_DARK = "#0c1015"
+    BG_CARD = "#151b23"
+    BG_CARD_LIGHT = "#222c37"
+    BG_BORDER = "#3b4958"
+    BG_CONSOLE = "#0f151d"
+    BG_FOCUS = "#24495a"
 
-    TEXT_PRIMARY = "#faf6ff"
-    TEXT_SECONDARY = "#d2c5e0"
-    TEXT_MUTED = "#b0a0c0"
+    TEXT_PRIMARY = "#f2f6fa"
+    TEXT_SECONDARY = "#c6d2de"
+    TEXT_MUTED = "#a8b5c4"
 
     ACCENT_GREEN = "#77efb2"
     ACCENT_RED = "#ffa2b2"
-    ACCENT_BLUE = "#76aaff"
-    ACCENT_BLUE_HOVER = "#a2c3ff"
+    ACCENT_BLUE = "#79b9fb"
+    ACCENT_BLUE_HOVER = "#a3d0ff"
     ACCENT_AMBER = "#ffd27d"
-    ACCENT_PURPLE = "#dfaaff"
-    ACCENT_PINK = "#ff83c3"
+    ACCENT_TEAL = "#74dec9"
 
-    FADE_VIOLET = "#b470ff"
-    FADE_PINK = "#ff58af"
-    FADE_VIOLET_HOVER = "#ca8aff"
-    FADE_PINK_HOVER = "#ff83c4"
-    HEADER_VIOLET = "#ad58ff"
-    HEADER_PINK = "#ff4ea7"
-    ACTION_TEXT = "#12081c"
-    BG_SUCCESS = "#152b22"
-    BG_DANGER = "#331b27"
-    BG_DANGER_HOVER = "#502739"
+    START_BLUE = "#72b9fb"
+    START_TEAL = "#56ddbd"
+    START_BLUE_HOVER = "#98ceff"
+    START_TEAL_HOVER = "#86ebd2"
+    HEADER_BLUE = "#548ec3"
+    HEADER_TEAL = "#4aa994"
+    ACTION_TEXT = "#0d151d"
+    BG_SUCCESS = "#152d27"
+    BG_DANGER = "#381f25"
+    BG_WARNING = "#382d19"
+    PAUSE_FILL = "#ffd34e"
+    PAUSE_HOVER = "#ffe27c"
+    PAUSE_FOCUS = "#ffba32"
+    STOP_FILL = "#ff5364"
+    STOP_HOVER = "#ff7483"
+    STOP_FOCUS = "#ff8e99"
 
     # Console syntax coloring
     LOG_NORMAL = "#e5e7eb"
@@ -58,7 +63,7 @@ class ModernColors:
     LOG_WARNING = "#fbbf24"
     LOG_INFO = "#60a5fa"
     LOG_TIMESTAMP = TEXT_MUTED
-    LOG_PLANNED = "#c084fc"
+    LOG_PLANNED = "#8dd5dc"
 
 
 def _fill_gradient(image: tk.PhotoImage, width: int, height: int, left: str, right: str) -> None:
@@ -88,7 +93,7 @@ def add_header_accent(parent: tk.Misc) -> None:
     def resize(event: tk.Event) -> None:
         nonlocal image
         if image is None or image.width() != event.width:
-            image = _gradient(strip, event.width, event.height, colors.HEADER_VIOLET, colors.HEADER_PINK)
+            image = _gradient(strip, event.width, event.height, colors.HEADER_BLUE, colors.HEADER_TEAL)
             strip.itemconfigure(item, image=image)
 
     strip.bind("<Configure>", resize)
@@ -102,8 +107,8 @@ def style_primary_button(button: ttk.Button, radius: int) -> None:
     element = f"{identifier}.fade"
     style_name = f"{identifier}.Start.TButton"
     fades = (
-        (colors.FADE_VIOLET, colors.FADE_PINK),
-        (colors.FADE_VIOLET_HOVER, colors.FADE_PINK_HOVER),
+        (colors.START_BLUE, colors.START_TEAL),
+        (colors.START_BLUE_HOVER, colors.START_TEAL_HOVER),
         (colors.BG_CARD_LIGHT, colors.BG_CARD_LIGHT),
     )
     images = [_gradient(button, 1, 1, *fade) for fade in fades]
@@ -261,13 +266,14 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
     style.map(
         "Workspace.TNotebook.Tab",
         background=[("selected", "focus", colors.BG_FOCUS), ("selected", colors.BG_CARD_LIGHT), ("active", colors.BG_CARD)],
-        foreground=[("selected", colors.ACCENT_PURPLE)],
+        foreground=[("selected", colors.ACCENT_TEAL)],
         lightcolor=[("selected", "focus", colors.BG_FOCUS), ("selected", colors.BG_CARD_LIGHT), ("!selected", colors.BG_DARK)],
         padding=[("selected", (13, 7))],
     )
     style.configure("Workspace.TButton", foreground=colors.TEXT_PRIMARY, font=BODY_FONT, padding=(10, 4))
-    style.configure("Stop.TButton", foreground=colors.ACCENT_RED, font=BODY_FONT, padding=(10, 4))
-    for name in ("Workspace.TButton", "Stop.TButton"):
+    for name in ("Pause.TButton", "Stop.TButton"):
+        style.configure(name, foreground=colors.ACTION_TEXT, font=BODY_FONT, padding=(10, 4))
+    for name in ("Workspace.TButton", "Pause.TButton", "Stop.TButton"):
         style.map(name, foreground=[("disabled", colors.TEXT_MUTED)])
     if "Workspace.trough" not in style.element_names():
         # Keep the images alive for all windows sharing the Tk interpreter.
@@ -282,18 +288,19 @@ def configure_workspace_styles(root: tk.Misc, style: ttk.Style) -> None:
             ("Workspace.thumb", {"sticky": "nswe", "expand": 1}),
         ]})])
         radius = 7
-        fills = {color: _rounded_button_fill(owner, color, radius) for color in (
-            colors.BG_CARD_LIGHT, colors.BG_BORDER, colors.BG_FOCUS, colors.BG_DANGER, colors.BG_DANGER_HOVER,
-        )}
+        button_colors = (
+            ("Workspace", colors.BG_CARD_LIGHT, colors.BG_BORDER, colors.BG_FOCUS, colors.BG_CARD_LIGHT),
+            ("Pause", colors.PAUSE_FILL, colors.PAUSE_HOVER, colors.PAUSE_FOCUS, colors.BG_WARNING),
+            ("Stop", colors.STOP_FILL, colors.STOP_HOVER, colors.STOP_FOCUS, colors.BG_DANGER),
+        )
+        surface_colors = {color for _, *palette in button_colors for color in palette}
+        fills = {color: _rounded_button_fill(owner, color, radius) for color in surface_colors}
         owner._rokauto_button_fills = fills
-        for name, normal, active in (
-            ("Workspace", colors.BG_CARD_LIGHT, colors.BG_BORDER),
-            ("Stop", colors.BG_DANGER, colors.BG_DANGER_HOVER),
-        ):
+        for name, normal, active, focus, disabled in button_colors:
             element = f"{name}.surface"
             style.element_create(
-                element, "image", fills[normal], ("disabled", fills[colors.BG_CARD_LIGHT]),
-                ("focus", fills[colors.BG_FOCUS]), ("active", fills[active]), border=radius, sticky="nsew",
+                element, "image", fills[normal], ("disabled", fills[disabled]),
+                ("focus", fills[focus]), ("active", fills[active]), border=radius, sticky="nsew",
             )
             style.layout(f"{name}.TButton", [(element, {"sticky": "nsew", "children": [
                 ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]}),

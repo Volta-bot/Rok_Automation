@@ -251,7 +251,7 @@ The Single Controller and Master Controller SHALL offer an initially unchecked C
 
 ### Requirement: Present a dedicated monitoring workspace
 
-The Single Controller SHALL use dark surfaces with bright violet-to-pink accents, rounded surfaces, labeled icons, and a persistent run toolbar. It SHALL open to Automation Options when launched directly and to Live Log when opened by Master. The interface SHALL convey status with readable text and support keyboard navigation between views and controls.
+The Single Controller SHALL use dark graphite surfaces with blue and teal accents, rounded surfaces, labeled icons, and a persistent run toolbar. The toolbar SHALL distinguish its enabled Pause and Stop actions with yellow and red fills respectively. It SHALL open to Automation Options when launched directly and to Live Log when opened by Master. The interface SHALL convey status with readable text and support keyboard navigation between views and controls.
 
 #### Scenario: The user opens the Single Controller directly
 
@@ -267,8 +267,13 @@ The Single Controller SHALL use dark surfaces with bright violet-to-pink accents
 #### Scenario: The user configures a run
 
 - **WHEN** the user opens Automation Options with the keyboard or mouse
-- **THEN** core options, additional routines, quick farming scopes, and signed-in account controls are available
+- **THEN** core options, additional routines, and quick farming scopes are available
 - **AND** switching views preserves option values, the live log, and any active run
+
+#### Scenario: The user checks signed-in accounts
+
+- **WHEN** the user opens Live Log
+- **THEN** a collapsible Signed-in accounts panel appears below the log and provides the selected instance's account list and progress controls
 
 ### Requirement: Show estimated farming totals for the selected instance
 
