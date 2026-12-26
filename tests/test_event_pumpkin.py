@@ -9,6 +9,7 @@ import numpy as np
 
 from rok_automation.automation.city_tasks import run_event_pumpkin
 from rok_automation.automation.controller import FarmingController
+from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME, set_error_png_enabled
 from rok_automation.game.flags import set_event_pumpkin
 from rok_automation.runtime import use_worker_state
@@ -27,7 +28,7 @@ class TestEventPumpkin(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"ROK_STATE_DIR": str(self.state)}))
         self.enterContext(use_worker_state(0))
         self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=self.root))
-        self.game = Mock()
+        self.game = Mock(instance=EmulatorInstance(0, "Test"))
         self.game.screenshot.return_value = _CITY
         self.detector = ScreenDetector()
         self.log = Mock()

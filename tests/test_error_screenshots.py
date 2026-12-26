@@ -102,9 +102,30 @@ class TestErrorScreenshots(unittest.TestCase):
         folder = self.root / "error" / "emulator-3" / self.folder_name
         self.assertEqual(len(list(folder.glob("vip shop - *.png"))), 1)
 
+    def test_failed_first_write_removes_the_empty_run_folder_and_can_retry(self):
+        set_error_png_enabled(True, self.flag)
+        folder = self.root / "error" / "mumu-0" / self.folder_name
+        with error_screenshot_run(self.started_at):
+            with patch("rok_automation.game.error_screenshots._write_unique", side_effect=OSError("disk full")):
+                self.assertIsNone(report_failure(None, "forge", instance="mumu-0", log=self.log))
+            self.assertFalse(folder.exists())
+
+            saved = report_failure(None, "forge", instance="mumu-0", log=self.log)
+            self.assertEqual(saved.parent, folder)
+            with patch("rok_automation.game.error_screenshots._write_unique", side_effect=OSError("disk full")):
+                self.assertIsNone(report_failure(None, "city res", instance="mumu-0", log=self.log))
+            self.assertEqual(list(folder.iterdir()), [saved])
+
+    def test_errors_without_an_instance_do_not_create_an_error_directory(self):
+        set_error_png_enabled(True, self.flag)
+        with error_screenshot_run(self.started_at):
+            self.assertIsNone(report_failure(None, "forge", log=self.log))
+            self.assertIsNone(report_failure(Mock(), "forge", log=self.log))
+        self.assertFalse((self.root / "error").exists())
+
     def test_core_errors_do_not_create_an_error_directory(self):
         set_error_png_enabled(True, self.flag)
-        errors = ErrorScreenshots(None, self.log)
+        errors = ErrorScreenshots(None, self.log, instance="mumu-0")
         for kind in ("alliance res", "connection", "farm", "march", "gmail", "rok switch", "ui"):
             with self.subTest(kind=kind):
                 self.assertIsNone(errors.save(kind))
@@ -157,19 +178,19 @@ class TestErrorScreenshots(unittest.TestCase):
         controller = Mock(_instance_index=0)
         controller.opt_error_png = options["opt_error_png"]
         with error_screenshot_run(self.started_at):
-            self.assertIsNone(report_failure(None, "forge", log=self.log))
+            self.assertIsNone(report_failure(None, "forge", instance="mumu-0", log=self.log))
             self.assertFalse((self.root / "error").exists())
 
             controller.opt_error_png.set(True)
             ROKAutomationApp._on_error_png_toggled(controller)
             self.assertTrue(self.flag.is_file())
-            saved = report_failure(None, "forge", log=self.log)
+            saved = report_failure(None, "forge", instance="mumu-0", log=self.log)
             self.assertTrue(saved.is_file())
 
             controller.opt_error_png.set(False)
             ROKAutomationApp._on_error_png_toggled(controller)
             self.assertFalse(self.flag.exists())
-            self.assertIsNone(report_failure(None, "city res", log=self.log))
+            self.assertIsNone(report_failure(None, "city res", instance="mumu-0", log=self.log))
             self.assertEqual(list(saved.parent.glob("*.png")), [saved])
 
     def test_error_png_preference_is_global_and_used_by_other_instances(self):

@@ -397,11 +397,13 @@ class TestVipShop(unittest.TestCase):
                 log.assert_any_call(f"[Error] Saved vip shop screenshot to {saved}")
 
     def test_screenshot_write_failure_does_not_block_shop_exit(self):
-        game = Mock()
+        game = Mock(instance=EmulatorInstance(3, "Test"))
         game.screenshot.return_value = Path("emulator_native.png")
         log = Mock()
         runner = VipShopRunner(game, Mock(), log=log)
-        with patch.object(runner, "_recover_navigation", return_value=True), \
+        with tempfile.TemporaryDirectory() as directory, \
+             patch("rok_automation.game.error_screenshots.data_root", return_value=Path(directory)), \
+             patch.object(runner, "_recover_navigation", return_value=True), \
              patch.object(runner, "_visit_shop", return_value=False), \
              patch.object(runner, "_close_shop", return_value=True) as close_shop, \
              patch("rok_automation.game.error_screenshots.error_png_enabled", return_value=True), \

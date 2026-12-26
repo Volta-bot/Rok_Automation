@@ -17,6 +17,7 @@ from rok_automation.automation.session_summary import (
     character_failure_lines,
 )
 from rok_automation.automation.troop_healing import TroopHealResult, TroopHealer
+from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.error_screenshots import set_error_png_enabled
 from rok_automation.game.flags import auto_heal_enabled, set_auto_heal
 from rok_automation.logic.resource_selector import Resource
@@ -106,7 +107,7 @@ class TestTroopHealer(unittest.TestCase):
         return path
 
     def _game(self, *screenshots: Path) -> Mock:
-        game = Mock()
+        game = Mock(instance=EmulatorInstance(0, "Test"))
         game.screenshot.side_effect = list(screenshots)
         return game
 
@@ -142,7 +143,7 @@ class TestTroopHealer(unittest.TestCase):
             self.assertIsNotNone(locate_hospital_healing(screenshot))
             return self._affordable_stockpiles()
 
-        game = Mock()
+        game = Mock(instance=EmulatorInstance(0, "Test"))
         game.screenshot.side_effect = capture
         reader = Mock(side_effect=read_stockpiles)
         result = TroopHealer(game, log=self.log, read_stockpiles=reader).heal()

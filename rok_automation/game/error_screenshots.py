@@ -117,6 +117,21 @@ class _ErrorRun:
             self._folders[instance] = folder
             return folder
 
+    def write_png(self, instance: str, stem: str, png: bytes) -> Path:
+        first_write = instance not in self._folders
+        folder = self.folder_for(instance)
+        try:
+            return _write_unique(folder, stem, png)
+        except OSError:
+            if first_write:
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
+                else:
+                    del self._folders[instance]
+            raise
+
 
 @contextmanager
 def error_screenshot_run(started_at: datetime | None = None) -> Iterator[None]:
@@ -146,8 +161,7 @@ class ErrorScreenshots:
         emulator = getattr(game, "emulator", None)
         selected = getattr(game, "instance", None)
         family = emulator.key if isinstance(emulator, EmulatorFamily) else "emulator"
-        self.instance = instance or (f"{family}-{selected.index}" if isinstance(selected, EmulatorInstance)
-                                     else "unknown instance")
+        self.instance = instance or (f"{family}-{selected.index}" if isinstance(selected, EmulatorInstance) else None)
         self.account = "unknown account"
         self.position = "unknown position"
         self.gmail = "unknown Gmail"
@@ -189,7 +203,7 @@ class ErrorScreenshots:
         self, kind: str, screenshot: Path | None = None, *, reason: str | None = None,
         log_prefix: str = "[Error]",
     ) -> Path | None:
-        if kind not in _ERROR_PNG_KINDS or not error_png_enabled():
+        if self.instance is None or kind not in _ERROR_PNG_KINDS or not error_png_enabled():
             return None
         frame = None
         for source in (screenshot, getattr(self.game, "screenshot_path", None)):
@@ -207,8 +221,7 @@ class ErrorScreenshots:
             ok, image = cv2.imencode(".png", frame)
             if not ok:
                 raise OSError("PNG encoding failed")
-            folder = self._run.folder_for(self.instance)
-            path = _write_unique(folder, self._stem(kind), image.tobytes())
+            path = self._run.write_png(self.instance, self._stem(kind), image.tobytes())
             self._files.append((kind, path))
         except (OSError, ValueError, cv2.error) as exc:
             self.log(f"[Error] Could not write {kind} error PNG ({exc})")
