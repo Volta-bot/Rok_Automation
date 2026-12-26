@@ -1000,7 +1000,7 @@ class ROKAutomationApp:
             padx=8,
             pady=7,
         )
-        panel.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+        panel.pack(fill=tk.X, pady=(0, 8))
 
         self.btn_toggle_accounts = self._rounded_button(
             panel,

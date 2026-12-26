@@ -991,7 +991,7 @@ class TestROKAutomationApp(unittest.TestCase):
                 wait_for_total("20")
                 self.assertIn("History since", dashboard.details.cget("text"))
 
-    def test_signed_in_accounts_expand_below_live_log(self) -> None:
+    def test_signed_in_accounts_expand_above_live_log(self) -> None:
         app = self.app
         width, height = self.root.minsize()
         self.root.geometry(f"{width}x{height}")
@@ -1007,8 +1007,8 @@ class TestROKAutomationApp(unittest.TestCase):
         self.root.update_idletasks()
 
         self.assertTrue(app.txt_console.winfo_viewable())
-        log_bottom = app.txt_console.winfo_rooty() + app.txt_console.winfo_height()
-        self.assertGreaterEqual(app.btn_toggle_accounts.winfo_rooty(), log_bottom)
+        panel = app.btn_toggle_accounts.master
+        self.assertLessEqual(panel.winfo_rooty() + panel.winfo_height(), app.txt_console.winfo_rooty())
         self.assertTrue(app.signed_in_accounts_canvas.winfo_viewable())
         self.assertTrue(app.btn_reset_gmail_progress.winfo_viewable())
 

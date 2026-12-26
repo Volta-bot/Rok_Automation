@@ -273,7 +273,7 @@ The Single Controller SHALL use dark graphite surfaces with blue and teal accent
 #### Scenario: The user checks signed-in accounts
 
 - **WHEN** the user opens Live Log
-- **THEN** a collapsible Signed-in accounts panel appears below the log and provides the selected instance's account list and progress controls
+- **THEN** a collapsible Signed-in accounts panel appears above the log and provides the selected instance's account list and progress controls
 
 ### Requirement: Show estimated farming totals for the selected instance
 
