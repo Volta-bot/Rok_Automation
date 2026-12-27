@@ -312,7 +312,7 @@ class CityTaskRunner:
         area = frame[top:bottom, left:right].copy()
         for _ in range(8):
             hit = self.detector._locate_in_frame(
-                area, template, confidence_threshold=0.80,
+                area, template, confidence_threshold=0.70,
                 context_key=f"forge-overhead-{kind}",
                 minimum_scale=0.15, refine_scale=True,
             )
@@ -322,11 +322,15 @@ class CityTaskRunner:
             # Menu templates contain the material card, not the surrounding
             # white speech bubble. Recipe labels have no white base below them.
             pad = round(width * 0.25)
+            base_left = max(0, x - pad)
             base = area[y + height:y + height + round(width * 0.6),
-                        max(0, x - pad):x + width + pad]
+                        base_left:x + width + pad] >= 200
             # Stacked reward cards obscure more of the white bubble base.
-            if base.size and (base >= 200).mean() >= 0.15:
-                return TemplateHit(hit.confidence, (left + x, top + y, width, height))
+            if base.size and base.mean() >= 0.15:
+                # Weaker matches need the bright rim across the card's width.
+                rim = base[:, x - base_left:x - base_left + width]
+                if hit.confidence >= 0.80 or rim.mean(axis=1).max() >= 0.80:
+                    return TemplateHit(hit.confidence, (left + x, top + y, width, height))
             area[y:y + height, x:x + width] = 0
         return None
 

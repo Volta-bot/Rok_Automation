@@ -324,3 +324,15 @@ class TestCityTasks(unittest.TestCase):
         self.assertIsNone(runner._locate_forge_material(
             without_reward, _MATERIAL_TEMPLATES["bone"], "bone",
         ))
+
+    def test_weak_leather_stack_beats_decoration_with_higher_match_score(self):
+        from pathlib import Path
+        from rok_automation.vision.screen import ScreenDetector, load_gray_frame
+
+        fixture = Path(__file__).parent / "fixtures" / "forge_leather_stacked.png"
+        runner = CityTaskRunner(MagicMock(), ScreenDetector())
+        marker = runner._find_forge_marker(fixture, load_gray_frame(fixture))
+        self.assertIsNotNone(marker)
+        kind, hit = marker
+        self.assertEqual(kind, "leather")
+        self.assertEqual(hit.bounds, (160, 273, 21, 13))
