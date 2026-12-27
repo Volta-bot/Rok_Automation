@@ -76,6 +76,7 @@ The Single Controller SHALL show timestamped progress entries in Live Log. The w
 
 - **WHEN** the worker reports aggregate farming totals
 - **THEN** the totals use `[Farm]`
+- **AND** matching lines of `=` appear above and below the report
 
 #### Scenario: Save Logs is enabled
 

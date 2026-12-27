@@ -2561,6 +2561,8 @@ class FarmingController:
             else "TOTAL RESOURCES FARMED THIS RUN"
         )
 
+        separator = "=" * 62
+        self._log(separator)
         self._log(header_title)
         for resource in (Resource.FOOD, Resource.WOOD, Resource.STONE, Resource.GOLD):
             amount = totals[resource]
@@ -2588,6 +2590,7 @@ class FarmingController:
             )
         if not self.session_targets:
             self._log("  No new gathering marches were confirmed. Totals count marches confirmed during this run.")
+        self._log(separator)
 
     def _log(self, message: str, tag: str = "Farm") -> None:
         self.log(format_log(message, tag))

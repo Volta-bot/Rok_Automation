@@ -63,6 +63,9 @@ class TestControllerForceStop(unittest.TestCase):
         )
 
         full_log = "\n".join(logged_lines)
+        separator = "[Farm] " + "=" * 62
+        self.assertEqual(logged_lines[0], separator)
+        self.assertEqual(logged_lines[-1], separator)
         self.assertIn("TOTAL RESOURCES FARMED BEFORE FORCE STOP", full_log)
         self.assertIn("Gold (Vàng)", full_log)
         self.assertIn("GRAND TOTAL", full_log)
