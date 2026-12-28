@@ -7,3 +7,7 @@
 ## 2. Verification
 
 - [x] 2.1 Add regression coverage for persisted settings, both close directions, instance changes, failed probes, and Master Controller isolation. Run the test suite and validate the OpenSpec change.
+
+## 3. Shared controller configuration
+
+- [x] 3.1 Expose Link with emulator in Master Controller Settings and use one config file for both controllers' preferences, preset loading, and presets. Preserve existing values and verify the shared behavior.

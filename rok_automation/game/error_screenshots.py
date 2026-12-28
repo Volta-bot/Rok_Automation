@@ -20,7 +20,8 @@ from rok_automation.game.console import safe_print
 from rok_automation.game.emulators import EmulatorFamily, EmulatorInstance
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
 from rok_automation.game.interface import GameInterface
-from rok_automation.runtime import base_state_dir, data_root
+from rok_automation.runtime import data_root
+from rok_automation.settings import preference_enabled, set_preference
 from rok_automation.vision.screen import load_color_frame
 
 
@@ -40,11 +41,6 @@ _ERROR_PNG_KINDS = frozenset({
 })
 
 
-def error_png_preference_path() -> Path:
-    override = os.environ.get(ERROR_PNG_PREFERENCE_ENV)
-    return Path(override) if override else base_state_dir() / ERROR_PNG_FLAG_FILENAME
-
-
 def _preference_enabled(path: Path) -> bool:
     try:
         return path.is_file()
@@ -61,19 +57,27 @@ def _set_preference(enabled: bool, path: Path) -> None:
 
 
 def error_png_enabled(path: Path | None = None) -> bool:
-    return _preference_enabled(path if path is not None else error_png_preference_path())
+    if path is not None:
+        return _preference_enabled(path)
+    override = os.environ.get(ERROR_PNG_PREFERENCE_ENV)
+    return _preference_enabled(Path(override)) if override else preference_enabled("error_png")
 
 
 def set_error_png_enabled(enabled: bool, path: Path | None = None) -> None:
-    _set_preference(enabled, path if path is not None else error_png_preference_path())
+    if path is not None:
+        _set_preference(enabled, path)
+    elif override := os.environ.get(ERROR_PNG_PREFERENCE_ENV):
+        _set_preference(enabled, Path(override))
+    else:
+        set_preference("error_png", enabled)
 
 
 def save_logs_enabled() -> bool:
-    return _preference_enabled(base_state_dir() / SAVE_LOGS_FLAG_FILENAME)
+    return preference_enabled("save_logs")
 
 
 def set_save_logs_enabled(enabled: bool) -> None:
-    _set_preference(enabled, base_state_dir() / SAVE_LOGS_FLAG_FILENAME)
+    set_preference("save_logs", enabled)
 
 
 def _filename_part(value: str, limit: int) -> str:

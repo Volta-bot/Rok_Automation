@@ -1,6 +1,7 @@
 """Regression tests for linked Single Controller and MuMu shutdown."""
 
 import json
+import os
 import subprocess
 import tempfile
 import tkinter as tk
@@ -12,7 +13,8 @@ from unittest.mock import MagicMock, call, patch
 
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.emulators.mumu import MuMuFamily
-from rok_automation.game.flags import link_with_emulator_enabled
+from rok_automation.game.flags import link_with_emulator_enabled, set_link_with_emulator_enabled
+from rok_automation.settings import SETTINGS_PATH_ENV
 from rok_automation.ui.app import LINK_WITH_EMULATOR_LABEL, ROKAutomationApp
 from rok_automation.ui.master import MasterController
 
@@ -73,9 +75,7 @@ class TestSingleControllerLink(unittest.TestCase):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.state = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.flag = self.state / "link_with_emulator.flag"
-        self.enterContext(patch("rok_automation.game.flags._LINK_WITH_EMULATOR_PREFERENCE", self.flag))
-        self.enterContext(patch("rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "presets.json"))
+        self.enterContext(patch.dict(os.environ, {SETTINGS_PATH_ENV: str(self.state / "settings.json")}))
         self.manager = MagicMock(spec=MuMuFamily)
         self.enterContext(patch("rok_automation.ui.app.get_family", return_value=self.manager))
         self.query = self.enterContext(patch("rok_automation.ui.app._query_emulator", side_effect=self._query_now))
@@ -142,7 +142,7 @@ class TestSingleControllerLink(unittest.TestCase):
         self.query.assert_not_called()
 
     def test_confirmed_manual_close_stops_worker_before_paired_emulator(self):
-        self.flag.touch()
+        set_link_with_emulator_enabled(True)
         self.app._is_running = True
         self.app._current_process = MagicMock()
         self.app._current_process.poll.return_value = None
@@ -168,7 +168,7 @@ class TestSingleControllerLink(unittest.TestCase):
         self.assertFalse(self.app.root.winfo_exists())
 
     def test_manual_close_reports_shutdown_failure(self):
-        self.flag.touch()
+        set_link_with_emulator_enabled(True)
         self.manager.shutdown_instance.side_effect = EmulatorError("MuMu Manager timed out")
 
         self.app.on_close()
@@ -177,7 +177,7 @@ class TestSingleControllerLink(unittest.TestCase):
         self.assertFalse(self.app.root.winfo_exists())
 
     def test_monitor_closes_only_after_running_instance_stops(self):
-        self.flag.touch()
+        set_link_with_emulator_enabled(True)
         self.manager.instance_running.side_effect = [False, True, EmulatorError("Unavailable"), False]
         for _ in range(4):
             self._poll()
@@ -194,7 +194,7 @@ class TestSingleControllerLink(unittest.TestCase):
         self.manager.shutdown_instance.assert_not_called()
 
     def test_switching_instance_discards_a_pending_stop_result(self):
-        self.flag.touch()
+        set_link_with_emulator_enabled(True)
         self.manager.instance_running.side_effect = [True, False, False, False]
         self._poll()
         self._poll()
@@ -206,15 +206,24 @@ class TestSingleControllerLink(unittest.TestCase):
         self.assertEqual(self.manager.instance_running.call_args_list, [call(0), call(0), call(1), call(1)])
 
     def test_master_automatic_close_leaves_its_single_controllers_and_emulators_open(self):
-        self.flag.touch()
         with patch.object(MasterController, "refresh"):
             master = MasterController(self.root)
         other = self._new_controller(EmulatorInstance(1, "Farm 1"))
         master.controllers = {0: self.app, 1: other}
         self.addCleanup(self.root.after_cancel, master._poll_id)
-        self.assertNotIn(LINK_WITH_EMULATOR_LABEL, [
-            child.cget("text") for child in self._preferences(master) if isinstance(child, ttk.Checkbutton)
-        ])
+        master_option = self._checkbox(master)
+        self.assertTrue(master_option.instate(["!selected"]))
+        self.assertTrue(self._checkbox(self.app).instate(["!selected"]))
+        master_option.invoke()
+        self.assertTrue(link_with_emulator_enabled())
+        self.assertTrue(self._checkbox(self.app).instate(["selected"]))
+        self.assertTrue(self._checkbox(other).instate(["selected"]))
+        self.assertEqual(self.app._linked_emulator_index(), 0)
+        self.assertEqual(other._linked_emulator_index(), 1)
+        self._checkbox(other).invoke()
+        self.assertTrue(self._checkbox(master).instate(["!selected"]))
+        self.assertIsNone(self.app._linked_emulator_index())
+        master_option.invoke()
         master._pair_workers = {}
         for index, controller in master.controllers.items():
             process = MagicMock()

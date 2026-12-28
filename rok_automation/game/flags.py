@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 from rok_automation.runtime import base_state_dir, worker_state_file
+from rok_automation.settings import preference_enabled, set_preference
 
 _STATE_DIR = base_state_dir()
 
@@ -29,10 +30,7 @@ AUTO_HEAL_PREFERENCE_ENV = "ROK_AUTO_HEAL_PREFERENCE"
 DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
 DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
 DEFAULT_ALLIANCE_HELP_FLAG_PATH = _STATE_DIR / "alliance_help.flag"
-_CUDA_OCR_PREFERENCE = _STATE_DIR / "cuda_ocr.flag"
-_LINK_WITH_EMULATOR_PREFERENCE = _STATE_DIR / "link_with_emulator.flag"
 RESTART_ROK_PREFERENCE_ENV = "ROK_RESTART_ROK_PREFERENCE"
-_RESTART_ROK_DISABLED = _STATE_DIR / "restart_rok_disabled.flag"
 
 
 def _flag_enabled(path: Path) -> bool:
@@ -51,32 +49,31 @@ def _set_flag(enabled: bool, path: Path) -> None:
 
 
 def cuda_ocr_enabled() -> bool:
-    return _flag_enabled(_CUDA_OCR_PREFERENCE)
+    return preference_enabled("cuda_ocr")
 
 
 def set_cuda_ocr_enabled(enabled: bool) -> None:
-    _set_flag(enabled, _CUDA_OCR_PREFERENCE)
+    set_preference("cuda_ocr", enabled)
 
 
 def link_with_emulator_enabled() -> bool:
-    return _flag_enabled(_LINK_WITH_EMULATOR_PREFERENCE)
+    return preference_enabled("link_with_emulator")
 
 
 def set_link_with_emulator_enabled(enabled: bool) -> None:
-    _set_flag(enabled, _LINK_WITH_EMULATOR_PREFERENCE)
-
-
-def restart_rok_preference_path() -> Path:
-    override = os.environ.get(RESTART_ROK_PREFERENCE_ENV)
-    return Path(override) if override else _RESTART_ROK_DISABLED
+    set_preference("link_with_emulator", enabled)
 
 
 def restart_rok_enabled() -> bool:
-    return not _flag_enabled(restart_rok_preference_path())
+    override = os.environ.get(RESTART_ROK_PREFERENCE_ENV)
+    return not _flag_enabled(Path(override)) if override else preference_enabled("restart_rok")
 
 
 def set_restart_rok_enabled(enabled: bool) -> None:
-    _set_flag(not enabled, restart_rok_preference_path())
+    if override := os.environ.get(RESTART_ROK_PREFERENCE_ENV):
+        _set_flag(not enabled, Path(override))
+    else:
+        set_preference("restart_rok", enabled)
 
 
 def alliance_help_enabled(path: Path | None = None) -> bool:
@@ -189,17 +186,20 @@ def set_event_pumpkin(enabled: bool, path: Path | None = None) -> None:
     _set_flag(enabled, path or worker_state_file(DEFAULT_EVENT_PUMPKIN_FLAG_PATH))
 
 
-def auto_heal_preference_path() -> Path:
-    override = os.environ.get(AUTO_HEAL_PREFERENCE_ENV)
-    return Path(override) if override else base_state_dir() / AUTO_HEAL_FLAG_FILENAME
-
-
 def auto_heal_enabled(path: Path | None = None) -> bool:
-    return _flag_enabled(path or auto_heal_preference_path())
+    if path is not None:
+        return _flag_enabled(path)
+    override = os.environ.get(AUTO_HEAL_PREFERENCE_ENV)
+    return _flag_enabled(Path(override)) if override else preference_enabled("auto_heal")
 
 
 def set_auto_heal(enabled: bool, path: Path | None = None) -> None:
-    _set_flag(enabled, path or auto_heal_preference_path())
+    if path is not None:
+        _set_flag(enabled, path)
+    elif override := os.environ.get(AUTO_HEAL_PREFERENCE_ENV):
+        _set_flag(enabled, Path(override))
+    else:
+        set_preference("auto_heal", enabled)
 
 
 def forge_material_to_produce(

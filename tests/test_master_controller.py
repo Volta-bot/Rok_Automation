@@ -1,5 +1,6 @@
 """Exercise the desktop handoff with the real Single Controller and mocked I/O."""
 
+import os
 import tempfile
 import time
 import tkinter as tk
@@ -13,9 +14,10 @@ from unittest.mock import MagicMock, patch
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
 from rok_automation.game.console import WORKER_READY
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
-from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME
-from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME
+from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME, error_png_enabled
+from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME, cuda_ocr_enabled
 from rok_automation.logic.resource_selector import Resource
+from rok_automation.settings import SETTINGS_PATH_ENV
 from rok_automation.storage import write_json
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.ui.farming_presets import PresetWindow, TimedSchedule
@@ -31,12 +33,10 @@ class TestMasterController(unittest.TestCase):
         except tk.TclError:
             self.skipTest("Tkinter display not available")
         self.state = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=self.state))
+        self.enterContext(patch.dict(os.environ, {SETTINGS_PATH_ENV: str(self.state / "settings.json")}))
         self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=self.state))
         self.instances = [EmulatorInstance(index, f"Farm {index}") for index in (0, 1, 9, 12)]
-        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
-            "rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "farming_presets.json",
-        ):
+        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances):
             self.master = MasterController(self.root)
             self._wait_until(lambda: not self.master.refreshing)
         self.addCleanup(self._close_windows)
@@ -58,15 +58,14 @@ class TestMasterController(unittest.TestCase):
         self.assertTrue(condition())
 
     def _create_single(self, window, **options):
-        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "farming_presets.json"):
-            return ROKAutomationApp(
-                window,
-                session_summary_path=self.state / "session_summary.json",
-                daily_reward_flag_path=self.state / "daily_reward.flag",
-                gmail_state_path=self.state / "gmail_rotation.json",
-                signed_in_accounts_path=self.state / "signed_in_gmail_accounts.json",
-                **options,
-            )
+        return ROKAutomationApp(
+            window,
+            session_summary_path=self.state / "session_summary.json",
+            daily_reward_flag_path=self.state / "daily_reward.flag",
+            gmail_state_path=self.state / "gmail_rotation.json",
+            signed_in_accounts_path=self.state / "signed_in_gmail_accounts.json",
+            **options,
+        )
 
     def test_dashboard_combines_live_reports_and_history_independently_of_launch_selection(self):
         first = self.state / "session_summary.json"
@@ -131,12 +130,11 @@ class TestMasterController(unittest.TestCase):
         self.assertFalse(labels["Save Error PNGs"].instate(["selected"]))
         labels["Save Error PNGs"].invoke()
         self.assertTrue(self.master.options["opt_error_png"].get())
-        self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
+        self.assertTrue(error_png_enabled())
         self.master.options["opt_cuda_ocr"].set(False)
-        with patch("rok_automation.game.flags._CUDA_OCR_PREFERENCE", self.state / "cuda_ocr.flag"):
-            labels["Use NVIDIA CUDA for OCR"].invoke()
+        labels["Use NVIDIA CUDA for OCR"].invoke()
         settings.destroy()
-        self.assertTrue((self.state / "cuda_ocr.flag").is_file())
+        self.assertTrue(cuda_ocr_enabled())
         self.master.options["opt_override_resource"].set(True)
         self.master.options["opt_override_resource_choice"].set("Stone")
         with patch(
@@ -202,7 +200,7 @@ class TestMasterController(unittest.TestCase):
             self.assertEqual(str(controller.instance_selector.cget("state")), "disabled")
             self.assertEqual(controller.opt_forge_material.get(), "Iron")
             self.assertTrue(controller.opt_cuda_ocr.get())
-            self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
+            self.assertTrue(error_png_enabled())
             if index:
                 self.assertFalse(controller._state_path(ERROR_PNG_FLAG_FILENAME).exists())
             self.assertTrue(controller.opt_override_resource.get())
@@ -253,9 +251,7 @@ class TestMasterController(unittest.TestCase):
 
         reopened_root = tk.Toplevel(self.root)
         reopened_root.withdraw()
-        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
-            "rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "farming_presets.json",
-        ):
+        with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances):
             reopened = MasterController(reopened_root)
             self._wait_until(lambda: not reopened.refreshing)
             self.addCleanup(reopened.close)
@@ -369,8 +365,8 @@ class TestMasterController(unittest.TestCase):
         new_window = tk.Toplevel(self.root)
         new_window.withdraw()
         with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
-            "rok_automation.ui.app.FARMING_PRESETS_PATH", store.path,
-        ), patch("rok_automation.ui.preset_controls.datetime") as clock:
+            "rok_automation.ui.preset_controls.datetime",
+        ) as clock:
             clock.now.return_value = datetime(2026, 12, 24, 0, 30)
             reopened = MasterController(new_window)
             self.addCleanup(reopened.close)

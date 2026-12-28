@@ -18,22 +18,21 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from rok_automation.game.flags import (
-    AUTO_HEAL_FLAG_FILENAME,
-    AUTO_HEAL_PREFERENCE_ENV,
     EVENT_PUMPKIN_FLAG_FILENAME,
-    RESTART_ROK_PREFERENCE_ENV,
     VIP_SHOP_FLAG_FILENAME,
+    auto_heal_enabled,
     restart_rok_enabled,
 )
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.error_screenshots import (
-    ERROR_PNG_FLAG_FILENAME, ERROR_PNG_PREFERENCE_ENV, RUN_FOLDER_ENV, RUN_STARTED_AT_ENV,
-    SAVE_LOGS_FLAG_FILENAME, report_failure,
+    ERROR_PNG_FLAG_FILENAME, RUN_FOLDER_ENV, RUN_STARTED_AT_ENV,
+    error_png_enabled, report_failure, save_logs_enabled, set_error_png_enabled,
 )
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.runtime import CUDA_OCR_ENV
+from rok_automation.settings import SETTINGS_PATH_ENV, settings_path
 from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
 from rok_automation.ui.farming_presets import PresetWindow, TimedSchedule
 from rok_automation.ui.preset_controls import PresetLoadingControls, _PresetNameDialog
@@ -128,13 +127,13 @@ class TestCudaOcrPreference(unittest.TestCase):
         app._state_path = lambda name: Path(name)
         command = ["python.exe", "-u", "-m", "rok_automation", "--check-stockpiles"]
         with patch("rok_automation.ui.app.subprocess.Popen") as popen, \
-             patch("rok_automation.ui.app.worker_command", return_value=["cuda-python.exe"]) as worker:
+             patch("rok_automation.ui.app.worker_command", return_value=["cuda-python.exe"]) as worker, \
+             patch("rok_automation.ui.app.cuda_ocr_enabled", side_effect=[False, True]):
             app._spawn_process(command)
             self.assertEqual(popen.call_args.args[0], command)
             self.assertEqual(popen.call_args.kwargs["env"][CUDA_OCR_ENV], "0")
             worker.assert_not_called()
 
-            app.opt_cuda_ocr.set(True)
             app._spawn_process(command)
             self.assertEqual(popen.call_args.args[0], ["cuda-python.exe", *command[1:]])
             self.assertEqual(popen.call_args.kwargs["env"][CUDA_OCR_ENV], "1")
@@ -232,19 +231,17 @@ class TestROKAutomationApp(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         state = Path(directory.name)
         self.state = state
-        self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=state))
+        self.enterContext(patch.dict(os.environ, {SETTINGS_PATH_ENV: str(state / "settings.json")}))
         self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=state))
-        self.enterContext(patch("rok_automation.game.flags.base_state_dir", return_value=state))
         self.flag_path = state / "daily_reward.flag"
-        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", state / "farming_presets.json"):
-            self.app = ROKAutomationApp(
-                self.root,
-                session_summary_path=None,
-                display_scale=display_scale(),
-                daily_reward_flag_path=self.flag_path,
-                gmail_state_path=state / "gmail_rotation.json",
-                signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
-            )
+        self.app = ROKAutomationApp(
+            self.root,
+            session_summary_path=None,
+            display_scale=display_scale(),
+            daily_reward_flag_path=self.flag_path,
+            gmail_state_path=state / "gmail_rotation.json",
+            signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
+        )
         self.addCleanup(_close_test_app, self.app)
 
     def tearDown(self) -> None:
@@ -541,7 +538,7 @@ class TestROKAutomationApp(unittest.TestCase):
         def reopen():
             window = tk.Toplevel(self.root)
             window.withdraw()
-            with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", store.path):
+            with patch.dict(os.environ, {SETTINGS_PATH_ENV: str(store.path)}):
                 controller = ROKAutomationApp(
                     window, session_summary_path=None, signed_in_accounts_path=app._base_accounts_path,
                     gmail_state_path=app.gmail_state_path, daily_reward_flag_path=self.flag_path,
@@ -769,60 +766,54 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(str(window.transient()), str(self.root))
         self.assertTrue(window.bind("<Escape>"))
         option = self._settings_control("Preferences", "Use NVIDIA CUDA for OCR")
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "rok_automation.game.flags._CUDA_OCR_PREFERENCE", Path(directory) / "cuda_ocr.flag",
-        ):
-            self.app.opt_cuda_ocr.set(False)
-            option.invoke()
-            self.assertTrue(self.app.opt_cuda_ocr.get())
-            self.assertTrue(create_farming_options(self.root)["opt_cuda_ocr"].get())
-            option.invoke()
-            self.assertFalse(self.app.opt_cuda_ocr.get())
-            self.assertFalse(create_farming_options(self.root)["opt_cuda_ocr"].get())
+        self.app.opt_cuda_ocr.set(False)
+        option.invoke()
+        self.assertTrue(self.app.opt_cuda_ocr.get())
+        self.assertTrue(create_farming_options(self.root)["opt_cuda_ocr"].get())
+        option.invoke()
+        self.assertFalse(self.app.opt_cuda_ocr.get())
+        self.assertFalse(create_farming_options(self.root)["opt_cuda_ocr"].get())
 
     def test_restart_preference_defaults_on_and_is_shared_with_the_worker(self):
         self.app._instance_index = 1
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "rok_automation.game.flags._RESTART_ROK_DISABLED", Path(directory) / "restart_rok_disabled.flag",
-        ) as path:
-            self.assertTrue(restart_rok_enabled())
-            option = self._settings_control("Preferences", "Restart game on unrecognized screens")
-            self.assertIn("selected", option.state())
-            option.invoke()
-            self.assertFalse(restart_rok_enabled())
-            with patch("rok_automation.ui.app.subprocess.Popen") as spawn:
-                self.app._spawn_process(["worker.exe", "--farm"])
-            self.assertEqual(spawn.call_args.kwargs["env"][RESTART_ROK_PREFERENCE_ENV], str(path.resolve()))
-            self._settings_window().destroy()
-            option = self._settings_control("Preferences", "Restart game on unrecognized screens")
-            self.assertNotIn("selected", option.state())
-            option.invoke()
-            self.assertTrue(restart_rok_enabled())
+        self.assertTrue(restart_rok_enabled())
+        option = self._settings_control("Preferences", "Restart game on unrecognized screens")
+        self.assertIn("selected", option.state())
+        option.invoke()
+        self.assertFalse(restart_rok_enabled())
+        with patch("rok_automation.ui.app.subprocess.Popen") as spawn:
+            self.app._spawn_process(["worker.exe", "--farm"])
+        self.assertEqual(spawn.call_args.kwargs["env"][SETTINGS_PATH_ENV], str(settings_path().resolve()))
+        self._settings_window().destroy()
+        option = self._settings_control("Preferences", "Restart game on unrecognized screens")
+        self.assertNotIn("selected", option.state())
+        option.invoke()
+        self.assertTrue(restart_rok_enabled())
 
     def test_save_error_pngs_in_preferences_is_global_across_instances(self):
         self.app._bind_instance(EmulatorInstance(1, "Farm 1"))
         option = self._settings_control("Preferences", "Save Error PNGs")
-        flag = self.state / ERROR_PNG_FLAG_FILENAME
         self.assertFalse(option.instate(["selected"]))
         option.invoke()
         self.assertTrue(self.app.opt_error_png.get())
-        self.assertTrue(flag.is_file())
+        self.assertTrue(error_png_enabled())
+        self.assertFalse((self.state / ERROR_PNG_FLAG_FILENAME).exists())
         self.assertFalse((self.state / "instances" / "1" / ERROR_PNG_FLAG_FILENAME).exists())
         self.app._bind_instance(EmulatorInstance(2, "Farm 2"))
         self.assertTrue(self.app.opt_error_png.get())
         option.invoke()
-        self.assertFalse(flag.exists())
+        self.assertFalse(error_png_enabled())
 
     def test_save_error_pngs_preference_survives_reopen(self):
         app = self.app
         app._bind_instance(EmulatorInstance(0, "Farm 0"))
         self._settings_control("Preferences", "Save Error PNGs").invoke()
         self.assertTrue(app.opt_error_png.get())
-        self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
+        self.assertTrue(error_png_enabled())
 
         window = tk.Toplevel(self.root)
         window.withdraw()
-        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", app._preset_store.path):
+        with patch.dict(os.environ, {SETTINGS_PATH_ENV: str(app._preset_store.path)}):
             reopened = ROKAutomationApp(
                 window, session_summary_path=None, signed_in_accounts_path=app._base_accounts_path,
                 gmail_state_path=app.gmail_state_path, daily_reward_flag_path=self.flag_path,
@@ -836,11 +827,10 @@ class TestROKAutomationApp(unittest.TestCase):
         self.app._bind_instance(EmulatorInstance(1, "Farm 1"))
         self.app.opt_cuda_ocr.set(False)
         self._settings_control("Preferences", "Save Error PNGs").invoke()
-        flag = self.state / ERROR_PNG_FLAG_FILENAME
         with patch("rok_automation.ui.app.subprocess.Popen") as spawn:
             self.app._spawn_process(["worker.exe", "--farm"])
         env = spawn.call_args.kwargs["env"]
-        self.assertEqual(env[ERROR_PNG_PREFERENCE_ENV], str(flag.resolve()))
+        self.assertEqual(env[SETTINGS_PATH_ENV], str(settings_path().resolve()))
         self.assertEqual(Path(env["ROK_STATE_DIR"]), (self.state / "instances" / "1").resolve())
 
     def test_farming_logs_and_error_pngs_share_the_farming_start_folder(self):
@@ -852,8 +842,8 @@ class TestROKAutomationApp(unittest.TestCase):
         option = self._settings_control("Preferences", "Save Logs")
         self.assertFalse(option.instate(["selected"]))
         option.invoke()
-        self.assertTrue((self.state / SAVE_LOGS_FLAG_FILENAME).is_file())
-        self.assertFalse((self.state / ERROR_PNG_FLAG_FILENAME).exists())
+        self.assertTrue(save_logs_enabled())
+        self.assertFalse(error_png_enabled())
 
         started_at = datetime(2026, 12, 12, 18, 19, 53)
         instance_dir = self.state / "error" / f"{app.selected_emulator()}-1"
@@ -875,7 +865,7 @@ class TestROKAutomationApp(unittest.TestCase):
             for save_pngs, suffix in ((False, ""), (True, " (2)")):
                 with self.subTest(save_pngs=save_pngs):
                     clock.now.return_value = started_at
-                    app.opt_error_png.set(save_pngs)
+                    set_error_png_enabled(save_pngs)
                     app.start_automation()
                     app._worker_thread.join(timeout=5)
                     self.assertFalse(app._worker_thread.is_alive())
@@ -901,8 +891,8 @@ class TestROKAutomationApp(unittest.TestCase):
                 ["2026-12-12_18-19-53", "2026-12-12_18-19-53 (2)"],
             )
         option.invoke()
-        self.assertFalse((self.state / SAVE_LOGS_FLAG_FILENAME).exists())
-        self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
+        self.assertFalse(save_logs_enabled())
+        self.assertTrue(error_png_enabled())
 
     def test_settings_lists_the_quick_tools_and_test_actions(self):
         cases = (
@@ -1302,8 +1292,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.app.opt_switch_gmail.set(False)
         option = self._settings_control("Preferences", "Automatic Troop Healing")
         option.invoke()
-        flag = self.state / AUTO_HEAL_FLAG_FILENAME
-        self.assertTrue(flag.is_file())
+        self.assertTrue(auto_heal_enabled())
         self.assertNotIn("opt_auto_heal", self.app.preset_controls.capture())
         with patch.object(self.app, "_start_worker") as start, \
              patch("rok_automation.ui.app.set_forge_material"), \
@@ -1318,18 +1307,18 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertIn("--account-tasks-only", command)
         self.assertNotIn("--farm", command)
         self.assertNotIn("--cycle-gmail-only", command)
-        self.assertTrue(flag.is_file())
+        self.assertTrue(auto_heal_enabled())
 
         self.app.opt_cuda_ocr.set(False)
         with patch("rok_automation.ui.app.subprocess.Popen") as spawn:
             self.app._spawn_process(command)
         env = spawn.call_args.kwargs["env"]
-        self.assertEqual(env[AUTO_HEAL_PREFERENCE_ENV], str(flag.resolve()))
+        self.assertEqual(env[SETTINGS_PATH_ENV], str(settings_path().resolve()))
         self.assertEqual(Path(env["ROK_STATE_DIR"]), (self.state / "instances" / "1").resolve())
 
         self.app._set_running_state(True)
         option.invoke()
-        self.assertFalse(flag.exists())
+        self.assertFalse(auto_heal_enabled())
 
     def test_alliance_help_test_uses_selected_index_with_option_off(self) -> None:
         self.app._instance_index = 1
@@ -1628,17 +1617,16 @@ class TestStopReliability(unittest.TestCase):
         self.root = tk.Toplevel(self.root)
         self.root.withdraw()
         state = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=state))
+        self.enterContext(patch.dict(os.environ, {SETTINGS_PATH_ENV: str(state / "settings.json")}))
         self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=state))
-        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", state / "farming_presets.json"):
-            self.app = ROKAutomationApp(
-                self.root,
-                session_summary_path=None,
-                display_scale=display_scale(),
-                daily_reward_flag_path=state / "daily_reward.flag",
-                gmail_state_path=state / "gmail_rotation.json",
-                signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
-            )
+        self.app = ROKAutomationApp(
+            self.root,
+            session_summary_path=None,
+            display_scale=display_scale(),
+            daily_reward_flag_path=state / "daily_reward.flag",
+            gmail_state_path=state / "gmail_rotation.json",
+            signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
+        )
         self.addCleanup(_close_test_app, self.app)
 
     def test_process_handle_is_available_before_the_worker_thread_starts(self) -> None:

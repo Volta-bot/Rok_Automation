@@ -44,16 +44,15 @@ from rok_automation.automation.session_summary import (
     gui_summary_path,
 )
 from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
+from rok_automation.settings import SETTINGS_PATH_ENV, settings_path
 from rok_automation.game.adb import connect_instance_adb
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, WORKER_READY, split_log
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance, families, get_family, select_family
 from rok_automation.game.error_screenshots import (
-    ERROR_PNG_PREFERENCE_ENV,
     RUN_FOLDER_ENV,
     RUN_STARTED_AT_ENV,
     error_png_enabled,
-    error_png_preference_path,
     error_run_start_time,
     error_screenshot_run,
     open_run_log,
@@ -63,18 +62,14 @@ from rok_automation.game.error_screenshots import (
     set_save_logs_enabled,
 )
 from rok_automation.game.flags import (
-    AUTO_HEAL_PREFERENCE_ENV,
     DEFAULT_DAILY_REWARD_FLAG_PATH,
     EVENT_PUMPKIN_FLAG_FILENAME,
-    RESTART_ROK_PREFERENCE_ENV,
     VIP_SHOP_FLAG_FILENAME,
     auto_heal_enabled,
-    auto_heal_preference_path,
     cuda_ocr_enabled,
     event_pumpkin_enabled,
     link_with_emulator_enabled,
     restart_rok_enabled,
-    restart_rok_preference_path,
     set_alliance_help,
     set_auto_heal,
     set_city_resources,
@@ -112,7 +107,6 @@ from rok_automation.ui.theme import (
 
 
 FORGE_PREFERENCE_PATH = data_root() / "state" / "forge_preference.txt"
-FARMING_PRESETS_PATH = data_root() / "state" / "farming_presets.json"
 FORGE_MATERIALS = ("Leather", "Iron", "Wood", "Bone")
 RESOURCE_OVERRIDE_CHOICES = tuple(resource.value for resource in Resource)
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
@@ -144,7 +138,7 @@ FARMING_PRESET_CHOICES = {
 
 
 def create_farming_preset_store() -> FarmingPresetStore:
-    return FarmingPresetStore(FARMING_PRESETS_PATH, FARMING_OPTION_LABELS, FARMING_PRESET_CHOICES)
+    return FarmingPresetStore(settings_path(), FARMING_OPTION_LABELS, FARMING_PRESET_CHOICES)
 
 
 def _load_forge_preference() -> str:
@@ -215,17 +209,16 @@ def build_settings_button(
     parent: tk.Misc, cuda_option: tk.Variable, *, display_scale: float,
     preset_store: FarmingPresetStore, error_png_option: tk.Variable,
     on_error_png_toggled: Callable[[], None] | None = None,
-    show_emulator_link: bool = False,
     action_tabs: tuple[tuple[str, tuple[tuple[str, Callable[[], None]], ...]], ...] = (),
 ) -> tk.Button:
     window: tk.Toplevel | None = None
-    preset_loading: PresetLoadingControls | None = None
+    refresh_settings: Callable[[], None] | None = None
 
     def open_settings() -> None:
-        nonlocal window, preset_loading
+        nonlocal window, refresh_settings
         if window is not None and window.winfo_exists():
-            if preset_loading is not None:
-                preset_loading.refresh()
+            if refresh_settings is not None:
+                refresh_settings()
             window.deiconify()
             window.lift()
             window.focus_set()
@@ -288,17 +281,10 @@ def build_settings_button(
         restart_option = tk.BooleanVar(window, value=restart_rok_enabled())
         heal_option = tk.BooleanVar(window, value=auto_heal_enabled())
         save_logs_option = tk.BooleanVar(window, value=save_logs_enabled())
-        link_option = tk.BooleanVar(window, value=link_with_emulator_enabled()) if show_emulator_link else None
-
-        def refresh_preferences(event: tk.Event) -> None:
-            if event.widget is window:
-                restart_option.set(restart_rok_enabled())
-                heal_option.set(auto_heal_enabled())
-                save_logs_option.set(save_logs_enabled())
-                if link_option is not None:
-                    link_option.set(link_with_emulator_enabled())
-
-        window.bind("<FocusIn>", refresh_preferences)
+        link_option = tk.BooleanVar(window, value=link_with_emulator_enabled())
+        portable = getattr(sys, "frozen", False)
+        error_png_option.set(error_png_enabled())
+        cuda_option.set(not portable and cuda_ocr_enabled())
 
         def save_restart_option() -> None:
             try:
@@ -320,6 +306,13 @@ def build_settings_button(
             except OSError as exc:
                 save_logs_option.set(save_logs_enabled())
                 messagebox.showerror(SAVE_LOGS_LABEL, str(exc), parent=window)
+
+        def save_link_option() -> None:
+            try:
+                set_link_with_emulator_enabled(bool(link_option.get()))
+            except OSError as exc:
+                link_option.set(link_with_emulator_enabled())
+                messagebox.showerror(LINK_WITH_EMULATOR_LABEL, str(exc), parent=window)
 
         ttk.Checkbutton(
             preferences, text="Restart game on unrecognized screens", variable=restart_option,
@@ -349,24 +342,15 @@ def build_settings_button(
             preferences, text="Heal wounded troops during City tasks on all instances.",
             style="Settings.Description.TLabel",
         ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
-        if link_option is not None:
-            def save_link_option() -> None:
-                try:
-                    set_link_with_emulator_enabled(bool(link_option.get()))
-                except OSError as exc:
-                    link_option.set(link_with_emulator_enabled())
-                    messagebox.showerror(LINK_WITH_EMULATOR_LABEL, str(exc), parent=window)
-
-            ttk.Checkbutton(
-                preferences, text=LINK_WITH_EMULATOR_LABEL, variable=link_option,
-                command=save_link_option, style="Settings.TCheckbutton",
-            ).pack(anchor="w")
-            ttk.Label(
-                preferences, text="Closing this controller or its selected emulator closes the other.",
-                style="Settings.Description.TLabel",
-            ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
+        ttk.Checkbutton(
+            preferences, text=LINK_WITH_EMULATOR_LABEL, variable=link_option,
+            command=save_link_option, style="Settings.TCheckbutton",
+        ).pack(anchor="w")
+        ttk.Label(
+            preferences, text="Closing a Single Controller or its paired MuMu instance closes the other.",
+            style="Settings.Description.TLabel",
+        ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
         tk.Frame(preferences, bg=border, height=1).pack(fill=tk.X, pady=(0, 12))
-        portable = getattr(sys, "frozen", False)
         ttk.Checkbutton(
             preferences, text="Use NVIDIA CUDA for OCR", variable=cuda_option,
             state=tk.DISABLED if portable else tk.NORMAL, style="Settings.TCheckbutton",
@@ -380,13 +364,22 @@ def build_settings_button(
         tabs.add(preset_tab, text="Preset Loading")
         loading_controls = PresetLoadingControls(preset_tab, preset_store)
         loading_controls.pack(fill=tk.X)
-        preset_loading = loading_controls
 
-        def refresh_preset_loading(event: tk.Event) -> None:
+        def refresh_settings_values() -> None:
+            restart_option.set(restart_rok_enabled())
+            heal_option.set(auto_heal_enabled())
+            save_logs_option.set(save_logs_enabled())
+            link_option.set(link_with_emulator_enabled())
+            error_png_option.set(error_png_enabled())
+            cuda_option.set(not portable and cuda_ocr_enabled())
+            loading_controls.refresh()
+
+        def refresh_on_focus(event: tk.Event) -> None:
             if event.widget is window:
-                loading_controls.refresh()
+                refresh_settings_values()
 
-        window.bind("<FocusIn>", refresh_preset_loading, add=True)
+        refresh_settings = refresh_settings_values
+        window.bind("<FocusIn>", refresh_on_focus)
 
         for tab_label, actions in action_tabs:
             panel = ttk.Frame(tabs, style="Card.TFrame", padding=(16, 16))
@@ -739,7 +732,6 @@ class ROKAutomationApp:
             header_actions, self.opt_cuda_ocr, display_scale=self.display_scale,
             preset_store=self._preset_store, error_png_option=self.opt_error_png,
             on_error_png_toggled=self._on_error_png_toggled,
-            show_emulator_link=True,
             action_tabs=(
                 ("Quick Tools & Diagnostics", (
                     ("Screenshot", self.run_screenshot_test),
@@ -2145,10 +2137,8 @@ class ROKAutomationApp:
         env["ROK_STATE_DIR"] = str(self._state_path(".").resolve())
         env[FARMING_HISTORY_ENV] = str(farming_history_path().resolve())
         env["ROK_GUI_WORKER"] = "1"
-        env[RESTART_ROK_PREFERENCE_ENV] = str(restart_rok_preference_path().resolve())
-        env[ERROR_PNG_PREFERENCE_ENV] = str(error_png_preference_path().resolve())
-        env[AUTO_HEAL_PREFERENCE_ENV] = str(auto_heal_preference_path().resolve())
-        use_cuda = bool(self.opt_cuda_ocr.get())
+        env[SETTINGS_PATH_ENV] = str(settings_path().resolve())
+        use_cuda = not getattr(sys, "frozen", False) and cuda_ocr_enabled()
         env[CUDA_OCR_ENV] = "1" if use_cuda else "0"
         if use_cuda:
             cmd = [worker_command(cuda_ocr=True)[0], *cmd[1:]]
@@ -2249,7 +2239,6 @@ class ROKAutomationApp:
             cmd.extend(["--emulator", self.selected_emulator()])
         cmd.extend(["--emulator-index", str(self._instance_index)])
         try:
-            set_error_png_enabled(bool(self.opt_error_png.get()))
             clear_paused(self._state_path("pause.flag"))
             process = self._spawn_process(cmd)
         except Exception as exc:

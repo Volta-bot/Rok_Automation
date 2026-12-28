@@ -15,10 +15,11 @@ from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.vip_shop import VipShopResult
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.error_screenshots import (
-    ERROR_PNG_FLAG_FILENAME, ERROR_PNG_PREFERENCE_ENV, RUN_STARTED_AT_ENV, ErrorScreenshots,
+    ERROR_PNG_FLAG_FILENAME, RUN_STARTED_AT_ENV, ErrorScreenshots,
     error_png_enabled, error_screenshot_run, report_failure, set_error_png_enabled,
 )
 from rok_automation.game.interface import TimingConfig
+from rok_automation.settings import SETTINGS_PATH_ENV
 from rok_automation.ui.app import ADDITIONAL_FARMING_OPTIONS, ROKAutomationApp, create_farming_options
 from rok_automation.vision.screen import ScreenDetection, ScreenState, TemplateHit, cache_captured_frame
 
@@ -183,27 +184,29 @@ class TestErrorScreenshots(unittest.TestCase):
 
             controller.opt_error_png.set(True)
             ROKAutomationApp._on_error_png_toggled(controller)
-            self.assertTrue(self.flag.is_file())
+            self.assertTrue(error_png_enabled())
+            self.assertFalse(self.flag.exists())
             saved = report_failure(None, "forge", instance="mumu-0", log=self.log)
             self.assertTrue(saved.is_file())
 
             controller.opt_error_png.set(False)
             ROKAutomationApp._on_error_png_toggled(controller)
-            self.assertFalse(self.flag.exists())
+            self.assertFalse(error_png_enabled())
             self.assertIsNone(report_failure(None, "city res", instance="mumu-0", log=self.log))
             self.assertEqual(list(saved.parent.glob("*.png")), [saved])
 
     def test_error_png_preference_is_global_and_used_by_other_instances(self):
         set_error_png_enabled(True)
-        self.assertTrue(self.flag.is_file())
-        self.assertFalse((self.state / "instances" / "1" / ERROR_PNG_FLAG_FILENAME).exists())
+        config = self.state / "settings.json"
+        self.assertTrue(config.is_file())
+        self.assertFalse(self.flag.exists())
         with patch.dict(os.environ, {
             "ROK_STATE_DIR": str(self.state / "instances" / "1"),
-            ERROR_PNG_PREFERENCE_ENV: str(self.flag),
+            SETTINGS_PATH_ENV: str(config),
         }):
             self.assertTrue(error_png_enabled())
             set_error_png_enabled(False)
-        self.assertFalse(self.flag.exists())
+        self.assertFalse(error_png_enabled())
 
     def test_city_and_forge_failures_keep_their_own_frames(self):
         set_error_png_enabled(True, self.flag)

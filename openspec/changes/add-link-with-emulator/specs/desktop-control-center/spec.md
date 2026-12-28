@@ -2,7 +2,7 @@
 
 ### Requirement: Keep secondary actions in Settings
 
-Both controllers SHALL open Settings from the gear button and group preferences, preset loading, and secondary actions with clear labels. The controllers SHALL share farming preferences and preset loading across all instances. Diagnostics, tests, and account skips SHALL act on the selected instance. Single Controllers SHALL share the **Link with emulator** preference.
+Both controllers SHALL open Settings from the gear button and group preferences, preset loading, and secondary actions with clear labels. They SHALL use one configuration file for global preferences, preset loading, and saved farming presets. Diagnostics, tests, and account skips SHALL act on the selected instance.
 
 #### Scenario: The user opens Settings in the Single Controller
 
@@ -15,8 +15,7 @@ Both controllers SHALL open Settings from the gear button and group preferences,
 #### Scenario: The user opens Settings in the Master Controller
 
 - **WHEN** the user clicks the gear button in the Master Controller header
-- **THEN** Preferences exposes the global settings for all farming workers, including Save Error PNGs
-- **AND** Link with emulator is available only in Single Controller Settings
+- **THEN** Preferences exposes the shared settings, including Save Error PNGs and Link with emulator
 
 #### Scenario: The Settings window is already open
 
@@ -40,8 +39,14 @@ Both controllers SHALL open Settings from the gear button and group preferences,
 
 #### Scenario: The user changes Link with emulator
 
-- **WHEN** the user enables or disables Link with emulator
-- **THEN** the preference is persisted and applies to open and future Single Controllers
+- **WHEN** the user enables or disables Link with emulator in either controller
+- **THEN** the shared preference is persisted and applies to open and future Single Controllers and their respective MuMu instances
+
+#### Scenario: The user upgrades with existing settings
+
+- **WHEN** an installation with saved presets, preset loading options, or legacy preference flags opens Settings
+- **THEN** both controllers use the existing values
+- **AND** the next save stores those values in the shared configuration file
 
 ## ADDED Requirements
 

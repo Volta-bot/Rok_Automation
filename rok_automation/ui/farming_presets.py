@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import json
-import sys
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from rok_automation.storage import write_json
+from rok_automation.settings import edit_settings, read_settings_document
 
 FarmingPreset = dict[str, bool | str]
 MINUTES_PER_DAY = 24 * 60
@@ -122,39 +120,26 @@ class FarmingPresetStore:
         library = self._read_library()
         return library.loading, library.presets
 
-    def _read_library(self) -> _PresetLibrary:
-        try:
-            with self.path.open(encoding="utf-8") as stream:
-                library = json.load(stream)
-        except FileNotFoundError:
-            return _PresetLibrary()
-        except ValueError as exc:
-            raise ValueError("The saved preset library could not be read.") from exc
-
-        if not isinstance(library, dict):
-            raise ValueError("The saved preset library has an invalid format.")
-        loading = PresetLoading()
-        presets = library
-        version = library.get("version")
-        if type(version) is int:
-            presets = library.get("presets")
-            if version not in (1, 2, 3, 4) or not isinstance(presets, dict):
-                raise ValueError("The saved preset library has an unsupported format.")
-            if version == 1:
-                loading = PresetLoading(startup=self._migrate_startup(library.get("startup"), presets))
+    def _read_library(self, library: dict | None = None) -> _PresetLibrary:
+        if library is None:
+            library = read_settings_document(self.path)
+        version = library["version"]
+        presets = library["presets"]
+        if version == 1:
+            loading = PresetLoading(startup=self._migrate_startup(library.get("startup"), presets))
+        else:
+            raw_loading = library.get("loading")
+            if not isinstance(raw_loading, dict):
+                raise ValueError("The saved preset loading preferences are invalid.")
+            startup = self._read_preference(raw_loading.get("startup"))
+            raw_timed = raw_loading.get("timed")
+            if version == 2:
+                timed = self._migrate_timed(raw_timed, presets)
             else:
-                raw_loading = library.get("loading")
-                if not isinstance(raw_loading, dict):
-                    raise ValueError("The saved preset loading preferences are invalid.")
-                startup = self._read_preference(raw_loading.get("startup"))
-                raw_timed = raw_loading.get("timed")
-                if version == 2:
-                    timed = self._migrate_timed(raw_timed, presets)
-                else:
-                    timed = self._read_timed(raw_timed, presets)
-                if startup.enabled and timed.enabled:
-                    raise ValueError("Only one automatic preset loading option can be enabled.")
-                loading = PresetLoading(startup, timed)
+                timed = self._read_timed(raw_timed, presets)
+            if startup.enabled and timed.enabled:
+                raise ValueError("Only one automatic preset loading option can be enabled.")
+            loading = PresetLoading(startup, timed)
         names = set()
         for name, options in presets.items():
             if not name or name != name.strip() or name.casefold() in names:
@@ -343,28 +328,8 @@ class FarmingPresetStore:
 
     @contextmanager
     def _edit(self) -> Iterator[_PresetLibrary]:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        # Keep the lock on a separate file so replacing the JSON cannot release it.
-        with self.path.with_suffix(".lock").open("a+b") as lock:
-            try:
-                if sys.platform == "win32":
-                    import msvcrt
-
-                    lock.seek(0)
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-
-                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as exc:
-                raise OSError("Another window is updating the preset library. Try again.") from exc
-            library = self._read_library()
+        with edit_settings(self.path) as document:
+            library = self._read_library(document)
             yield library
-            if library.loading != PresetLoading():
-                write_json(self.path, {
-                    "version": 4,
-                    "presets": library.presets,
-                    "loading": asdict(library.loading),
-                })
-            else:
-                write_json(self.path, library.presets)
+            document.pop("startup", None)
+            document.update(version=4, presets=library.presets, loading=asdict(library.loading))

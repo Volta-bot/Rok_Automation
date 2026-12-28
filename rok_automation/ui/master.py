@@ -321,7 +321,7 @@ class MasterController:
         self._pair_workers = {} if len(selected) == 2 else None
         self._launch_failed = False
         self.preset_controls.load_automatically()
-        options = {name: variable.get() for name, variable in self.options.items()}
+        options = self.preset_controls.capture()
         for instance in selected:
             try:
                 self._open_controller(instance, options)

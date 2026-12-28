@@ -1,10 +1,12 @@
 import json
+import os
 import tempfile
 import unittest
 from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
+from rok_automation.settings import SETTINGS_PATH_ENV, preference_enabled, set_preference
 from rok_automation.ui.farming_presets import (
     FarmingPresetStore, PresetLoading, PresetOccurrence, PresetWindow, StartupPreset, TimedPreset, TimedSchedule,
 )
@@ -72,6 +74,44 @@ class TestFarmingPresetStore(unittest.TestCase):
                 other.create("City", options)
         other.create("City", options)
         self.assertEqual(self.store.read(), {"Daily": options, "City": options})
+
+    def test_shared_config_preserves_legacy_flags_and_preset_loading(self):
+        config = self.path.with_name("settings.json")
+        store = FarmingPresetStore(config, self.store.boolean_options, self.store.choices)
+        self.path.write_text(json.dumps({
+            "version": 1,
+            "presets": {"Daily": {"enabled": True, "material": "Bone"}},
+            "startup": {"master": {"enabled": True, "name": "Daily"}},
+        }), encoding="utf-8")
+        legacy_flags = ("restart_rok_disabled.flag", "error_png.flag", "save_logs.flag",
+                        "auto_heal.flag", "cuda_ocr.flag", "link_with_emulator.flag")
+        for filename in legacy_flags:
+            config.with_name(filename).touch()
+
+        with patch.dict(os.environ, {SETTINGS_PATH_ENV: str(config)}):
+            self.assertTrue(preference_enabled("link_with_emulator"))
+            self.assertEqual(store.read_loading()[0].startup, StartupPreset(True, "Daily"))
+            set_preference("link_with_emulator", False)
+            store.rename("Daily", "City")
+            self.assertEqual(store.read_loading()[0].startup, StartupPreset(True, "City"))
+            self.assertFalse(preference_enabled("link_with_emulator"))
+            self.assertFalse(preference_enabled("restart_rok"))
+            for preference in ("error_png", "save_logs", "auto_heal", "cuda_ocr"):
+                self.assertTrue(preference_enabled(preference))
+
+        saved = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual(saved["loading"]["startup"]["name"], "City")
+        self.assertFalse(saved["preferences"]["link_with_emulator"])
+        self.assertTrue(all(config.with_name(filename).is_file() for filename in legacy_flags))
+
+    def test_preference_and_preset_writes_use_the_same_lock(self):
+        with patch.dict(os.environ, {SETTINGS_PATH_ENV: str(self.path)}):
+            with self.store._edit():
+                with self.assertRaisesRegex(OSError, "Another window"):
+                    set_preference("link_with_emulator", True)
+            set_preference("link_with_emulator", True)
+            self.store.create("Daily", {"enabled": False, "material": "Iron"})
+            self.assertTrue(preference_enabled("link_with_emulator"))
 
     def test_invalid_library_is_reported_and_preserved(self):
         invalid = '{"Daily": {"enabled": "yes", "material": "Iron"}}'
