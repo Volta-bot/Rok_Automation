@@ -35,6 +35,7 @@ from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.runtime import CUDA_OCR_ENV
 from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
+from rok_automation.ui.farming_presets import PresetWindow, TimedSchedule
 from rok_automation.ui.preset_controls import PresetLoadingControls, _PresetNameDialog
 from rok_automation.automation.gmail_switcher import GMAIL_PROGRESS_UPDATED
 from rok_automation.automation.farming_history import FarmingPeriod, GatheringDispatch, record_dispatch
@@ -509,7 +510,7 @@ class TestROKAutomationApp(unittest.TestCase):
         store = app.preset_controls.store
         preset = {**app.preset_controls.capture(), "opt_daily_reward": True, "opt_event_pumpkin": True}
         store.create("Rewards", preset)
-        store.set_timed(enabled=True, name="Rewards")
+        store.save_schedule(TimedSchedule("Rewards"), expected=TimedSchedule(), enable=True)
         settings = next(widget for widget in self._settings_tab("Preset Loading").winfo_children()
                         if isinstance(widget, PresetLoadingControls))
         self.assertFalse(settings.startup_toggle.instate(["selected"]))
@@ -519,14 +520,17 @@ class TestROKAutomationApp(unittest.TestCase):
         settings.startup_toggle.invoke()
         self.assertTrue(settings.startup_toggle.instate(["selected", "!disabled"]))
         self.assertTrue(settings.timed_toggle.instate(["!selected", "!disabled"]))
-        for widget in (
-            settings.startup_selector, settings.timed_selector,
-            settings.start_hour, settings.start_minute, settings.end_hour, settings.end_minute,
-        ):
-            self.assertTrue(widget.instate(["readonly", "!disabled"]))
-        settings.start_minute.current(15)
-        settings.start_minute.event_generate("<<ComboboxSelected>>")
-        self.assertEqual(store.read_loading()[0].timed.start, 6 * 60 + 15)
+        self.assertTrue(settings.startup_selector.instate(["readonly", "!disabled"]))
+        settings.edit_schedule_button.invoke()
+        editor = settings._editor
+        self.assertEqual(editor.title(), "Edit time window")
+        self.assertEqual(editor.default_selector.get(), "Rewards")
+        editor.add_button.invoke()
+        editor._start.set("06:15")
+        editor._end.set("07:00")
+        editor.apply_button.invoke()
+        editor.save_button.invoke()
+        self.assertEqual(store.read_loading()[0].timed.schedule.windows, (PresetWindow("Rewards", 375, 420),))
         self.assertTrue(settings.startup_toggle.instate(["selected"]))
         self.assertEqual(app.preset_controls.selected_name, "")
         self.assertFalse(app.opt_daily_reward.get())
@@ -553,7 +557,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertTrue(settings.startup_toggle.instate(["!selected", "!disabled"]))
         self.assertTrue(settings.timed_toggle.instate(["selected", "!disabled"]))
         self.assertEqual(settings.startup_selector.get(), "Rewards")
-        self.assertEqual(settings.timed_selector.get(), "Rewards")
+        self.assertEqual(store.read_loading()[0].timed.schedule.default_name, "Rewards")
         active = store.read_loading()[0]
         self.assertFalse(active.startup.enabled)
         self.assertTrue(active.timed.enabled)
@@ -573,7 +577,14 @@ class TestROKAutomationApp(unittest.TestCase):
             **presets.capture(), "opt_override_resource": True,
             "opt_override_resource_choice": "Wood", "opt_forge_material": "Bone",
         })
-        presets.store.set_timed(enabled=True, name="Morning", start=6 * 60, end=7 * 60)
+        presets.store.path.write_text(json.dumps({
+            "version": 2,
+            "presets": presets.store.read(),
+            "loading": {
+                "startup": {"enabled": False, "name": None},
+                "timed": {"enabled": True, "name": "Morning", "start": 360, "end": 420},
+            },
+        }), encoding="utf-8")
         with patch("rok_automation.ui.preset_controls.datetime") as clock, patch.object(app, "_start_worker") as start:
             clock.now.return_value = datetime(2026, 12, 24, 6, 45)
             app.btn_farm_current_rok.invoke()
@@ -590,6 +601,129 @@ class TestROKAutomationApp(unittest.TestCase):
             self.assertNotIn("--resource-override", start.call_args.args[0])
         self.assertEqual(presets.selector.get(), "")
         self.assertEqual(app.opt_forge_material.get(), "Iron")
+
+    def test_schedule_editor_sorts_edits_and_preserves_the_default_row(self):
+        store = self.app.preset_controls.store
+        settings = next(widget for widget in self._settings_tab("Preset Loading").winfo_children()
+                        if isinstance(widget, PresetLoadingControls))
+        settings.edit_schedule_button.invoke()
+        empty = settings._editor
+        self.assertTrue(empty.save_button.instate(["disabled"]))
+        self.assertTrue(empty.add_button.instate(["disabled"]))
+        self.assertIn("Save a farming preset", empty._error.get())
+        empty.destroy()
+
+        for name in ("Default", "Other"):
+            store.create(name, self.app.preset_controls.capture())
+        settings.refresh()
+        settings.edit_schedule_button.invoke()
+        editor = settings._editor
+        self.assertEqual(editor.cget("background"), ModernColors.BG_CARD)
+        editor.default_selector.current(0)
+
+        def add_window(start, end):
+            editor.add_button.invoke()
+            editor._start.set(start)
+            editor._end.set(end)
+            editor.apply_button.invoke()
+
+        add_window("22:00", "01:00")
+        add_window("06:00", "07:00")
+        self.assertEqual([row.start for row in editor._windows], [360, 1320])
+        self.assertIn("22:00", editor._row_buttons[2].cget("text"))
+        editor._row_buttons[2].invoke()
+        editor._start.set("04:00")
+        editor._end.set("05:00")
+        editor._preset.set("Other")
+        editor.apply_button.invoke()
+        self.assertEqual(editor._windows[0], PresetWindow("Other", 240, 300))
+        editor._row_buttons[1].invoke()
+        editor._row_buttons[1].invoke()
+        editor.default_selector.current(1)
+        editor.save_button.invoke()
+        self.assertEqual(store.read_loading()[0].timed.schedule, TimedSchedule("Other"))
+        self.assertEqual(set(store.read()), {"Default", "Other"})
+
+    def test_first_time_timed_setup_is_saved_only_when_the_draft_is_valid(self):
+        store = self.app.preset_controls.store
+        store.create("Farm", self.app.preset_controls.capture())
+        store.set_startup(enabled=True, name="Farm")
+        settings = next(widget for widget in self._settings_tab("Preset Loading").winfo_children()
+                        if isinstance(widget, PresetLoadingControls))
+        settings.timed_toggle.invoke()
+        cancelled = settings._editor
+        self.assertTrue(cancelled.enable_on_save)
+        cancelled.default_selector.current(0)
+        cancelled.destroy()
+        self.assertTrue(settings.startup_toggle.instate(["selected"]))
+        self.assertFalse(settings.timed_toggle.instate(["selected"]))
+        self.assertEqual(store.read_loading()[0].timed.schedule, TimedSchedule())
+
+        settings.timed_toggle.invoke()
+        editor = settings._editor
+        editor.save_button.invoke()
+        self.assertIn("default preset", editor._error.get())
+        editor.default_selector.current(0)
+        for start, end in (("22:00", "01:00"), ("00:30", "02:00")):
+            editor.add_button.invoke()
+            editor._start.set(start)
+            editor._end.set(end)
+            editor.apply_button.invoke()
+        editor.save_button.invoke()
+        self.assertIn("overlap", editor._error.get())
+        self.assertTrue(store.read_loading()[0].startup.enabled)
+        editor._row_buttons[1].invoke()
+        with patch("rok_automation.storage.os.fsync", side_effect=OSError("write failed")):
+            editor.save_button.invoke()
+        self.assertIn("write failed", editor._error.get())
+        self.assertEqual(len(editor._windows), 1)
+        self.assertTrue(store.read_loading()[0].startup.enabled)
+        editor.save_button.invoke()
+        self.assertFalse(editor.winfo_exists())
+        loading, _ = store.read_loading()
+        self.assertFalse(loading.startup.enabled)
+        self.assertTrue(loading.timed.enabled)
+        self.assertEqual(loading.timed.schedule, TimedSchedule("Farm", (PresetWindow("Farm", 1320, 60),)))
+        self.assertTrue(settings.timed_toggle.instate(["selected"]))
+
+    def test_timed_presets_switch_between_windows_and_default_on_starts(self):
+        app = self.app
+        app._bind_instance(EmulatorInstance(0, "Farm 0"))
+        presets = app.preset_controls
+        for name, material in (("Default", "Wood"), ("Morning", "Bone"), ("Evening", "Iron")):
+            presets.store.create(name, {**presets.capture(), "opt_auto_forge": True, "opt_forge_material": material})
+        presets.store.save_schedule(TimedSchedule("Default", (
+            PresetWindow("Morning", 360, 420), PresetWindow("Evening", 1140, 1200),
+        )), expected=TimedSchedule(), enable=True)
+        with patch("rok_automation.ui.preset_controls.datetime") as clock, patch.object(app, "_start_worker") as start:
+            clock.now.return_value = datetime(2026, 12, 24, 6)
+            app.btn_farm_current_rok.invoke()
+            self.assertEqual(presets.selected_name, "Morning")
+            self.assertEqual(app.opt_forge_material.get(), "Bone")
+
+            app.opt_forge_material.set("Iron")
+            clock.now.return_value = datetime(2026, 12, 24, 6, 59)
+            app.btn_farm_current_rok.invoke()
+            self.assertEqual(app.opt_forge_material.get(), "Iron")
+
+            clock.now.return_value = datetime(2026, 12, 24, 7)
+            app.btn_farm_current_rok.invoke()
+            self.assertEqual(presets.selected_name, "Default")
+            self.assertEqual(app.opt_forge_material.get(), "Wood")
+
+            app.opt_forge_material.set("Bone")
+            clock.now.return_value = datetime(2026, 12, 24, 12)
+            app.btn_farm_current_rok.invoke()
+            self.assertEqual(app.opt_forge_material.get(), "Bone")
+
+            clock.now.return_value = datetime(2026, 12, 24, 19)
+            with patch.object(app, "_is_running", True):
+                app.btn_farm_current_rok.invoke()
+            self.assertEqual(presets.selected_name, "Default")
+            self.assertEqual(start.call_count, 4)
+            app.btn_farm_current_rok.invoke()
+            self.assertEqual(presets.selected_name, "Evening")
+            self.assertEqual(app.opt_forge_material.get(), "Iron")
 
     def test_settings_window_saves_and_clears_the_cuda_preference(self):
         button = self.app.settings_button

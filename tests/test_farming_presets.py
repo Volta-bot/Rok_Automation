@@ -5,7 +5,9 @@ from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from rok_automation.ui.farming_presets import FarmingPresetStore, PresetLoading, StartupPreset, TimedPreset
+from rok_automation.ui.farming_presets import (
+    FarmingPresetStore, PresetLoading, PresetOccurrence, PresetWindow, StartupPreset, TimedPreset, TimedSchedule,
+)
 
 
 class TestFarmingPresetStore(unittest.TestCase):
@@ -90,25 +92,100 @@ class TestFarmingPresetStore(unittest.TestCase):
         }), encoding="utf-8")
         other = self.open_store()
         self.assertEqual(other.read_loading()[0].startup, StartupPreset(True, "version"))
-        other.set_timed(enabled=True, name="version", start=23 * 60, end=60)
+        other.save_schedule(
+            TimedSchedule("version", (PresetWindow("version", 23 * 60, 60), PresetWindow("version", 300, 360))),
+            expected=TimedSchedule(), enable=True,
+        )
 
         self.store.rename("version", "Daily")
         loading, presets = self.open_store().read_loading()
         self.assertEqual(presets, {"Daily": options, "Other": options})
         self.assertEqual(loading.startup, StartupPreset(False, "Daily"))
-        self.assertEqual(loading.timed, TimedPreset(True, "Daily", 23 * 60, 60))
+        renamed = TimedSchedule("Daily", (PresetWindow("Daily", 300, 360), PresetWindow("Daily", 23 * 60, 60)))
+        self.assertEqual(loading.timed, TimedPreset(True, renamed))
         other.set_startup(enabled=True)
-        self.assertEqual(self.store.read_loading()[0].timed, TimedPreset(False, "Daily", 23 * 60, 60))
-        self.store.set_timed(name="Other", start=22 * 60, end=120)
+        self.assertEqual(self.store.read_loading()[0].timed, TimedPreset(False, renamed))
+        updated = TimedSchedule("Other", (PresetWindow("Other", 22 * 60, 120),))
+        self.store.save_schedule(updated, expected=renamed)
         self.assertEqual(other.read_loading()[0], PresetLoading(
-            StartupPreset(True, "Daily"), TimedPreset(False, "Other", 22 * 60, 120),
+            StartupPreset(True, "Daily"), TimedPreset(False, updated),
         ))
-        self.store.set_timed(enabled=True)
-        self.assertEqual(other.read_loading()[0], PresetLoading(
-            StartupPreset(False, "Daily"), TimedPreset(True, "Other", 22 * 60, 120),
+        other.set_timed(enabled=True)
+        self.assertEqual(self.store.read_loading()[0], PresetLoading(
+            StartupPreset(False, "Daily"), TimedPreset(True, updated),
         ))
         with self.assertRaisesRegex(ValueError, "no longer available"):
             self.store.set_startup(name="version")
+
+    def test_version_two_keeps_a_valid_timed_window_until_a_default_is_saved(self):
+        payload = {
+            "version": 2,
+            "presets": {"Night": {"enabled": True, "material": "Iron"}},
+            "loading": {
+                "startup": {"enabled": False, "name": "Night"},
+                "timed": {"enabled": True, "name": "Night", "start": 1380, "end": 60},
+            },
+        }
+        self.path.write_text(json.dumps(payload), encoding="utf-8")
+        window = PresetWindow("Night", 1380, 60)
+        legacy = TimedSchedule(windows=(window,))
+        self.assertEqual(self.store.read_loading()[0], PresetLoading(
+            StartupPreset(False, "Night"), TimedPreset(True, legacy),
+        ))
+        with self.subTest("zero-length legacy rule"):
+            invalid = json.loads(json.dumps(payload))
+            invalid["loading"]["timed"]["end"] = 1380
+            self.path.write_text(json.dumps(invalid), encoding="utf-8")
+            self.assertEqual(self.store.read_loading()[0].timed, TimedPreset(True))
+        self.path.write_text(json.dumps(payload), encoding="utf-8")
+        updated = TimedSchedule("Night", (window,))
+        self.store.save_schedule(updated, expected=legacy)
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["version"], 3)
+        self.assertEqual(self.open_store().read_loading()[0].timed, TimedPreset(True, updated))
+
+    def test_schedule_validates_before_changing_the_saved_mode_or_windows(self):
+        self.store.create("Farm", {"enabled": True, "material": "Iron"})
+        self.store.set_startup(enabled=True, name="Farm")
+        with self.assertRaisesRegex(ValueError, "default preset"):
+            self.store.set_timed(enabled=True)
+        before = self.path.read_bytes()
+        early = PresetWindow("Farm", 60, 120)
+        adjacent = PresetWindow("Farm", 120, 180)
+        night = PresetWindow("Farm", 1380, 60)
+        cases = (
+            (TimedSchedule(windows=(early,)), "default"),
+            (TimedSchedule("Gone"), "no longer available"),
+            (TimedSchedule("Farm", (PresetWindow("Gone", 60, 120),)), "no longer available"),
+            (TimedSchedule("Farm", (PresetWindow("Farm", 1440, 120),)), "24-hour"),
+            (TimedSchedule("Farm", (PresetWindow("Farm", 60, 60),)), "different end"),
+            (TimedSchedule("Farm", (early, early)), "overlap"),
+            (TimedSchedule("Farm", (early, PresetWindow("Farm", 90, 150))), "overlap"),
+            (TimedSchedule("Farm", (night, PresetWindow("Farm", 30, 90))), "overlap"),
+        )
+        for schedule, error in cases:
+            with self.subTest(schedule=schedule), self.assertRaisesRegex(ValueError, error):
+                self.store.save_schedule(schedule, expected=TimedSchedule(), enable=True)
+            self.assertEqual(self.path.read_bytes(), before)
+        with patch("rok_automation.storage.os.fsync", side_effect=OSError("write failed")):
+            with self.assertRaisesRegex(OSError, "write failed"):
+                self.store.save_schedule(TimedSchedule("Farm"), expected=TimedSchedule(), enable=True)
+        self.assertEqual(self.path.read_bytes(), before)
+
+        self.store.save_schedule(TimedSchedule("Farm", (night, adjacent, early)), expected=TimedSchedule())
+        sorted_schedule = TimedSchedule("Farm", (early, adjacent, night))
+        self.assertEqual(self.open_store().read_loading()[0].timed, TimedPreset(False, sorted_schedule))
+        self.store.save_schedule(TimedSchedule("Farm"), expected=sorted_schedule, enable=True)
+        self.assertEqual(self.store.read_loading()[0].timed, TimedPreset(True, TimedSchedule("Farm")))
+
+    def test_stale_schedule_draft_cannot_replace_another_windows_save(self):
+        self.store.create("Farm", {"enabled": True, "material": "Iron"})
+        other = self.open_store()
+        previous = self.store.read_loading()[0].timed.schedule
+        updated = TimedSchedule("Farm", (PresetWindow("Farm", 60, 120),))
+        other.save_schedule(updated, expected=previous, enable=True)
+        with self.assertRaisesRegex(ValueError, "changed in another window"):
+            self.store.save_schedule(TimedSchedule("Farm"), expected=previous)
+        self.assertEqual(other.read_loading()[0].timed, TimedPreset(True, updated))
 
     def test_presets_from_early_healing_builds_ignore_the_old_healing_option(self):
         store = self.open_store()
@@ -126,16 +203,36 @@ class TestFarmingPresetStore(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid farming option values"):
             store.create("Invalid", {"enabled": True, "material": "Iron", "opt_auto_heal": True})
 
+    def test_schedule_resolves_shared_boundaries_overnight_windows_and_distinct_default_gaps(self):
+        morning = PresetWindow("Morning", 360, 420)
+        shared_boundary = PresetWindow("Day", 420, 600)
+        overnight = PresetWindow("Night", 1380, 60)
+        schedule = TimedSchedule("Default", (morning, shared_boundary, overnight))
+        cases = (
+            (datetime(2026, 12, 24, 0, 30), "Night", datetime(2026, 12, 23, 23)),
+            (datetime(2026, 12, 24, 1), "Default", datetime(2026, 12, 24, 1)),
+            (datetime(2026, 12, 24, 5, 59), "Default", datetime(2026, 12, 24, 1)),
+            (datetime(2026, 12, 24, 6), "Morning", datetime(2026, 12, 24, 6)),
+            (datetime(2026, 12, 24, 7), "Day", datetime(2026, 12, 24, 7)),
+            (datetime(2026, 12, 24, 10), "Default", datetime(2026, 12, 24, 10)),
+        )
+        for now, name, start in cases:
+            with self.subTest(now=now):
+                occurrence = schedule.occurrence_at(now)
+                self.assertEqual((occurrence.name, occurrence.starts_at), (name, start))
+        default_only = TimedSchedule("Default")
+        self.assertEqual(default_only.occurrence_at(cases[0][0]), PresetOccurrence("Default"))
+        self.assertEqual(default_only.occurrence_at(cases[-1][0]), PresetOccurrence("Default"))
+        self.assertIsNone(TimedSchedule(windows=(morning,)).occurrence_at(cases[0][0]))
+
     def test_timed_windows_include_start_exclude_end_and_keep_the_same_day_across_midnight(self):
-        overnight = TimedPreset(True, "Night", 23 * 60 + 30, 60)
+        overnight = PresetWindow("Night", 23 * 60 + 30, 60)
         self.assertIsNone(overnight.window_day(datetime(2026, 12, 23, 23, 29)))
         self.assertEqual(overnight.window_day(datetime(2026, 12, 23, 23, 30)), date(2026, 12, 23))
         self.assertEqual(overnight.window_day(datetime(2026, 12, 24, 0, 59)), date(2026, 12, 23))
         self.assertIsNone(overnight.window_day(datetime(2026, 12, 24, 1, 0)))
 
-        daytime = TimedPreset(True, "Day", 6 * 60, 7 * 60)
+        daytime = PresetWindow("Day", 6 * 60, 7 * 60)
         self.assertEqual(daytime.window_day(datetime(2026, 12, 24, 6, 0)), date(2026, 12, 24))
         self.assertIsNone(daytime.window_day(datetime(2026, 12, 24, 7, 0)))
-        self.assertIsNone(TimedPreset(start=0, end=0).window_day(datetime(2026, 12, 24)))
-        with self.assertRaisesRegex(ValueError, "valid 24-hour"):
-            self.store.set_timed(start=1440)
+        self.assertIsNone(PresetWindow("Unused", 0, 0).window_day(datetime(2026, 12, 24)))

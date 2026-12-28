@@ -18,6 +18,7 @@ from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.storage import write_json
 from rok_automation.ui.app import ROKAutomationApp
+from rok_automation.ui.farming_presets import PresetWindow, TimedSchedule
 from rok_automation.ui.master import MasterController
 from rok_automation.ui.preset_controls import PresetLoadingControls
 
@@ -151,7 +152,10 @@ class TestMasterController(unittest.TestCase):
         self.assertTrue(self.master.options["opt_cuda_ocr"].get())
         self.assertFalse(self.master.controllers)
         presets.store.set_startup(enabled=False)
-        presets.store.set_timed(enabled=True, name="Launch", start=6 * 60, end=7 * 60)
+        presets.store.save_schedule(
+            TimedSchedule("Existing", (PresetWindow("Launch", 360, 420),)),
+            expected=TimedSchedule(), enable=True,
+        )
         presets.selector.current(0)
         presets.selector.event_generate("<<ComboboxSelected>>")
         self.assertFalse(self.master.options["opt_override_resource"].get())
@@ -214,6 +218,33 @@ class TestMasterController(unittest.TestCase):
         self.master.close()
         self.assertEqual(self.root.state(), "withdrawn")
         self.assertTrue(self.master.controllers[0].root.winfo_exists())
+
+    def test_launch_uses_one_default_snapshot_when_a_window_opens_during_handoff(self):
+        master = self.master
+        presets = master.preset_controls
+        original = presets.capture()
+        presets.store.create("Default", {**original, "opt_override_resource_choice": "Wood"})
+        presets.store.create("Window", {**original, "opt_override_resource_choice": "Stone"})
+        presets.store.save_schedule(
+            TimedSchedule("Default", (PresetWindow("Window", 360, 420),)),
+            expected=TimedSchedule(), enable=True,
+        )
+        for index, row in master.rows.items():
+            row.selected.set(index in (0, 1))
+        snapshots = []
+
+        def handoff(_instance, options):
+            snapshots.append(options)
+            clock.now.return_value = datetime(2026, 12, 24, 6)
+
+        with patch("rok_automation.ui.preset_controls.datetime") as clock, patch.object(
+            master, "_open_controller", side_effect=handoff,
+        ):
+            clock.now.return_value = datetime(2026, 12, 24, 5, 59)
+            master.start()
+            clock.now.assert_called_once_with()
+        self.assertEqual(presets.selected_name, "Default")
+        self.assertEqual([snapshot["opt_override_resource_choice"] for snapshot in snapshots], ["Wood", "Wood"])
 
     def test_save_error_pngs_preference_survives_reopen(self):
         self.master.options["opt_error_png"].set(True)
@@ -316,13 +347,16 @@ class TestMasterController(unittest.TestCase):
         notebook = next(widget for widget in window.winfo_children() if isinstance(widget, ttk.Notebook))
         tab = window.nametowidget(notebook.tabs()[1])
         settings = next(widget for widget in tab.winfo_children() if isinstance(widget, PresetLoadingControls))
-        settings.start_hour.current(23)
-        settings.start_hour.event_generate("<<ComboboxSelected>>")
-        settings.end_hour.current(1)
-        settings.end_hour.event_generate("<<ComboboxSelected>>")
-        settings.timed_selector.current(0)
-        settings.timed_selector.event_generate("<<ComboboxSelected>>")
+        settings.edit_schedule_button.invoke()
+        editor = settings._editor
+        editor.default_selector.current(0)
+        editor.add_button.invoke()
+        editor._start.set("23:00")
+        editor._end.set("01:00")
+        editor.apply_button.invoke()
+        editor.save_button.invoke()
         settings.timed_toggle.invoke()
+        self.assertTrue(settings.timed_toggle.instate(["selected"]))
         self.assertEqual(master.options["opt_override_resource_choice"].get(), "Gold")
         window.destroy()
         store.rename("Night", "Launch")
@@ -345,6 +379,15 @@ class TestMasterController(unittest.TestCase):
         self.assertFalse(reopened.controllers)
         self.assertEqual(single.preset_controls.selector.get(), "Launch")
         self.assertEqual(single.opt_override_resource_choice.get(), "Stone")
+        single.settings_button.invoke()
+        single_settings = next(child for child in single.root.winfo_children() if isinstance(child, tk.Toplevel))
+        tabs = next(child for child in single_settings.winfo_children() if isinstance(child, ttk.Notebook))
+        preset_tab = single_settings.nametowidget(tabs.tabs()[1])
+        controls = next(child for child in preset_tab.winfo_children() if isinstance(child, PresetLoadingControls))
+        controls.edit_schedule_button.invoke()
+        editor = controls._editor
+        self.assertEqual(editor.default_selector.get(), "Launch")
+        self.assertEqual(editor._windows, [PresetWindow("Launch", 1380, 60)])
 
     def test_refresh_preserves_selection_and_checks_new_instances(self):
         self.master.rows[1].selected.set(False)

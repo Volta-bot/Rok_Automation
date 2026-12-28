@@ -5,11 +5,12 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import datetime
 from tkinter import messagebox, simpledialog, ttk
 
 from rok_automation.ui.branding import brand_window
-from rok_automation.ui.farming_presets import FarmingPreset, FarmingPresetStore, TimedPreset
+from rok_automation.ui.farming_presets import FarmingPreset, FarmingPresetStore, PresetOccurrence, TimedSchedule
+from rok_automation.ui.preset_schedule import PresetScheduleDialog
 from rok_automation.ui.rounded import round_corners
 from rok_automation.ui.theme import BODY_FONT, ModernColors, workspace_combobox
 
@@ -64,6 +65,7 @@ class PresetLoadingControls(ttk.Frame):
         self._store = store
         self._startup_enabled = tk.BooleanVar(self)
         self._timed_enabled = tk.BooleanVar(self)
+        self._editor: PresetScheduleDialog | None = None
         self.startup_toggle = ttk.Checkbutton(
             self, text="Load a preset on startup", variable=self._startup_enabled,
             command=lambda: self._save(self._store.set_startup, enabled=self._startup_enabled.get()),
@@ -75,22 +77,14 @@ class PresetLoadingControls(ttk.Frame):
         tk.Frame(self, bg=ModernColors.BG_BORDER, height=1).pack(fill=tk.X, pady=12)
         self.timed_toggle = ttk.Checkbutton(
             self, text="Load a preset during a time window", variable=self._timed_enabled,
-            command=lambda: self._save(self._store.set_timed, enabled=self._timed_enabled.get()),
+            command=self._toggle_timed,
             style="Settings.TCheckbutton",
         )
         self.timed_toggle.pack(anchor="w")
-        clock_label = ttk.Label(self, text="Local time (24-hour)", style="Settings.Description.TLabel")
-        clock_label.pack(anchor="w", padx=(22, 0), pady=(5, 0))
-        clocks = ttk.Frame(self, style="Card.TFrame")
-        clocks.pack(anchor="w", padx=(22, 0), pady=(5, 0))
-        self.start_hour, self.start_minute = self._clock_picker(clocks, "Start", "start")
-        self.end_hour, self.end_minute = self._clock_picker(clocks, "End", "end")
-        self.timed_selector = self._preset_picker("Timed preset", self._store.set_timed)
-        self._clock_fields = (self.start_hour, self.start_minute, self.end_hour, self.end_minute)
-        self._time_note = ttk.Label(
-            self, text="Choose different start and end times.", style="Settings.Description.TLabel",
-            foreground=ModernColors.ACCENT_AMBER,
+        self.edit_schedule_button = ttk.Button(
+            self, text="Edit time window", command=self._open_schedule, style="Workspace.TButton",
         )
+        self.edit_schedule_button.pack(anchor="w", padx=(22, 0), pady=(5, 0))
         self._read_error = ttk.Label(
             self, text="Could not read the preset loading settings.", style="Settings.Description.TLabel",
             foreground=ModernColors.ACCENT_RED,
@@ -110,33 +104,45 @@ class PresetLoadingControls(ttk.Frame):
         selector.bind("<<ComboboxSelected>>", lambda _event: self._save(save, name=selector.get()))
         return selector
 
-    def _clock_picker(
-        self, parent: ttk.Frame, text: str, field: str,
-    ) -> tuple[ttk.Combobox, ttk.Combobox]:
-        row = ttk.Frame(parent, style="Card.TFrame")
-        row.pack(side=tk.LEFT, padx=(0, 16))
-        label = ttk.Label(row, text=text, style="Settings.Description.TLabel")
-        label.pack(side=tk.LEFT, padx=(0, 5))
-        hour, minute = (
-            ttk.Combobox(row, values=tuple(f"{value:02d}" for value in range(limit)), width=2,
-                         font=BODY_FONT, style="Preset.Dark.TCombobox", postcommand=self.refresh)
-            for limit in (24, 60)
+    def _toggle_timed(self) -> None:
+        enabled = self._timed_enabled.get()
+        if enabled:
+            try:
+                loading, presets = self._store.read_loading()
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Preset Loading", str(exc), parent=self.winfo_toplevel())
+                self.refresh()
+                return
+            if loading.timed.schedule.default_name is None:
+                self.refresh()
+                self._show_schedule(loading.timed.schedule, sorted(presets, key=str.casefold), enable=True)
+                return
+        self._save(self._store.set_timed, enabled=enabled)
+
+    def _open_schedule(self) -> None:
+        try:
+            loading, presets = self._store.read_loading()
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Preset Loading", str(exc), parent=self.winfo_toplevel())
+            return
+        self._show_schedule(loading.timed.schedule, sorted(presets, key=str.casefold))
+
+    def _show_schedule(self, schedule: TimedSchedule, names: list[str], *, enable: bool = False) -> None:
+        if self._editor is not None and self._editor.winfo_exists():
+            self._editor.enable_on_save = self._editor.enable_on_save or enable
+            self._editor.deiconify()
+            self._editor.lift()
+            self._editor.focus_set()
+            return
+        self._editor = PresetScheduleDialog(
+            self, self._store, schedule, names, enable_on_save=enable, on_save=self.refresh,
         )
-        hour.pack(side=tk.LEFT)
-        ttk.Label(row, text=":", style="Settings.Description.TLabel").pack(side=tk.LEFT)
-        minute.pack(side=tk.LEFT, padx=(3, 0))
-        for selector in (hour, minute):
-            selector.bind("<<ComboboxSelected>>", lambda _event: self._save(
-                self._store.set_timed, **{field: int(hour.get()) * 60 + int(minute.get())},
-            ))
-        return hour, minute
 
     def refresh(self) -> None:
         try:
             loading, presets = self._store.read_loading()
         except (OSError, ValueError):
-            for widget in (self.startup_toggle, self.startup_selector, self.timed_toggle,
-                           self.timed_selector, *self._clock_fields):
+            for widget in (self.startup_toggle, self.startup_selector, self.timed_toggle, self.edit_schedule_button):
                 widget.configure(state=tk.DISABLED)
             self._read_error.pack(anchor="w", pady=(5, 0))
             return
@@ -148,17 +154,7 @@ class PresetLoadingControls(ttk.Frame):
         self.timed_toggle.configure(state=tk.NORMAL if presets or timed.enabled else tk.DISABLED)
         names = sorted(presets, key=str.casefold)
         self._update_picker(self.startup_selector, names, startup.name)
-        self._update_picker(self.timed_selector, names, timed.name)
-        for widget in self._clock_fields:
-            widget.configure(state="readonly")
-        self.start_hour.current(timed.start // 60)
-        self.start_minute.current(timed.start % 60)
-        self.end_hour.current(timed.end // 60)
-        self.end_minute.current(timed.end % 60)
-        if timed.enabled and timed.start == timed.end:
-            self._time_note.pack(anchor="w", padx=(22, 0), pady=(5, 0))
-        else:
-            self._time_note.pack_forget()
+        self.edit_schedule_button.configure(state=tk.NORMAL)
 
     @staticmethod
     def _update_picker(widget: ttk.Combobox, names: list[str], name: str | None) -> None:
@@ -168,7 +164,7 @@ class PresetLoadingControls(ttk.Frame):
         else:
             widget.set("" if names else "No saved presets")
 
-    def _save(self, save: Callable[..., None], **changes: str | bool | int) -> None:
+    def _save(self, save: Callable[..., None], **changes: str | bool) -> None:
         try:
             save(**changes)
         except (OSError, ValueError) as exc:
@@ -178,8 +174,7 @@ class PresetLoadingControls(ttk.Frame):
 
 @dataclass(frozen=True)
 class _TimedLoad:
-    rule: TimedPreset
-    day: date
+    occurrence: PresetOccurrence
     previous_name: str | None
     previous_options: FarmingPreset
     loaded_options: FarmingPreset
@@ -249,12 +244,11 @@ class FarmingPresetControls(ttk.Frame):
         except (OSError, ValueError) as exc:
             self._warn(f"Could not load automatic preset. {exc}")
             return
-        rule = loading.timed
-        name = rule.name
-        day = rule.window_day(now or datetime.now()) if rule.enabled and name in presets else None
+        timed = loading.timed
+        occurrence = timed.schedule.occurrence_at(now or datetime.now()) if timed.enabled else None
         previous = self._timed_load
         if previous is not None:
-            if previous.day == day and previous.rule == rule:
+            if previous.occurrence == occurrence:
                 return
             self._timed_load = None
             if previous.previous_name is not None:
@@ -266,8 +260,9 @@ class FarmingPresetControls(ttk.Frame):
                 self._apply(restored, live=False)
                 self._show_selected(previous.previous_name if previous.previous_name in presets else "")
 
-        if day is not None and name is not None:
-            self._timed_load = _TimedLoad(rule, day, self.selected_name, self.capture(), presets[name])
+        if occurrence is not None:
+            name = occurrence.name
+            self._timed_load = _TimedLoad(occurrence, self.selected_name, self.capture(), presets[name])
             self._load_saved(name, presets)
         elif startup and loading.startup.enabled:
             name = loading.startup.name

@@ -7,12 +7,17 @@ import sys
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from rok_automation.storage import write_json
 
 FarmingPreset = dict[str, bool | str]
+MINUTES_PER_DAY = 24 * 60
+
+
+def format_schedule_time(minute: int) -> str:
+    return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
 @dataclass(frozen=True)
@@ -22,11 +27,10 @@ class StartupPreset:
 
 
 @dataclass(frozen=True)
-class TimedPreset:
-    enabled: bool = False
-    name: str | None = None
-    start: int = 6 * 60
-    end: int = 7 * 60
+class PresetWindow:
+    name: str
+    start: int
+    end: int
 
     def window_day(self, now: datetime) -> date | None:
         minute = now.hour * 60 + now.minute
@@ -37,6 +41,41 @@ class TimedPreset:
         if minute < self.end:
             return now.date() - timedelta(days=1)
         return None
+
+
+@dataclass(frozen=True)
+class PresetOccurrence:
+    name: str
+    starts_at: datetime | None = None
+    window: PresetWindow | None = None
+
+
+@dataclass(frozen=True)
+class TimedSchedule:
+    default_name: str | None = None
+    windows: tuple[PresetWindow, ...] = ()
+
+    def occurrence_at(self, now: datetime) -> PresetOccurrence | None:
+        for window in self.windows:
+            day = window.window_day(now)
+            if day is not None:
+                start = time(window.start // 60, window.start % 60)
+                return PresetOccurrence(window.name, datetime.combine(day, start, now.tzinfo), window)
+        if self.default_name is None:
+            return None
+        if not self.windows:
+            return PresetOccurrence(self.default_name)
+        minute = now.hour * 60 + now.minute
+        latest_end = max(window.end if window.end <= minute else window.end - MINUTES_PER_DAY
+                         for window in self.windows)
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return PresetOccurrence(self.default_name, midnight + timedelta(minutes=latest_end))
+
+
+@dataclass(frozen=True)
+class TimedPreset:
+    enabled: bool = False
+    schedule: TimedSchedule = TimedSchedule()
 
 
 @dataclass(frozen=True)
@@ -85,7 +124,7 @@ class FarmingPresetStore:
         version = library.get("version")
         if type(version) is int:
             presets = library.get("presets")
-            if version not in (1, 2) or not isinstance(presets, dict):
+            if version not in (1, 2, 3) or not isinstance(presets, dict):
                 raise ValueError("The saved preset library has an unsupported format.")
             if version == 1:
                 loading = PresetLoading(startup=self._migrate_startup(library.get("startup"), presets))
@@ -95,13 +134,13 @@ class FarmingPresetStore:
                     raise ValueError("The saved preset loading preferences are invalid.")
                 startup = self._read_preference(raw_loading.get("startup"))
                 raw_timed = raw_loading.get("timed")
-                timed = self._read_preference(raw_timed)
-                start, end = raw_timed.get("start"), raw_timed.get("end")
-                if any(type(value) is not int or not 0 <= value < 24 * 60 for value in (start, end)):
-                    raise ValueError("The saved preset time window is invalid.")
+                if version == 2:
+                    timed = self._migrate_timed(raw_timed, presets)
+                else:
+                    timed = self._read_timed(raw_timed, presets)
                 if startup.enabled and timed.enabled:
                     raise ValueError("Only one automatic preset loading option can be enabled.")
-                loading = PresetLoading(startup, TimedPreset(timed.enabled, timed.name, start, end))
+                loading = PresetLoading(startup, timed)
         names = set()
         for name, options in presets.items():
             if not name or name != name.strip() or name.casefold() in names:
@@ -131,6 +170,31 @@ class FarmingPresetStore:
         choices = [choice for choice in choices if choice.name in presets]
         return next((choice for choice in choices if choice.enabled), choices[0] if choices else StartupPreset())
 
+    def _migrate_timed(self, raw: dict, presets: dict[str, FarmingPreset]) -> TimedPreset:
+        preference = self._read_preference(raw)
+        start, end = raw.get("start"), raw.get("end")
+        if not all(self._valid_minute(value) for value in (start, end)):
+            raise ValueError("The saved preset time window is invalid.")
+        windows = ()
+        if preference.name in presets and start != end:
+            windows = (PresetWindow(preference.name, start, end),)
+        return TimedPreset(preference.enabled, TimedSchedule(windows=windows))
+
+    def _read_timed(self, raw: object, presets: dict[str, FarmingPreset]) -> TimedPreset:
+        if not isinstance(raw, dict) or not isinstance(raw.get("enabled"), bool):
+            raise ValueError("The saved timed preset settings are invalid.")
+        schedule = raw.get("schedule")
+        if not isinstance(schedule, dict) or not isinstance(schedule.get("windows"), list):
+            raise ValueError("The saved preset schedule is invalid.")
+        windows = []
+        for window in schedule["windows"]:
+            if not isinstance(window, dict):
+                raise ValueError("The saved preset time window is invalid.")
+            windows.append(PresetWindow(window.get("name"), window.get("start"), window.get("end")))
+        return TimedPreset(raw["enabled"], self._validate_schedule(
+            TimedSchedule(schedule.get("default_name"), tuple(windows)), presets, require_default=False,
+        ))
+
     def create(self, name: str, options: FarmingPreset) -> str:
         self._validate_options(options)
         with self._edit() as library:
@@ -152,9 +216,14 @@ class FarmingPresetStore:
             new_name = self._available_name(new_name, presets)
             presets[new_name] = options
             startup, timed = library.loading.startup, library.loading.timed
+            schedule = timed.schedule
             library.loading = PresetLoading(
                 replace(startup, name=new_name) if startup.name == name else startup,
-                replace(timed, name=new_name) if timed.name == name else timed,
+                replace(timed, schedule=TimedSchedule(
+                    new_name if schedule.default_name == name else schedule.default_name,
+                    tuple(replace(window, name=new_name) if window.name == name else window
+                          for window in schedule.windows),
+                )),
             )
         return new_name
 
@@ -168,25 +237,64 @@ class FarmingPresetStore:
                 replace(timed, enabled=False) if enabled else timed,
             )
 
-    def set_timed(
-        self, *, enabled: bool | None = None, name: str | None = None,
-        start: int | None = None, end: int | None = None,
-    ) -> None:
-        if any(value is not None and (type(value) is not int or not 0 <= value < 24 * 60) for value in (start, end)):
-            raise ValueError("Choose a valid 24-hour time.")
+    def set_timed(self, *, enabled: bool) -> None:
         with self._edit() as library:
             startup, timed = library.loading.startup, library.loading.timed
-            if name is not None:
-                self._require_preset(name, library.presets)
+            if enabled and not timed.enabled and timed.schedule.default_name is None:
+                raise ValueError("Choose a default preset before enabling timed loading.")
             library.loading = PresetLoading(
                 replace(startup, enabled=False) if enabled else startup,
-                TimedPreset(
-                    timed.enabled if enabled is None else enabled,
-                    timed.name if name is None else name,
-                    timed.start if start is None else start,
-                    timed.end if end is None else end,
-                ),
+                replace(timed, enabled=enabled),
             )
+
+    def save_schedule(
+        self, schedule: TimedSchedule, *, expected: TimedSchedule, enable: bool = False,
+    ) -> None:
+        with self._edit() as library:
+            startup, timed = library.loading.startup, library.loading.timed
+            if timed.schedule != expected:
+                raise ValueError("The schedule changed in another window. Reopen the editor to see the latest schedule.")
+            schedule = self._validate_schedule(schedule, library.presets)
+            library.loading = PresetLoading(
+                replace(startup, enabled=False) if enable else startup,
+                TimedPreset(timed.enabled or enable, schedule),
+            )
+
+    @staticmethod
+    def _valid_minute(value: object) -> bool:
+        return type(value) is int and 0 <= value < MINUTES_PER_DAY
+
+    def _validate_schedule(
+        self, schedule: TimedSchedule, presets: dict[str, FarmingPreset], *, require_default: bool = True,
+    ) -> TimedSchedule:
+        if require_default or schedule.default_name is not None:
+            if not isinstance(schedule.default_name, str) or not schedule.default_name:
+                raise ValueError("Choose a default preset.")
+            self._require_preset(schedule.default_name, presets)
+        segments: list[tuple[int, int, PresetWindow]] = []
+        for window in schedule.windows:
+            start, end = window.start, window.end
+            if not self._valid_minute(start) or not self._valid_minute(end):
+                raise ValueError("Choose a valid 24-hour start and end time.")
+            if start == end:
+                raise ValueError(f"A window starting at {format_schedule_time(start)} needs a different end time.")
+            if not isinstance(window.name, str) or not window.name:
+                raise ValueError(f"Choose a preset for the window starting at {format_schedule_time(start)}.")
+            self._require_preset(window.name, presets)
+            if start < end:
+                segments.append((start, end, window))
+            else:
+                segments.append((start, MINUTES_PER_DAY, window))
+                if end:
+                    segments.append((0, end, window))
+        segments.sort(key=lambda segment: segment[0])
+        for (_, previous_end, previous), (start, _, window) in zip(segments, segments[1:]):
+            if start < previous_end:
+                raise ValueError(
+                    f"The windows starting at {format_schedule_time(previous.start)} and "
+                    f"{format_schedule_time(window.start)} overlap."
+                )
+        return replace(schedule, windows=tuple(sorted(schedule.windows, key=lambda window: window.start)))
 
     def _validate_options(self, options: object) -> None:
         if (
@@ -232,7 +340,7 @@ class FarmingPresetStore:
             yield library
             if library.loading != PresetLoading():
                 write_json(self.path, {
-                    "version": 2,
+                    "version": 3,
                     "presets": library.presets,
                     "loading": asdict(library.loading),
                 })
