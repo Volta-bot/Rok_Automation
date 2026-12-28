@@ -526,8 +526,10 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(editor.title(), "Edit time window")
         self.assertEqual(editor.default_selector.get(), "Rewards")
         editor.add_button.invoke()
-        editor._start.set("06:15")
-        editor._end.set("07:00")
+        editor.start_hour.current(6)
+        editor.start_minute.current(15)
+        editor.end_hour.current(7)
+        editor.end_minute.current(0)
         editor.apply_button.invoke()
         editor.save_button.invoke()
         self.assertEqual(store.read_loading()[0].timed.schedule.windows, (PresetWindow("Rewards", 375, 420),))
@@ -621,19 +623,27 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(editor.cget("background"), ModernColors.BG_CARD)
         editor.default_selector.current(0)
 
-        def add_window(start, end):
+        def add_window(start_hour, end_hour):
             editor.add_button.invoke()
-            editor._start.set(start)
-            editor._end.set(end)
+            editor.start_hour.current(start_hour)
+            editor.start_minute.current(0)
+            editor.end_hour.current(end_hour)
+            editor.end_minute.current(0)
             editor.apply_button.invoke()
 
-        add_window("22:00", "01:00")
-        add_window("06:00", "07:00")
+        self.assertTrue(editor.start_hour.instate(["readonly"]))
+        self.assertTrue(editor.end_minute.instate(["readonly"]))
+        self.assertEqual(tuple(editor.start_hour.cget("values")), tuple(f"{hour:02d}" for hour in range(24)))
+        self.assertEqual(tuple(editor.end_minute.cget("values")), tuple(f"{minute:02d}" for minute in range(60)))
+        add_window(22, 1)
+        add_window(6, 7)
         self.assertEqual([row.start for row in editor._windows], [360, 1320])
         self.assertIn("22:00", editor._row_buttons[2].cget("text"))
         editor._row_buttons[2].invoke()
-        editor._start.set("04:00")
-        editor._end.set("05:00")
+        self.assertEqual(editor.start_hour.get(), "22")
+        self.assertEqual(editor.end_hour.get(), "01")
+        editor.start_hour.current(4)
+        editor.end_hour.current(5)
         editor._preset.set("Other")
         editor.apply_button.invoke()
         self.assertEqual(editor._windows[0], PresetWindow("Other", 240, 300))
@@ -664,15 +674,32 @@ class TestROKAutomationApp(unittest.TestCase):
         editor.save_button.invoke()
         self.assertIn("default preset", editor._error.get())
         editor.default_selector.current(0)
-        for start, end in (("22:00", "01:00"), ("00:30", "02:00")):
+        for start, end in ((1320, 60), (30, 120)):
             editor.add_button.invoke()
-            editor._start.set(start)
-            editor._end.set(end)
+            editor.start_hour.current(start // 60)
+            editor.start_minute.current(start % 60)
+            editor.end_hour.current(end // 60)
+            editor.end_minute.current(end % 60)
             editor.apply_button.invoke()
         editor.save_button.invoke()
         self.assertIn("overlap", editor._error.get())
         self.assertTrue(store.read_loading()[0].startup.enabled)
         editor._row_buttons[1].invoke()
+        editor._row_buttons[0].invoke()
+        day_buttons = [
+            widget for row in editor._form.winfo_children() for widget in row.winfo_children()
+            if isinstance(widget, ttk.Checkbutton)
+        ]
+        self.assertEqual(
+            [button.cget("text") for button in day_buttons], ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        )
+        for button in day_buttons:
+            button.invoke()
+        editor.apply_button.invoke()
+        self.assertIn("at least one day", editor._error.get())
+        for day in (0, 2):
+            day_buttons[day].invoke()
+        editor.apply_button.invoke()
         with patch("rok_automation.storage.os.fsync", side_effect=OSError("write failed")):
             editor.save_button.invoke()
         self.assertIn("write failed", editor._error.get())
@@ -683,7 +710,7 @@ class TestROKAutomationApp(unittest.TestCase):
         loading, _ = store.read_loading()
         self.assertFalse(loading.startup.enabled)
         self.assertTrue(loading.timed.enabled)
-        self.assertEqual(loading.timed.schedule, TimedSchedule("Farm", (PresetWindow("Farm", 1320, 60),)))
+        self.assertEqual(loading.timed.schedule, TimedSchedule("Farm", (PresetWindow("Farm", 1320, 60, (0, 2)),)))
         self.assertTrue(settings.timed_toggle.instate(["selected"]))
 
     def test_timed_presets_switch_between_windows_and_default_on_starts(self):
@@ -693,7 +720,7 @@ class TestROKAutomationApp(unittest.TestCase):
         for name, material in (("Default", "Wood"), ("Morning", "Bone"), ("Evening", "Iron")):
             presets.store.create(name, {**presets.capture(), "opt_auto_forge": True, "opt_forge_material": material})
         presets.store.save_schedule(TimedSchedule("Default", (
-            PresetWindow("Morning", 360, 420), PresetWindow("Evening", 1140, 1200),
+            PresetWindow("Morning", 360, 420, (3, 5)), PresetWindow("Evening", 1140, 1200),
         )), expected=TimedSchedule(), enable=True)
         with patch("rok_automation.ui.preset_controls.datetime") as clock, patch.object(app, "_start_worker") as start:
             clock.now.return_value = datetime(2026, 12, 24, 6)
@@ -724,6 +751,13 @@ class TestROKAutomationApp(unittest.TestCase):
             app.btn_farm_current_rok.invoke()
             self.assertEqual(presets.selected_name, "Evening")
             self.assertEqual(app.opt_forge_material.get(), "Iron")
+
+            clock.now.return_value = datetime(2026, 12, 25, 6)
+            app.btn_farm_current_rok.invoke()
+            self.assertEqual(presets.selected_name, "Default")
+            clock.now.return_value = datetime(2026, 12, 26, 6)
+            app.btn_farm_current_rok.invoke()
+            self.assertEqual(presets.selected_name, "Morning")
 
     def test_settings_window_saves_and_clears_the_cuda_preference(self):
         button = self.app.settings_button

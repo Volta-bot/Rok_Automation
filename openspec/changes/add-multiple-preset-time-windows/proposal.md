@@ -2,12 +2,12 @@
 
 ## Why
 
-A single time window can cover only one scheduled preset. A daily schedule lets users choose different farming settings at different times and define what loads between windows.
+A single time window can cover only one scheduled preset. A weekly schedule lets users choose different farming settings at different times and define what loads between windows.
 
 ## What Changes
 
 - Replace the timed-loading dropdowns in Settings with an **Edit time window** button that opens a shared, dark-themed editor.
-- Let users add, edit, and delete daily windows. Each window has a local 24-hour start and end time and uses a preset from the existing library.
+- Let users add, edit, and delete windows. Each window has local 24-hour start and end dropdowns, one or more weekdays, and a preset from the existing library.
 - Show windows in ascending start-time order and reject overlaps, including overlaps across midnight.
 - Keep a permanent **Default preset** row whose selection applies outside every window. Users can change its selection.
 - Use icon buttons for common row actions, with clear labels for actions such as **Edit time window** and **Save**.

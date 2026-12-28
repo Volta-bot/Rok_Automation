@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import re
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
 from rok_automation.ui.branding import brand_window
-from rok_automation.ui.farming_presets import FarmingPresetStore, PresetWindow, TimedSchedule, format_schedule_time
+from rok_automation.ui.farming_presets import (
+    EVERY_DAY, WEEKDAY_LABELS, FarmingPresetStore, PresetWindow, TimedSchedule, format_schedule_time,
+)
 from rok_automation.ui.icons import set_button_icon
 from rok_automation.ui.theme import BODY_FONT, ModernColors, scrollable_workspace
 
@@ -37,8 +38,7 @@ class PresetScheduleDialog(tk.Toplevel):
         self._error = tk.StringVar(self)
         self._hint = tk.StringVar(self)
         self._default = tk.StringVar(self, value=schedule.default_name or "")
-        self._start = tk.StringVar(self)
-        self._end = tk.StringVar(self)
+        self._days = tuple(tk.BooleanVar(self) for _ in EVERY_DAY)
         self._preset = tk.StringVar(self)
 
         panel = ttk.Frame(self, style="Card.TFrame", padding=16)
@@ -68,16 +68,18 @@ class PresetScheduleDialog(tk.Toplevel):
             ttk.Label(self._form, text=text, style="Settings.Description.TLabel").grid(
                 row=0, column=column, sticky="w", padx=(0, 8),
             )
-        self.start_field = ttk.Entry(self._form, textvariable=self._start, style="Dark.TEntry", font=BODY_FONT, width=12)
-        self.start_field.grid(row=1, column=0, sticky="ew", padx=(0, 8), pady=(4, 0))
-        ttk.Entry(self._form, textvariable=self._end, style="Dark.TEntry", font=BODY_FONT, width=12).grid(
-            row=1, column=1, sticky="ew", padx=(0, 8), pady=(4, 0),
-        )
+        self.start_hour, self.start_minute = self._time_selectors(0)
+        self.end_hour, self.end_minute = self._time_selectors(1)
         self._preset_selector(self._form, self._preset).grid(row=1, column=2, sticky="ew", pady=(4, 0))
+        days = ttk.Frame(self._form, style="Card.TFrame")
+        days.grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ttk.Label(days, text="Days", style="Settings.Description.TLabel").pack(side=tk.LEFT, padx=(0, 8))
+        for label, selected in zip(WEEKDAY_LABELS, self._days):
+            ttk.Checkbutton(days, text=label, variable=selected, style="Settings.TCheckbutton").pack(side=tk.LEFT)
         self.apply_button = ttk.Button(self._form, style="Workspace.TButton", command=self._apply_row)
-        self.apply_button.grid(row=2, column=2, sticky="e", pady=(6, 0))
+        self.apply_button.grid(row=3, column=2, sticky="e", pady=(6, 0))
         ttk.Button(self._form, text="Cancel edit", style="Workspace.TButton", command=self._end_edit).grid(
-            row=2, column=0, columnspan=2, sticky="w", pady=(6, 0),
+            row=3, column=0, columnspan=2, sticky="w", pady=(6, 0),
         )
         self._form.grid_remove()
 
@@ -98,7 +100,7 @@ class PresetScheduleDialog(tk.Toplevel):
             self._error.set("Save a farming preset in Automation Options or Launch Options first.")
         self._draw_windows()
         self.geometry(f"{self.winfo_pixels('440p')}x{self.winfo_pixels('350p')}")
-        self.minsize(self.winfo_pixels("345p"), self.winfo_pixels("305p"))
+        self.minsize(self.winfo_pixels("345p"), self.winfo_pixels("330p"))
         self.deiconify()
         self.default_selector.focus_set()
 
@@ -107,6 +109,19 @@ class PresetScheduleDialog(tk.Toplevel):
             parent, textvariable=value, values=self._names, state="readonly" if self._names else tk.DISABLED,
             font=BODY_FONT, style="Preset.Dark.TCombobox", width=20,
         )
+
+    def _time_selectors(self, column: int) -> tuple[ttk.Combobox, ttk.Combobox]:
+        fields = ttk.Frame(self._form, style="Card.TFrame")
+        fields.grid(row=1, column=column, sticky="w", padx=(0, 8), pady=(4, 0))
+        hour, minute = (
+            ttk.Combobox(fields, values=tuple(f"{value:02d}" for value in range(limit)), width=2,
+                         state="readonly", font=BODY_FONT, style="Preset.Dark.TCombobox")
+            for limit in (24, 60)
+        )
+        hour.pack(side=tk.LEFT)
+        ttk.Label(fields, text=":", style="Settings.Description.TLabel").pack(side=tk.LEFT, padx=3)
+        minute.pack(side=tk.LEFT)
+        return hour, minute
 
     def _icon_button(
         self, parent: ttk.Frame, icon: str, label: str, command: Callable[[], None],
@@ -124,8 +139,8 @@ class PresetScheduleDialog(tk.Toplevel):
         for child in self._rows.winfo_children():
             child.destroy()
         self._row_buttons.clear()
-        self._rows.columnconfigure(2, weight=1)
-        for column, text in enumerate(("Start", "End", "Preset")):
+        self._rows.columnconfigure(3, weight=1)
+        for column, text in enumerate(("Start", "End", "Days", "Preset")):
             ttk.Label(self._rows, text=text, style="CardTitle.TLabel").grid(
                 row=0, column=column, sticky="w", padx=(0, 12), pady=(0, 5),
             )
@@ -133,10 +148,12 @@ class PresetScheduleDialog(tk.Toplevel):
             end = format_schedule_time(window.end)
             if window.end < window.start:
                 end += " (+1 day)"
-            for column, text in enumerate((format_schedule_time(window.start), end, window.name)):
-                ttk.Label(self._rows, text=text, style="Settings.Description.TLabel").grid(
-                    row=index + 1, column=column, sticky="w", padx=(0, 12), pady=2,
-                )
+            days = "Every day" if window.days == EVERY_DAY else ", ".join(WEEKDAY_LABELS[day] for day in window.days)
+            for column, text in enumerate((format_schedule_time(window.start), end, days, window.name)):
+                ttk.Label(
+                    self._rows, text=text, style="Settings.Description.TLabel",
+                    wraplength=self.winfo_pixels("90p") if column == 2 else 0,
+                ).grid(row=index + 1, column=column, sticky="w", padx=(0, 8), pady=2)
             edit = self._icon_button(
                 self._rows, "edit", f"Edit {format_schedule_time(window.start)} window",
                 lambda row=index: self._begin_edit(row),
@@ -145,26 +162,37 @@ class PresetScheduleDialog(tk.Toplevel):
                 self._rows, "delete", f"Delete {format_schedule_time(window.start)} window",
                 lambda row=index: self._delete_row(row),
             )
-            edit.grid(row=index + 1, column=3, padx=(0, 4), pady=2)
-            delete.grid(row=index + 1, column=4, padx=(0, 4), pady=2)
+            edit.grid(row=index + 1, column=4, padx=(0, 4), pady=2)
+            delete.grid(row=index + 1, column=5, padx=(0, 4), pady=2)
             self._row_buttons.extend((edit, delete))
         if not self._windows:
             ttk.Label(self._rows, text="No time windows", style="Settings.Description.TLabel").grid(
-                row=1, column=0, columnspan=3, sticky="w", pady=4,
+                row=1, column=0, columnspan=4, sticky="w", pady=4,
             )
 
     def _begin_edit(self, index: int | None = None) -> None:
         self._editing = index
         window = self._windows[index] if index is not None else None
-        self._start.set(format_schedule_time(window.start) if window else "")
-        self._end.set(format_schedule_time(window.end) if window else "")
+        for hour, minute, value in (
+            (self.start_hour, self.start_minute, window.start if window else None),
+            (self.end_hour, self.end_minute, window.end if window else None),
+        ):
+            if value is None:
+                hour.set("")
+                minute.set("")
+            else:
+                hour.current(value // 60)
+                minute.current(value % 60)
+        days = window.days if window else EVERY_DAY
+        for day, selected in enumerate(self._days):
+            selected.set(day in days)
         self._preset.set(window.name if window else self._default.get())
         self.apply_button.configure(text="Update window" if window else "Add window")
         self._error.set("")
         for button in (self.add_button, *self._row_buttons):
             button.state(["disabled"])
         self._form.grid()
-        self.start_field.focus_set()
+        self.start_hour.focus_set()
 
     def _end_edit(self) -> None:
         self._form.grid_remove()
@@ -175,27 +203,28 @@ class PresetScheduleDialog(tk.Toplevel):
         self.add_button.focus_set()
 
     @staticmethod
-    def _parse_time(text: str, label: str) -> int:
-        match = re.fullmatch(r"([0-9]{1,2}):([0-9]{2})", text.strip())
-        if match:
-            hour, minute = map(int, match.groups())
-            if hour < 24 and minute < 60:
-                return hour * 60 + minute
-        raise ValueError(f"Enter a valid {label} time in HH:MM format.")
+    def _selected_time(hour: ttk.Combobox, minute: ttk.Combobox, label: str) -> int:
+        hours, minutes = hour.current(), minute.current()
+        if hours < 0 or minutes < 0:
+            raise ValueError(f"Choose an hour and minute for the {label} time.")
+        return hours * 60 + minutes
 
     def _apply_row(self) -> bool:
         try:
-            start = self._parse_time(self._start.get(), "start")
-            end = self._parse_time(self._end.get(), "end")
+            start = self._selected_time(self.start_hour, self.start_minute, "start")
+            end = self._selected_time(self.end_hour, self.end_minute, "end")
             if start == end:
                 raise ValueError("Choose different start and end times.")
+            days = tuple(day for day, selected in enumerate(self._days) if selected.get())
+            if not days:
+                raise ValueError("Choose at least one day for this window.")
             name = self._preset.get()
             if name not in self._names:
                 raise ValueError("Choose a saved preset for this window.")
         except ValueError as exc:
             self._error.set(str(exc))
             return False
-        window = PresetWindow(name, start, end)
+        window = PresetWindow(name, start, end, days)
         if self._editing is None:
             self._windows.append(window)
         else:

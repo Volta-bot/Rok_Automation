@@ -21,6 +21,7 @@ Settings SHALL expose mutually exclusive startup and timed loading in a **Preset
 - **WHEN** timed loading is enabled and a standalone Single Controller opens or the user starts farming within a saved window
 - **THEN** the controller loads that window's preset and preserves subsequent form edits on starts within the same occurrence
 - **AND** the controller treats the start time as inclusive and the end time as exclusive, including for ranges across midnight
+- **AND** an overnight window continues into the next day based on its selected start day
 
 #### Scenario: Start after the time window ends
 
@@ -51,13 +52,19 @@ Settings SHALL expose mutually exclusive startup and timed loading in a **Preset
 
 ### Requirement: Edit a timed preset schedule
 
-The **Edit time window** button SHALL open an editor styled like the rest of Settings. The editor SHALL support adding, editing, and deleting daily windows with local 24-hour start and end times and an existing preset. It SHALL display windows in ascending start-time order and provide a permanent **Default preset** selector.
+The **Edit time window** button SHALL open an editor styled like the rest of Settings. The editor SHALL support adding, editing, and deleting windows with local 24-hour hour and minute dropdowns, one or more selected weekdays, and an existing preset. It SHALL display windows in ascending start-time order and provide a permanent **Default preset** selector.
 
 #### Scenario: Add, edit, and remove schedule entries
 
-- **WHEN** the user adds a window, edits its times or preset, or removes it and saves a valid schedule
+- **WHEN** the user adds a window, edits its times, days, or preset, or removes it and saves a valid schedule
 - **THEN** the changed entries are saved for both controllers and rows are displayed from earliest to latest start time
 - **AND** deleting a row removes its schedule entry and leaves the saved farming preset available in the library
+
+#### Scenario: Choose multiple weekdays
+
+- **WHEN** the user saves a window with multiple days selected
+- **THEN** that window starts on each selected day and the editor shows those days on the same row
+- **AND** existing windows without a saved day selection repeat every day
 
 #### Scenario: Change the default selection
 
@@ -79,11 +86,11 @@ The **Edit time window** button SHALL open an editor styled like the rest of Set
 
 ### Requirement: Validate timed preset schedules
 
-A schedule saved in the editor SHALL contain a default preset from the existing library, valid daily windows of nonzero duration, and no overlapping windows. A window SHALL reference an existing saved preset. A window ending earlier than it starts SHALL continue into the next day.
+A schedule saved in the editor SHALL contain a default preset from the existing library and valid windows of nonzero duration on at least one weekday. Scheduled occurrences SHALL NOT overlap. A window SHALL reference an existing saved preset. A window ending earlier than it starts SHALL continue into the next day.
 
 #### Scenario: Reject intersecting windows
 
-- **WHEN** a new or edited window overlaps an existing window, including after midnight
+- **WHEN** a new or edited window overlaps an existing occurrence, including after midnight or across the week boundary
 - **THEN** the editor identifies the conflict and keeps the last saved schedule in effect
 
 #### Scenario: Accept adjacent windows
@@ -91,7 +98,12 @@ A schedule saved in the editor SHALL contain a default preset from the existing 
 - **WHEN** one window ends exactly when another starts
 - **THEN** the editor accepts both and the latter window applies at the shared boundary
 
+#### Scenario: Use the same hours on different days
+
+- **WHEN** two windows use the same time range on different weekdays and their occurrences do not intersect
+- **THEN** the editor accepts both windows
+
 #### Scenario: Reject incomplete or invalid input
 
-- **WHEN** a time is invalid, a window's start and end are equal, or a selected preset is unavailable
+- **WHEN** a time is incomplete, a window's start and end are equal, no day is selected, or a selected preset is unavailable
 - **THEN** the editor identifies the affected selection or window and the saved schedule is preserved

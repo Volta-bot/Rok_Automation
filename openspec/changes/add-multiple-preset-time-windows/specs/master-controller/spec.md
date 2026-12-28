@@ -4,7 +4,7 @@
 
 ### Requirement: Use shared automatic loading in Master Controller
 
-Master Controller Settings SHALL use the same **Preset Loading** configuration and schedule editor as Single Controller. Scheduled loading SHALL use the shared daily windows, default preset, and mutual exclusion with startup loading. Master SHALL snapshot the resolved options once for the checked instances.
+Master Controller Settings SHALL use the same **Preset Loading** configuration and schedule editor as Single Controller. Scheduled loading SHALL use the shared weekly windows, default preset, and mutual exclusion with startup loading. Master SHALL snapshot the resolved options once for the checked instances.
 
 #### Scenario: Open Master Controller with startup loading enabled
 

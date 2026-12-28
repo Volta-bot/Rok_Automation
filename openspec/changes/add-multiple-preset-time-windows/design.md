@@ -15,25 +15,25 @@ Both controllers use `PresetLoadingControls` and `FarmingPresetStore`. The store
 **Non-Goals**
 
 - Saved preset creation, modification, and renaming stay in the existing Automation Options or Launch Options controls.
-- Schedules repeat daily. Active workers continue using their launch options.
+- Schedules repeat weekly. Active workers continue using their launch options.
 
 ## Decisions
 
 ### Use a shared editor with a saved draft
 
-Open a branded Tkinter dialog from **Edit time window** in the shared Settings panel. Reuse the Settings colors, fonts, themed dropdowns, and line icons. Pin the **Default preset** dropdown above a scrollable list with Start, End, and Preset columns. Use plus, pencil, and trash icons with action names on hover and keyboard focus. Keep **Save** and **Cancel** labeled. Use the same time and preset fields for adding and editing a row. Mark overnight rows so their end date is clear.
+Open a branded Tkinter dialog from **Edit time window** in the shared Settings panel. Reuse the Settings colors, fonts, themed dropdowns, and line icons. Pin the **Default preset** dropdown above a scrollable list with Start, End, Days, and Preset columns. Use plus, pencil, and trash icons with action names on hover and keyboard focus. Keep **Save** and **Cancel** labeled. Use hour and minute dropdowns and weekday checkboxes in the row editor. Select all seven weekdays for a new row. Mark overnight rows so their end date is clear.
 
 Stage changes until **Save** so users can adjust several neighboring windows as one operation. Sort the displayed rows after an add or edit. Use only saved names in the selectors. When the library is empty, explain how to create a preset and keep save actions unavailable. Opening the editor directly can configure the schedule with either loading mode selected. If the timed checkbox opens the editor for setup, saving the complete schedule enables timed loading and clears startup loading in the same write.
 
-### Store daily rules and the default with the existing preset library
+### Store weekly rules and the default with the existing preset library
 
-Introduce a new saved format for timed loading with an enabled flag, a default preset name, and a sorted collection of windows. Continue storing times as integer minutes after midnight and use the existing name-based preset references. Update the startup selection, the default, and every matching window when a preset is renamed under the store's file lock.
+Store the enabled flag, default preset name, and sorted windows in the shared library. Each window stores its selected weekdays and its times as integer minutes after midnight. Update the startup selection, the default, and every matching window when a preset is renamed under the store's file lock.
 
 Validate the entire draft against the latest library inside the locked edit before writing. Compare the saved schedule to the one the draft opened from and report a conflict if another controller saved a different schedule in the meantime. Preserve the latest startup and timed mode flags unless the user explicitly requested a mode change. These checks keep the schedule shared without silently losing a recent edit.
 
-### Use half-open intervals on a 24-hour clock
+### Use half-open intervals on a weekly clock
 
-For overlap validation, split overnight windows at midnight into nonempty pieces, sort the pieces, and reject any start earlier than the preceding end. Reject equal start and end inputs before splitting. The same minute boundaries determine selection, so adjacent windows are allowed and any instant resolves to at most one window. Sort the editor by each unsplit window's start time.
+Expand each rule into one interval per selected starting weekday. For overlap validation, split intervals that continue from Sunday into Monday at the week boundary, sort the pieces, and reject any start earlier than the preceding end. Reject equal start and end inputs. The same minute boundaries determine selection, so adjacent windows are allowed and any instant resolves to at most one window. Sort the editor by each rule's start time.
 
 ### Resolve the preset at the existing launch checkpoints
 
@@ -49,6 +49,6 @@ Apply through the current launch preparation path so a schedule change affects t
 
 ## Migration Plan
 
-Read the unversioned and version 1 libraries as today. Read a version 2 timed setting as zero or one window and retain a valid preset assignment, times, and enablement. A legacy enabled rule remains usable without a default until the first complete schedule is saved. An unavailable preset or zero-length legacy rule keeps its current no-match behavior. A newly configured schedule requires an explicit default before timed loading can be enabled.
+Read the unversioned and version 1 libraries as today. Read a version 2 timed setting as zero or one window and retain a valid preset assignment, times, and enablement. Treat version 2 and 3 windows without weekdays as running every day. A legacy enabled rule remains usable without a default until the first complete schedule is saved. An unavailable preset or zero-length legacy rule keeps its current no-match behavior. A newly configured schedule requires an explicit default before timed loading can be enabled.
 
 Use the current atomic file replacement for writes to the new format. Previous app builds need a pre-upgrade copy of the library if the user rolls back after saving in the new format. Incorporate the completed `add-settings-presets` deltas into the main specs before merging the deltas for this follow-up.

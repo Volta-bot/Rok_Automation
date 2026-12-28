@@ -140,8 +140,25 @@ class TestFarmingPresetStore(unittest.TestCase):
         self.path.write_text(json.dumps(payload), encoding="utf-8")
         updated = TimedSchedule("Night", (window,))
         self.store.save_schedule(updated, expected=legacy)
-        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["version"], 3)
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["version"], 4)
         self.assertEqual(self.open_store().read_loading()[0].timed, TimedPreset(True, updated))
+
+    def test_version_three_windows_without_days_repeat_every_day(self):
+        self.path.write_text(json.dumps({
+            "version": 3,
+            "presets": {"Farm": {"enabled": True, "material": "Iron"}},
+            "loading": {
+                "startup": {"enabled": False, "name": None},
+                "timed": {"enabled": True, "schedule": {
+                    "default_name": "Farm", "windows": [{"name": "Farm", "start": 360, "end": 420}],
+                }},
+            },
+        }), encoding="utf-8")
+        timed = self.store.read_loading()[0].timed
+        self.assertEqual(timed, TimedPreset(True, TimedSchedule("Farm", (PresetWindow("Farm", 360, 420),))))
+        for day in (24, 25, 26, 27, 28, 29, 30):
+            with self.subTest(day=day):
+                self.assertIsNotNone(timed.schedule.occurrence_at(datetime(2026, 12, day, 6)).window)
 
     def test_schedule_validates_before_changing_the_saved_mode_or_windows(self):
         self.store.create("Farm", {"enabled": True, "material": "Iron"})
@@ -158,6 +175,8 @@ class TestFarmingPresetStore(unittest.TestCase):
             (TimedSchedule("Farm", (PresetWindow("Gone", 60, 120),)), "no longer available"),
             (TimedSchedule("Farm", (PresetWindow("Farm", 1440, 120),)), "24-hour"),
             (TimedSchedule("Farm", (PresetWindow("Farm", 60, 60),)), "different end"),
+            (TimedSchedule("Farm", (PresetWindow("Farm", 60, 120, ()),)), "at least one valid day"),
+            (TimedSchedule("Farm", (PresetWindow("Farm", 60, 120, (7,)),)), "at least one valid day"),
             (TimedSchedule("Farm", (early, early)), "overlap"),
             (TimedSchedule("Farm", (early, PresetWindow("Farm", 90, 150))), "overlap"),
             (TimedSchedule("Farm", (night, PresetWindow("Farm", 30, 90))), "overlap"),
@@ -176,6 +195,19 @@ class TestFarmingPresetStore(unittest.TestCase):
         self.assertEqual(self.open_store().read_loading()[0].timed, TimedPreset(False, sorted_schedule))
         self.store.save_schedule(TimedSchedule("Farm"), expected=sorted_schedule, enable=True)
         self.assertEqual(self.store.read_loading()[0].timed, TimedPreset(True, TimedSchedule("Farm")))
+
+    def test_weekly_schedule_allows_separate_days_and_rejects_sunday_spill_into_monday(self):
+        self.store.create("Farm", {"enabled": True, "material": "Iron"})
+        sunday_night = PresetWindow("Farm", 1380, 60, (6,))
+        monday_early = PresetWindow("Farm", 30, 90, (0,))
+        with self.assertRaisesRegex(ValueError, "overlap on Mon"):
+            self.store.save_schedule(TimedSchedule("Farm", (sunday_night, monday_early)), expected=TimedSchedule())
+
+        monday = PresetWindow("Farm", 60, 120, (0,))
+        other_days = PresetWindow("Farm", 60, 120, (2, 1))
+        self.store.save_schedule(TimedSchedule("Farm", (sunday_night, monday, other_days)), expected=TimedSchedule())
+        persisted = self.open_store().read_loading()[0].timed.schedule
+        self.assertEqual(persisted.windows, (monday, PresetWindow("Farm", 60, 120, (1, 2)), sunday_night))
 
     def test_stale_schedule_draft_cannot_replace_another_windows_save(self):
         self.store.create("Farm", {"enabled": True, "material": "Iron"})
@@ -236,3 +268,19 @@ class TestFarmingPresetStore(unittest.TestCase):
         self.assertEqual(daytime.window_day(datetime(2026, 12, 24, 6, 0)), date(2026, 12, 24))
         self.assertIsNone(daytime.window_day(datetime(2026, 12, 24, 7, 0)))
         self.assertIsNone(PresetWindow("Unused", 0, 0).window_day(datetime(2026, 12, 24)))
+
+    def test_weekly_occurrences_resolve_selected_days_and_keep_the_same_default_gap(self):
+        night = PresetWindow("Night", 1380, 60, (0, 6))
+        schedule = TimedSchedule("Default", (night,))
+        cases = (
+            (datetime(2026, 12, 28, 0), PresetOccurrence("Night", datetime(2026, 12, 27, 23), night)),
+            (datetime(2026, 12, 28, 1), PresetOccurrence("Default", datetime(2026, 12, 28, 1))),
+            (datetime(2026, 12, 28, 23), PresetOccurrence("Night", datetime(2026, 12, 28, 23), night)),
+            (datetime(2026, 12, 29, 0, 59), PresetOccurrence("Night", datetime(2026, 12, 28, 23), night)),
+            (datetime(2026, 12, 29, 1), PresetOccurrence("Default", datetime(2026, 12, 29, 1))),
+            (datetime(2026, 12, 30, 0, 30), PresetOccurrence("Default", datetime(2026, 12, 29, 1))),
+            (datetime(2027, 1, 3, 22, 59), PresetOccurrence("Default", datetime(2026, 12, 29, 1))),
+        )
+        for now, expected in cases:
+            with self.subTest(now=now):
+                self.assertEqual(schedule.occurrence_at(now), expected)

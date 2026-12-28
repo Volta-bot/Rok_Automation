@@ -351,8 +351,12 @@ class TestMasterController(unittest.TestCase):
         editor = settings._editor
         editor.default_selector.current(0)
         editor.add_button.invoke()
-        editor._start.set("23:00")
-        editor._end.set("01:00")
+        editor.start_hour.current(23)
+        editor.start_minute.current(0)
+        editor.end_hour.current(1)
+        editor.end_minute.current(0)
+        for day, selected in enumerate(editor._days):
+            selected.set(day in (0, 2))
         editor.apply_button.invoke()
         editor.save_button.invoke()
         settings.timed_toggle.invoke()
@@ -387,7 +391,7 @@ class TestMasterController(unittest.TestCase):
         controls.edit_schedule_button.invoke()
         editor = controls._editor
         self.assertEqual(editor.default_selector.get(), "Launch")
-        self.assertEqual(editor._windows, [PresetWindow("Launch", 1380, 60)])
+        self.assertEqual(editor._windows, [PresetWindow("Launch", 1380, 60, (0, 2))])
 
     def test_refresh_preserves_selection_and_checks_new_instances(self):
         self.master.rows[1].selected.set(False)

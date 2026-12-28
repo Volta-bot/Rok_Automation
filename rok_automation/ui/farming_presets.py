@@ -14,6 +14,9 @@ from rok_automation.storage import write_json
 
 FarmingPreset = dict[str, bool | str]
 MINUTES_PER_DAY = 24 * 60
+WEEKDAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+EVERY_DAY = tuple(range(len(WEEKDAY_LABELS)))
+MINUTES_PER_WEEK = len(EVERY_DAY) * MINUTES_PER_DAY
 
 
 def format_schedule_time(minute: int) -> str:
@@ -31,16 +34,25 @@ class PresetWindow:
     name: str
     start: int
     end: int
+    days: tuple[int, ...] = EVERY_DAY
 
     def window_day(self, now: datetime) -> date | None:
         minute = now.hour * 60 + now.minute
+        day = now.date()
         if self.start <= self.end:
-            return now.date() if self.start <= minute < self.end else None
-        if minute >= self.start:
-            return now.date()
-        if minute < self.end:
-            return now.date() - timedelta(days=1)
-        return None
+            if not self.start <= minute < self.end:
+                return None
+        elif minute < self.end:
+            day -= timedelta(days=1)
+        elif minute < self.start:
+            return None
+        return day if day.weekday() in self.days else None
+
+    def weekly_spans(self) -> Iterator[tuple[int, int]]:
+        end = self.end + MINUTES_PER_DAY if self.end < self.start else self.end
+        for day in self.days:
+            offset = day * MINUTES_PER_DAY
+            yield offset + self.start, offset + end
 
 
 @dataclass(frozen=True)
@@ -65,11 +77,13 @@ class TimedSchedule:
             return None
         if not self.windows:
             return PresetOccurrence(self.default_name)
-        minute = now.hour * 60 + now.minute
-        latest_end = max(window.end if window.end <= minute else window.end - MINUTES_PER_DAY
-                         for window in self.windows)
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        return PresetOccurrence(self.default_name, midnight + timedelta(minutes=latest_end))
+        minute = now.weekday() * MINUTES_PER_DAY + now.hour * 60 + now.minute
+        since_last_end = min(
+            (minute - end) % MINUTES_PER_WEEK for window in self.windows for _, end in window.weekly_spans()
+        )
+        return PresetOccurrence(
+            self.default_name, now.replace(second=0, microsecond=0) - timedelta(minutes=since_last_end),
+        )
 
 
 @dataclass(frozen=True)
@@ -124,7 +138,7 @@ class FarmingPresetStore:
         version = library.get("version")
         if type(version) is int:
             presets = library.get("presets")
-            if version not in (1, 2, 3) or not isinstance(presets, dict):
+            if version not in (1, 2, 3, 4) or not isinstance(presets, dict):
                 raise ValueError("The saved preset library has an unsupported format.")
             if version == 1:
                 loading = PresetLoading(startup=self._migrate_startup(library.get("startup"), presets))
@@ -190,7 +204,10 @@ class FarmingPresetStore:
         for window in schedule["windows"]:
             if not isinstance(window, dict):
                 raise ValueError("The saved preset time window is invalid.")
-            windows.append(PresetWindow(window.get("name"), window.get("start"), window.get("end")))
+            days = window.get("days", EVERY_DAY)
+            if not isinstance(days, (list, tuple)):
+                raise ValueError("The saved preset window days are invalid.")
+            windows.append(PresetWindow(window.get("name"), window.get("start"), window.get("end"), tuple(days)))
         return TimedPreset(raw["enabled"], self._validate_schedule(
             TimedSchedule(schedule.get("default_name"), tuple(windows)), presets, require_default=False,
         ))
@@ -272,6 +289,7 @@ class FarmingPresetStore:
                 raise ValueError("Choose a default preset.")
             self._require_preset(schedule.default_name, presets)
         segments: list[tuple[int, int, PresetWindow]] = []
+        windows = []
         for window in schedule.windows:
             start, end = window.start, window.end
             if not self._valid_minute(start) or not self._valid_minute(end):
@@ -281,20 +299,24 @@ class FarmingPresetStore:
             if not isinstance(window.name, str) or not window.name:
                 raise ValueError(f"Choose a preset for the window starting at {format_schedule_time(start)}.")
             self._require_preset(window.name, presets)
-            if start < end:
-                segments.append((start, end, window))
-            else:
-                segments.append((start, MINUTES_PER_DAY, window))
-                if end:
-                    segments.append((0, end, window))
+            if not window.days or any(type(day) is not int or day not in EVERY_DAY for day in window.days):
+                raise ValueError(
+                    f"Choose at least one valid day for the window starting at {format_schedule_time(start)}."
+                )
+            window = replace(window, days=tuple(sorted(set(window.days))))
+            windows.append(window)
+            for first, last in window.weekly_spans():
+                segments.append((first, min(last, MINUTES_PER_WEEK), window))
+                if last > MINUTES_PER_WEEK:
+                    segments.append((0, last - MINUTES_PER_WEEK, window))
         segments.sort(key=lambda segment: segment[0])
         for (_, previous_end, previous), (start, _, window) in zip(segments, segments[1:]):
             if start < previous_end:
                 raise ValueError(
                     f"The windows starting at {format_schedule_time(previous.start)} and "
-                    f"{format_schedule_time(window.start)} overlap."
+                    f"{format_schedule_time(window.start)} overlap on {WEEKDAY_LABELS[start // MINUTES_PER_DAY]}."
                 )
-        return replace(schedule, windows=tuple(sorted(schedule.windows, key=lambda window: window.start)))
+        return replace(schedule, windows=tuple(sorted(windows, key=lambda window: window.start)))
 
     def _validate_options(self, options: object) -> None:
         if (
@@ -340,7 +362,7 @@ class FarmingPresetStore:
             yield library
             if library.loading != PresetLoading():
                 write_json(self.path, {
-                    "version": 3,
+                    "version": 4,
                     "presets": library.presets,
                     "loading": asdict(library.loading),
                 })
