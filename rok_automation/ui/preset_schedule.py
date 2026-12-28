@@ -48,21 +48,15 @@ class PresetScheduleDialog(tk.Toplevel):
 
         default = ttk.Frame(panel, style="Card.TFrame")
         default.grid(row=0, column=0, sticky="ew", pady=(0, 12))
-        default.columnconfigure(1, weight=1)
-        ttk.Label(default, text="Default preset", style="CardTitle.TLabel").grid(row=0, column=0, padx=(0, 12))
+        ttk.Label(default, text="Default preset", style="CardTitle.TLabel").pack(side=tk.LEFT, padx=(0, 12))
         self.default_selector = self._preset_selector(default, self._default)
-        self.default_selector.grid(row=0, column=1, sticky="ew")
-        ttk.Label(default, text="Used when no time window matches.", style="Settings.Description.TLabel").grid(
-            row=1, column=0, columnspan=2, sticky="w", pady=(4, 0),
-        )
+        self.default_selector.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         windows = ttk.Frame(panel, style="Card.TFrame")
         windows.grid(row=1, column=0, sticky="nsew")
         toolbar = ttk.Frame(windows, style="Card.TFrame")
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 6))
-        ttk.Label(toolbar, text="Optional time windows (local, 24-hour)", style="Settings.Description.TLabel").pack(
-            side=tk.LEFT,
-        )
+        ttk.Label(toolbar, text="Local time (24-hour)", style="Settings.Description.TLabel").pack(side=tk.LEFT)
         self.add_button = self._icon_button(toolbar, "add", "Add time window", self._begin_edit)
         self.add_button.pack(side=tk.RIGHT)
         self._rows = scrollable_workspace(windows, padding=0)

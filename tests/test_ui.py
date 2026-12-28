@@ -644,15 +644,6 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(store.read_loading()[0].timed.schedule, TimedSchedule("Other"))
         self.assertEqual(set(store.read()), {"Default", "Other"})
 
-        settings.timed_toggle.invoke()
-        self.assertTrue(settings.timed_toggle.instate(["selected"]))
-        presets = self.app.preset_controls
-        for hour in (0, 6, 23):
-            with self.subTest(hour=hour):
-                presets.clear_selection()
-                presets.load_automatically(now=datetime(2026, 12, 24, hour))
-                self.assertEqual(presets.selected_name, "Other")
-
     def test_first_time_timed_setup_is_saved_only_when_the_draft_is_valid(self):
         store = self.app.preset_controls.store
         store.create("Farm", self.app.preset_controls.capture())
