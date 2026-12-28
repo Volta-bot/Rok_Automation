@@ -47,7 +47,7 @@ from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, 
 from rok_automation.game.adb import connect_instance_adb
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, WORKER_READY, split_log
-from rok_automation.game.emulators import EmulatorInstance, families, get_family, select_family
+from rok_automation.game.emulators import EmulatorError, EmulatorInstance, families, get_family, select_family
 from rok_automation.game.error_screenshots import (
     ERROR_PNG_PREFERENCE_ENV,
     RUN_FOLDER_ENV,
@@ -72,6 +72,7 @@ from rok_automation.game.flags import (
     auto_heal_preference_path,
     cuda_ocr_enabled,
     event_pumpkin_enabled,
+    link_with_emulator_enabled,
     restart_rok_enabled,
     restart_rok_preference_path,
     set_alliance_help,
@@ -81,6 +82,7 @@ from rok_automation.game.flags import (
     set_daily_rewards,
     set_event_pumpkin,
     set_forge_material,
+    set_link_with_emulator_enabled,
     set_restart_rok_enabled,
     set_vip_shop,
     vip_shop_enabled,
@@ -116,6 +118,7 @@ RESOURCE_OVERRIDE_CHOICES = tuple(resource.value for resource in Resource)
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
 ERROR_PNG_LABEL = "Save Error PNGs"
 SAVE_LOGS_LABEL = "Save Logs"
+LINK_WITH_EMULATOR_LABEL = "Link with emulator"
 CORE_FARMING_OPTIONS = (
     ("opt_farm", "Auto Farm Resources", True),
     ("opt_alliance_resource", "Farm Alliance Resource Node", True),
@@ -212,6 +215,7 @@ def build_settings_button(
     parent: tk.Misc, cuda_option: tk.Variable, *, display_scale: float,
     preset_store: FarmingPresetStore, error_png_option: tk.Variable,
     on_error_png_toggled: Callable[[], None] | None = None,
+    show_emulator_link: bool = False,
     action_tabs: tuple[tuple[str, tuple[tuple[str, Callable[[], None]], ...]], ...] = (),
 ) -> tk.Button:
     window: tk.Toplevel | None = None
@@ -284,12 +288,15 @@ def build_settings_button(
         restart_option = tk.BooleanVar(window, value=restart_rok_enabled())
         heal_option = tk.BooleanVar(window, value=auto_heal_enabled())
         save_logs_option = tk.BooleanVar(window, value=save_logs_enabled())
+        link_option = tk.BooleanVar(window, value=link_with_emulator_enabled()) if show_emulator_link else None
 
         def refresh_preferences(event: tk.Event) -> None:
             if event.widget is window:
                 restart_option.set(restart_rok_enabled())
                 heal_option.set(auto_heal_enabled())
                 save_logs_option.set(save_logs_enabled())
+                if link_option is not None:
+                    link_option.set(link_with_emulator_enabled())
 
         window.bind("<FocusIn>", refresh_preferences)
 
@@ -342,6 +349,22 @@ def build_settings_button(
             preferences, text="Heal wounded troops during City tasks on all instances.",
             style="Settings.Description.TLabel",
         ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
+        if link_option is not None:
+            def save_link_option() -> None:
+                try:
+                    set_link_with_emulator_enabled(bool(link_option.get()))
+                except OSError as exc:
+                    link_option.set(link_with_emulator_enabled())
+                    messagebox.showerror(LINK_WITH_EMULATOR_LABEL, str(exc), parent=window)
+
+            ttk.Checkbutton(
+                preferences, text=LINK_WITH_EMULATOR_LABEL, variable=link_option,
+                command=save_link_option, style="Settings.TCheckbutton",
+            ).pack(anchor="w")
+            ttk.Label(
+                preferences, text="Closing this controller or its selected emulator closes the other.",
+                style="Settings.Description.TLabel",
+            ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
         tk.Frame(preferences, bg=border, height=1).pack(fill=tk.X, pady=(0, 12))
         portable = getattr(sys, "frozen", False)
         ttk.Checkbutton(
@@ -460,6 +483,10 @@ class ROKAutomationApp:
         self._initial_refresh_id = None
         self._instance_discovery: tuple[str, Future[list[EmulatorInstance]]] | None = None
         self._connection_probe: tuple[str, int, Future[tuple[str, str]]] | None = None
+        self._emulator_link_index: int | None = None
+        self._emulator_link_probe: Future[bool] | None = None
+        self._emulator_was_running = False
+        self._closing = False
         self._report_adb_probe = False
         self._help_window: tk.Toplevel | None = None
         self.root.title("Rise of Kingdoms Automation — ROKauto")
@@ -499,6 +526,7 @@ class ROKAutomationApp:
         self.setup_styles(root)
         self._build_ui()
         self._poll_output_queue()
+        self._emulator_link_poll_id = self.root.after_idle(self._poll_emulator_link)
 
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.bind("<F5>", lambda event: self.start_automation())
@@ -711,6 +739,7 @@ class ROKAutomationApp:
             header_actions, self.opt_cuda_ocr, display_scale=self.display_scale,
             preset_store=self._preset_store, error_png_option=self.opt_error_png,
             on_error_png_toggled=self._on_error_png_toggled,
+            show_emulator_link=True,
             action_tabs=(
                 ("Quick Tools & Diagnostics", (
                     ("Screenshot", self.run_screenshot_test),
@@ -1179,6 +1208,9 @@ class ROKAutomationApp:
         self.check_emulator_connection()
 
     def _bind_instance(self, instance: EmulatorInstance) -> None:
+        if self._instance_index != instance.index:
+            self._emulator_link_probe = None
+            self._emulator_was_running = False
         self._instance_index = instance.index
         if not self.preset_controls.selected_name:
             self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
@@ -1744,6 +1776,39 @@ class ROKAutomationApp:
             fg=ModernColors.ACCENT_GREEN,
             bg=ModernColors.BG_SUCCESS,
         )
+
+    def _linked_emulator_index(self) -> int | None:
+        if self._instance_index is not None and self.selected_emulator() == "mumu" and link_with_emulator_enabled():
+            return self._instance_index
+        return None
+
+    def _poll_emulator_link(self) -> None:
+        self._emulator_link_poll_id = self.root.after(1000, self._poll_emulator_link)
+        if self._closing:
+            return
+        index = self._linked_emulator_index()
+        if index != self._emulator_link_index:
+            self._emulator_link_index = index
+            self._emulator_link_probe = None
+            self._emulator_was_running = False
+        if index is None:
+            return
+
+        probe = self._emulator_link_probe
+        if probe is not None:
+            if not probe.done():
+                return
+            self._emulator_link_probe = None
+            try:
+                running = probe.result()
+            except EmulatorError:
+                pass  # An unavailable status is not evidence of a shutdown.
+            else:
+                if self._emulator_was_running and not running:
+                    self.on_close(emulator_closed=True)
+                    return
+                self._emulator_was_running = running
+        self._emulator_link_probe = _query_emulator(lambda: get_family("mumu").instance_running(index))
 
     def _on_alliance_resource_toggled(self) -> None:
         if self._instance_index is None:
@@ -2556,24 +2621,50 @@ class ROKAutomationApp:
             self.console_line_count.config(text="(Ready)", fg=ModernColors.TEXT_MUTED)
         self.refresh_signed_in_accounts()
 
-    def on_close(self) -> None:
-        """Handle application close event."""
-        if self._is_running and self._current_process is not None:
-            if not messagebox.askyesno(
+    def on_close(self, *, emulator_closed: bool = False) -> None:
+        """Close this controller and, on manual exit, its linked emulator."""
+        if self._closing:
+            return
+        self._closing = True
+        if self._current_process is not None:
+            if self._is_running and not emulator_closed and not messagebox.askyesno(
                 "Exit ROKauto",
                 "Automation is currently active. Do you want to stop it and exit?",
                 parent=self.root,
             ):
+                self._closing = False
                 return
             self.stop_automation()
-        if self._run_log is not None:
-            self._drain_output_queue()
-            self._close_run_log()
+            process = self._current_process
+            if process is not None and process.poll() is None:
+                self._closing = False
+                return
+        self._drain_output_queue()
+        self._close_run_log()
         self._cancel_connection_retry()
         if self._initial_refresh_id is not None:
             self.root.after_cancel(self._initial_refresh_id)
         self.root.after_cancel(self._output_poll_id)
+        self.root.after_cancel(self._emulator_link_poll_id)
         self._release_instance_lock()
+        index = None if emulator_closed else self._linked_emulator_index()
+        if index is None:
+            self.root.destroy()
+            return
+
+        self.root.withdraw()
+        shutdown = _query_emulator(lambda: get_family("mumu").shutdown_instance(index))
+        self._finish_linked_close(shutdown)
+
+    def _finish_linked_close(self, shutdown: Future[None]) -> None:
+        if not shutdown.done():
+            self.root.after(100, self._finish_linked_close, shutdown)
+            return
+        try:
+            shutdown.result()
+        except EmulatorError as exc:
+            self.root.deiconify()
+            messagebox.showwarning(LINK_WITH_EMULATOR_LABEL, str(exc), parent=self.root)
         self.root.destroy()
 
 

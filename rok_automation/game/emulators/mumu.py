@@ -1,4 +1,4 @@
-"""Discover and launch MuMu Player instances."""
+"""Discover and control MuMu Player instances."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import re
 import socket
 import sys
 import subprocess
+import time
 from pathlib import Path
 
 from rok_automation.game.emulators import (
@@ -101,29 +102,64 @@ class MuMuFamily(EmulatorFamily):
 
     def launch_instance(self, index: int) -> None:
         """Ask MuMuManager to open a specific emulator."""
+        self._control_instance(index, "launch", "start")
+
+    def instance_running(self, index: int) -> bool:
+        """Read the selected emulator's process state independently of ADB."""
         manager = self.manager_path() / "MuMuManager.exe"
         try:
             result = run_hidden(
-                [str(manager), "control", "-v", str(index), "launch"],
+                [str(manager), "info", "-v", str(index)],
+                cwd=manager.parent,
+                capture_output=True,
+                check=True,
+                timeout=5,
+            )
+            status = json.loads(result.stdout.decode("utf-8-sig"))
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise EmulatorError(f"Could not read MuMu #{index} status: {exc}") from exc
+        if (not isinstance(status, dict) or str(status.get("index")) != str(index)
+                or status.get("error_code") or not isinstance(status.get("is_process_started"), bool)):
+            raise EmulatorError(f"MuMu Manager did not report a process state for MuMu #{index}.")
+        return status["is_process_started"]
+
+    def shutdown_instance(self, index: int) -> None:
+        """Shut down a specific emulator and confirm that its process stopped."""
+        if not self.instance_running(index):
+            return
+        self._control_instance(index, "shutdown", "shut down")
+        deadline = time.monotonic() + 10
+        while self.instance_running(index):
+            if time.monotonic() >= deadline:
+                raise EmulatorError(f"MuMu #{index} did not shut down in time.")
+            time.sleep(0.5)
+
+    def _control_instance(self, index: int, command: str, action: str) -> None:
+        manager = self.manager_path() / "MuMuManager.exe"
+        try:
+            result = run_hidden(
+                [str(manager), "control", "-v", str(index), command],
                 cwd=manager.parent,
                 capture_output=True,
                 timeout=30,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise EmulatorError(f"Could not start MuMu #{index}: {exc}") from exc
+            raise EmulatorError(f"Could not {action} MuMu #{index}: {exc}") from exc
         output = result.stdout.decode("utf-8", "replace").strip()
         try:
             status = json.loads(output)
         except ValueError:
             status = None
+        if isinstance(status, dict):
+            status = status.get(str(index), status)
         if isinstance(status, dict) and status.get("errcode"):
             error = str(status.get("errmsg") or status["errcode"])
         elif result.returncode:
             error = result.stderr.decode("utf-8", "replace").strip() or output or str(result.returncode)
         else:
             return
-        error_type = MuMuInitializationError if "nemu-api init failed" in error.casefold() else EmulatorError
-        raise error_type(f"Could not start MuMu #{index}: {error}")
+        error_type = MuMuInitializationError if command == "launch" and "nemu-api init failed" in error.casefold() else EmulatorError
+        raise error_type(f"Could not {action} MuMu #{index}: {error}")
 
     def adb_port(self, index: int) -> int | None:
         """Ask MuMuManager which ADB port an instance listens on."""

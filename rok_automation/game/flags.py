@@ -30,6 +30,7 @@ DEFAULT_FORGE_MATERIAL_PATH = _STATE_DIR / "forge_material.txt"
 DEFAULT_ALLIANCE_RESOURCE_FLAG_PATH = _STATE_DIR / "alliance_resource.flag"
 DEFAULT_ALLIANCE_HELP_FLAG_PATH = _STATE_DIR / "alliance_help.flag"
 _CUDA_OCR_PREFERENCE = _STATE_DIR / "cuda_ocr.flag"
+_LINK_WITH_EMULATOR_PREFERENCE = _STATE_DIR / "link_with_emulator.flag"
 RESTART_ROK_PREFERENCE_ENV = "ROK_RESTART_ROK_PREFERENCE"
 _RESTART_ROK_DISABLED = _STATE_DIR / "restart_rok_disabled.flag"
 
@@ -55,6 +56,14 @@ def cuda_ocr_enabled() -> bool:
 
 def set_cuda_ocr_enabled(enabled: bool) -> None:
     _set_flag(enabled, _CUDA_OCR_PREFERENCE)
+
+
+def link_with_emulator_enabled() -> bool:
+    return _flag_enabled(_LINK_WITH_EMULATOR_PREFERENCE)
+
+
+def set_link_with_emulator_enabled(enabled: bool) -> None:
+    _set_flag(enabled, _LINK_WITH_EMULATOR_PREFERENCE)
 
 
 def restart_rok_preference_path() -> Path:
