@@ -589,7 +589,7 @@ class AllianceResourceTests(unittest.TestCase):
 class AllianceWorkflowTests(unittest.TestCase):
     def test_cli_attempts_only_one_alliance_march_on_the_current_character(self):
         game = MagicMock()
-        world = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=0)
+        world = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=4)
         with patch.object(sys, 'argv', ['rok_automation', '--test-alliance-resource', '--emulator-index', '2']), \
              patch('rok_automation.__main__._build_game', return_value=game) as build, \
              patch.object(FarmingController, '_open_world_map_directly', return_value=('frame', world)), \
@@ -606,13 +606,20 @@ class AllianceWorkflowTests(unittest.TestCase):
         farm.assert_not_called()
         city.assert_not_called()
 
-    def test_standalone_alliance_action_requires_a_confirmed_empty_march_queue(self):
+    def test_standalone_alliance_action_requires_a_confirmed_free_march_slot(self):
         game, detector = MagicMock(), MagicMock()
         controller = FarmingController(game, detector=detector, log=lambda _: None)
         world = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map')
         with patch.object(controller, '_open_world_map_directly', return_value=('frame', world)), \
-             patch.object(controller, '_send_alliance_march') as send:
-            detector.detect.return_value = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=1)
+             patch.object(controller, '_send_alliance_march', return_value=(1, True)) as send:
+            for armies_out in range(5):
+                with self.subTest(armies_out=armies_out):
+                    send.reset_mock()
+                    detector.detect.return_value = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=armies_out)
+                    self.assertEqual(controller.farm_current_alliance_node(), 1)
+                    send.assert_called_once_with('current account', armies_out)
+            send.reset_mock()
+            detector.detect.return_value = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=5)
             self.assertEqual(controller.farm_current_alliance_node(), 0)
             detector.detect.return_value = world
             with self.assertRaisesRegex(FarmingError, 'march count'):

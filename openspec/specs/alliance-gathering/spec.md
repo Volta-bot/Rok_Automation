@@ -65,7 +65,7 @@ The worker SHALL use preset number 1, submit March at most once, and attempt to 
 
 ### Requirement: Run alliance gathering on the current character
 
-Settings → Test Actions SHALL offer Farm Alliance Node on the selected idle instance. The action SHALL use the standard alliance gathering eligibility checks and preset.
+Settings → Test Actions SHALL offer Farm Alliance Node on the selected idle instance. The action SHALL require a confirmed free march slot and use the standard resource-node eligibility checks and preset.
 
 #### Scenario: The farming option is unchecked
 

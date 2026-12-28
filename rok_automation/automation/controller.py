@@ -794,19 +794,20 @@ class FarmingController:
                 candidate_states=FARMING_SCREEN_STATES, resource_details=frozenset(),
             )
             if detection.state is ScreenState.WORLD_MAP and detection.armies_out is not None:
-                if detection.armies_out > 0:
-                    self._log(f"{detection.armies_out}/5 marches are already out. Skipping the alliance node.", "Alliance")
+                armies_out = detection.armies_out
+                if armies_out >= 5:
+                    self._log("All 5 march slots are in use. Skipping the alliance node.", "Alliance")
                     return 0
-                sent, _ = self._send_alliance_march(_CURRENT_ACCOUNT_NAME)
+                sent, _ = self._send_alliance_march(_CURRENT_ACCOUNT_NAME, armies_out)
                 return sent
             if attempt < _MAX_ACTION_ATTEMPTS - 1:
                 self.game.wait(_ACTION_RETRY_DELAY)
         raise FarmingError("Could not confirm the world-map march count")
 
-    def _send_alliance_march(self, account_name: str) -> tuple[int, bool]:
+    def _send_alliance_march(self, account_name: str, armies_out: int) -> tuple[int, bool]:
         from rok_automation.automation.alliance_resource import AllianceResourceFarmer
 
-        self._log(f"[Alliance] {account_name} has 0/5 marches out. Checking whether the alliance node is eligible.")
+        self._log(f"[Alliance] {account_name} has {armies_out}/5 marches out. Checking whether the alliance node is eligible.")
         runner = AllianceResourceFarmer(self.game, self.detector, log=self._log)
         sent = runner.run(account_name)
         if not sent and not runner.march_attempted:
@@ -1105,7 +1106,7 @@ class FarmingController:
             self._log("[Alliance] Skipping alliance node: could not confirm the world-map troop count")
             report_failure(self.game, "alliance res", screenshot=screenshot, log=self._log)
         else:
-            sent, march_attempted = self._send_alliance_march(account_name)
+            sent, march_attempted = self._send_alliance_march(account_name, armies_out)
             self.context.armies_dispatched += sent
             # Keep the resource/name read over our own city. The camera now
             # points at the alliance node, so do not identify the account again.

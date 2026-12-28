@@ -113,8 +113,8 @@ HELP_TOPICS = (
                 "world-map march counter). The character must start in World View and the node "
                 "must be usable with more than 50 million resources remaining. This sends one "
                 "march with preset #1 before regular gathering and uses one march slot. "
-                "You can toggle this option during a run for the next character. To run it once on "
-                "the current character, choose Farm Alliance Node in Settings → Test Actions while idle.",
+                "You can toggle this option during a run for the next character. Farm Alliance Node in "
+                "Settings → Test Actions attempts one march on the current character whenever a march slot is free.",
             ),
             (
                 "Farmed total",
