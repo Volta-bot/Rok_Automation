@@ -27,8 +27,8 @@ from rok_automation.game.flags import (
 )
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.error_screenshots import (
-    ERROR_PNG_FLAG_FILENAME, ERROR_PNG_PREFERENCE_ENV, RUN_FOLDER_ENV, SAVE_LOGS_FLAG_FILENAME,
-    error_screenshot_run, report_failure,
+    ERROR_PNG_FLAG_FILENAME, ERROR_PNG_PREFERENCE_ENV, RUN_FOLDER_ENV, RUN_STARTED_AT_ENV,
+    SAVE_LOGS_FLAG_FILENAME, report_failure,
 )
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
@@ -233,6 +233,7 @@ class TestROKAutomationApp(unittest.TestCase):
         state = Path(directory.name)
         self.state = state
         self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=state))
+        self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=state))
         self.enterContext(patch("rok_automation.game.flags.base_state_dir", return_value=state))
         self.flag_path = state / "daily_reward.flag"
         with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", state / "farming_presets.json"):
@@ -842,7 +843,7 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(env[ERROR_PNG_PREFERENCE_ENV], str(flag.resolve()))
         self.assertEqual(Path(env["ROK_STATE_DIR"]), (self.state / "instances" / "1").resolve())
 
-    def test_save_logs_works_with_or_without_error_pngs_and_shares_the_worker_folder(self):
+    def test_farming_logs_and_error_pngs_share_the_farming_start_folder(self):
         from rok_automation.__main__ import main
 
         app = self.app
@@ -862,21 +863,24 @@ class TestROKAutomationApp(unittest.TestCase):
             saved_pngs.append(report_failure(None, "forge", instance=instance_dir.name, log=lambda _: None))
             return 0
 
-        def spawn(_cmd, *, env, **_kwargs):
+        def spawn(cmd, *, env, **_kwargs):
             with patch.dict(os.environ, env, clear=True), \
-                 patch("sys.argv", ["rok_automation", "--detect-screen"]), \
+                 patch("sys.argv", ["rok_automation", *cmd[cmd.index("--emulator"):]]), \
                  patch("rok_automation.__main__._run_worker", side_effect=run_worker):
                 self.assertEqual(Context().run(main), 0)
             return MagicMock(stdout=StringIO("[City] Đã chữa lành\n"), returncode=0)
 
-        with patch("rok_automation.game.error_screenshots.data_root", return_value=self.state), \
+        with patch("rok_automation.game.error_screenshots.datetime") as clock, \
              patch("rok_automation.ui.app.subprocess.Popen", side_effect=spawn) as popen:
             for save_pngs, suffix in ((False, ""), (True, " (2)")):
-                with self.subTest(save_pngs=save_pngs), error_screenshot_run(started_at):
+                with self.subTest(save_pngs=save_pngs):
+                    clock.now.return_value = started_at
                     app.opt_error_png.set(save_pngs)
-                    app.run_detect_screen_test()
+                    app.start_automation()
                     app._worker_thread.join(timeout=5)
                     self.assertFalse(app._worker_thread.is_alive())
+                    self.assertIn("--farm", popen.call_args.args[0])
+                    self.assertEqual(popen.call_args.kwargs["env"][RUN_STARTED_AT_ENV], started_at.isoformat())
                     if save_pngs:
                         app.stop_automation()
                     else:
@@ -892,6 +896,10 @@ class TestROKAutomationApp(unittest.TestCase):
                     else:
                         self.assertIsNone(saved_pngs[-1])
                     self.assertIsNone(app._run_log)
+            self.assertCountEqual(
+                [folder.name for folder in instance_dir.iterdir()],
+                ["2026-12-12_18-19-53", "2026-12-12_18-19-53 (2)"],
+            )
         option.invoke()
         self.assertFalse((self.state / SAVE_LOGS_FLAG_FILENAME).exists())
         self.assertTrue((self.state / ERROR_PNG_FLAG_FILENAME).is_file())
@@ -1603,19 +1611,18 @@ class TestStopReliability(unittest.TestCase):
     def setUp(self) -> None:
         self.root = tk.Toplevel(self.root)
         self.root.withdraw()
-        # The daily-reward flag must never be written to the real state
-        # file by a test.
-        self.flag_path = Path(tempfile.gettempdir()) / "rokauto_test_daily.flag"
-        try:
-            self.flag_path.unlink()
-        except FileNotFoundError:
-            pass
-        self.app = ROKAutomationApp(
-            self.root,
-            session_summary_path=None,
-            display_scale=display_scale(),
-            daily_reward_flag_path=self.flag_path,
-        )
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=state))
+        self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=state))
+        with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", state / "farming_presets.json"):
+            self.app = ROKAutomationApp(
+                self.root,
+                session_summary_path=None,
+                display_scale=display_scale(),
+                daily_reward_flag_path=state / "daily_reward.flag",
+                gmail_state_path=state / "gmail_rotation.json",
+                signed_in_accounts_path=state / "signed_in_gmail_accounts.json",
+            )
         self.addCleanup(_close_test_app, self.app)
 
     def test_process_handle_is_available_before_the_worker_thread_starts(self) -> None:

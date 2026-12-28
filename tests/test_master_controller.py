@@ -32,6 +32,7 @@ class TestMasterController(unittest.TestCase):
             self.skipTest("Tkinter display not available")
         self.state = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=self.state))
+        self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=self.state))
         self.instances = [EmulatorInstance(index, f"Farm {index}") for index in (0, 1, 9, 12)]
         with patch("rok_automation.ui.master.mumu.discover", return_value=self.instances), patch(
             "rok_automation.ui.app.FARMING_PRESETS_PATH", self.state / "farming_presets.json",

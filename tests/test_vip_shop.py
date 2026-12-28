@@ -586,12 +586,15 @@ class TestVipShopDesktop(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         path = Path(directory.name)
+        self.enterContext(patch("rok_automation.game.error_screenshots.base_state_dir", return_value=path))
+        self.enterContext(patch("rok_automation.game.error_screenshots.data_root", return_value=path))
         with patch("rok_automation.ui.app.FARMING_PRESETS_PATH", path / "farming_presets.json"):
             self.app = ROKAutomationApp(
                 root, session_summary_path=None, daily_reward_flag_path=path / "daily_reward.flag",
                 gmail_state_path=path / "gmail.json", signed_in_accounts_path=path / "accounts.json",
             )
         self.addCleanup(self.app._release_instance_lock)
+        self.addCleanup(self.app._close_run_log)
 
     def _select(self, index):
         label = f"Instance #{index}"
