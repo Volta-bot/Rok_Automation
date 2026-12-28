@@ -42,6 +42,9 @@ class TestVipShop(unittest.TestCase):
         building_popup = city.copy()
         paste(building_popup, template("building_popup_title"), 610, 280)
         paste(building_popup, template("entry_button"), 620, 398)
+        moved_popup = city.copy()
+        paste(moved_popup, template("building_popup_title"), 760, 280)
+        paste(moved_popup, template("entry_button"), 770, 398)
 
         shop = np.full_like(city, 95)
         paste(shop, template("header"), 521, 27)
@@ -59,7 +62,9 @@ class TestVipShop(unittest.TestCase):
         quick = shop.copy()
         paste(quick, quick_crop, 256, 349)
         cls.frames = dict(city=city, city_edge=city_edge, map=np.full_like(city, 80),
-                          popup=building_popup, shop=shop, stocked=stocked,
+                          city_unlocated=np.full_like(city, 85),
+                          event=np.full_like(city, 90), popup=building_popup, moved_popup=moved_popup,
+                          shop=shop, stocked=stocked,
                           quick=quick, sold_out=sold_out)
 
     def test_building_match_requires_one_credible_location(self):
@@ -95,6 +100,71 @@ class TestVipShop(unittest.TestCase):
         frame = np.full_like(self.frames["city"], 80)
         paste(frame, template("building_popup_title"), 610, 280)
         self.assertIsNone(vision.find_building(frame))
+
+    def test_relaxed_entry_cutoff_is_limited_to_the_selected_shop_row(self):
+        crop = cv2.imread(str(Path(__file__).parent / "fixtures/vip_shop_selected.png"))
+        frame = np.full_like(self.frames["city"], 80)
+        paste(frame, crop, 645, 225)
+        entry = vision.find_selected_entry(frame)
+        self.assertEqual(entry.bounds[:2], (685, 358))
+        self.assertGreaterEqual(entry.confidence, 0.80)
+        self.assertLess(entry.confidence, 0.86)
+
+        frame[225:266, 645:798] = 80
+        self.assertIsNone(vision.find_selected_entry(frame))
+        paste(frame, crop[:41], 645, 225)
+        frame[350:450, 645:798] = 80
+        paste(frame, crop[125:], 830, 350)
+        self.assertIsNone(vision.find_selected_entry(frame))
+
+    def test_floating_badge_locates_the_shop_roof_below_it(self):
+        fixtures = Path(__file__).parent / "fixtures"
+        for name, origin in (("badge_night", (685, 125)), ("badge_night_variant", (687, 126))):
+            with self.subTest(name=name):
+                crop = cv2.imread(str(fixtures / f"vip_shop_{name}.png"))
+                frame = np.full_like(self.frames["city"], 80)
+                paste(frame, crop, *origin)
+                building = vision.find_badged_building(frame)
+                self.assertEqual(building.bounds[:2], (722, 197))
+
+    def test_badged_building_requires_a_city_badge_and_a_single_roof(self):
+        fixtures = Path(__file__).parent / "fixtures"
+        crop = cv2.imread(str(fixtures / "vip_shop_badge_night.png"))
+        frame = np.full_like(self.frames["city"], 80)
+        paste(frame, template("floating_badge"), 100, 43)
+        paste(frame, template("badge_shop_roof"), 118, 91)
+        self.assertIsNone(vision.find_badged_building(frame))
+
+        paste(frame, crop[:67], 685, 125)
+        self.assertIsNone(vision.find_badged_building(frame))
+        paste(frame, crop, 685, 125)
+        paste(frame, crop, 350, 275)
+        self.assertIsNone(vision.find_badged_building(frame))
+
+        frame.fill(80)
+        badge = cv2.resize(template("floating_badge"), (37, 40))
+        roof = cv2.resize(template("badge_shop_roof"), (36, 30))
+        paste(frame, badge, 722, 150)
+        paste(frame, roof, 704, 194)
+        self.assertIsNotNone(vision.find_badged_building(frame))
+        paste(frame, roof, 741, 194)
+        self.assertIsNone(vision.find_badged_building(frame))
+
+    def test_close_zoom_requires_two_large_city_landmarks(self):
+        fixtures = Path(__file__).parent / "fixtures"
+        frame = np.full_like(self.frames["city"], 80)
+        crop = cv2.imread(str(fixtures / "vip_shop_close_landmarks.png"))
+        paste(frame, crop, 914, 193)
+        self.assertTrue(vision.is_close_city_view(frame))
+        frame[320:375, 1096:1145] = 80
+        self.assertFalse(vision.is_close_city_view(frame))
+
+        wide = cv2.imread(str(fixtures / "forge_bone_zoomed_out.png"))
+        self.assertFalse(vision.is_close_city_view(wide))
+        frame.fill(80)
+        smaller = cv2.resize(crop, None, fx=0.76, fy=0.76, interpolation=cv2.INTER_AREA)
+        paste(frame, smaller, 914, 193)
+        self.assertFalse(vision.is_close_city_view(frame))
 
     def test_building_templates_match_at_city_zoom_scales(self):
         for civilization in ("japan", "maya", "spain"):
@@ -187,14 +257,18 @@ class TestVipShop(unittest.TestCase):
             self.assertIsNone(vision.read_quick_buy(frame, shop, offer))
 
     def _run_shop(self, initial, *, scroll_views=(), after_price="quick", can_close=True,
-                  initial_city="city", zoom_exits_city=False):
+                  initial_city="city", zoom_exits_city=False, building_interruptions=0,
+                  entry_views=(), zoom_views=(), shared_zoom=False, can_find_toggle=True,
+                  city_after_toggle="city", log=lambda _: None):
         screen = initial_city
         actions = []
         catalog_views = iter(scroll_views)
+        entry_views = iter(entry_views)
+        zoom_views = iter(zoom_views)
         shop_states = ("shop", "stocked", "quick", "sold_out", *scroll_views)
         game = Mock()
         detector = Mock()
-        states = dict.fromkeys(("city", "city_edge", "popup"), ScreenState.CITY)
+        states = dict.fromkeys(("city", "city_unlocated", "city_edge", "popup", "moved_popup"), ScreenState.CITY)
         states["map"] = ScreenState.WORLD_MAP
         detector.detect.side_effect = lambda path, **_: ScreenDetection(
             state=states.get(path.name, ScreenState.UNKNOWN),
@@ -208,25 +282,35 @@ class TestVipShop(unittest.TestCase):
             actions.append("zoom")
             if zoom_exits_city:
                 screen = "map"
+            else:
+                screen = next(zoom_views, screen)
 
         game.zoom_out_city.side_effect = zoom
 
         def click(bounds, screenshot):
-            nonlocal screen
+            nonlocal screen, building_interruptions
             self.assertEqual(screenshot.name, screen)
             x, y, w, h = bounds
             center = (x + w // 2, y + h // 2)
             if screen == "map":
                 actions.append("return to City")
+                screen = city_after_toggle
+            elif screen == "event":
+                self.assertEqual(bounds, (1095, 25, 33, 33))
+                actions.append("close event")
                 screen = "city"
             elif screen == "city":
                 self.assertEqual(center, (682, 349))
                 actions.append("building")
-                screen = "popup"
-            elif screen == "popup":
-                self.assertEqual(center, (658, 439))
+                if building_interruptions:
+                    building_interruptions -= 1
+                    screen = "event"
+                else:
+                    screen = "popup"
+            elif screen in ("popup", "moved_popup"):
+                self.assertEqual(center, (658 if screen == "popup" else 808, 439))
                 actions.append("entry")
-                screen = initial
+                screen = next(entry_views, initial)
             elif screen in shop_states and x > 1100:
                 actions.append("close")
                 if can_close:
@@ -266,9 +350,16 @@ class TestVipShop(unittest.TestCase):
                    side_effect=lambda path: self.frames[path.name]), \
              patch("rok_automation.automation.vip_shop.report_failure"), \
              patch("rok_automation.automation.vip_shop.locate_view_toggle",
-                   return_value=(Path("city.png"), TemplateHit(1.0, (30, 600, 50, 50)))), \
-             patch("rok_automation.automation.vip_shop.locate_unknown_menu_control", return_value=None):
-            result = VipShopRunner(game, detector, log=lambda _: None).run()
+                   return_value=(Path("city.png"), TemplateHit(1.0, (30, 600, 50, 50)))
+                   if can_find_toggle else None), \
+             patch("rok_automation.automation.vip_shop.locate_unknown_menu_control",
+                   side_effect=lambda _, path: ("X button", TemplateHit(1.0, (1095, 25, 33, 33)))
+                   if path.name == "event" else None):
+            runner = VipShopRunner(game, detector, log=log)
+            if shared_zoom:
+                game.zoom_out_city()
+                self.assertTrue(runner.verify_shared_zoom())
+            result = runner.run(zoom_out=not shared_zoom)
         return result, actions
 
     def test_scans_after_scroll_buys_once_and_closes(self):
@@ -320,6 +411,28 @@ class TestVipShop(unittest.TestCase):
         self.assertEqual(result, VipShopResult(True, True))
         self.assertEqual(actions, ["entry", "close"])
 
+    def test_closing_an_event_panel_restarts_shop_navigation_once(self):
+        result, actions = self._run_shop("sold_out", building_interruptions=1)
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["zoom", "building", "close event", "building", "entry", "close"])
+
+        result, actions = self._run_shop("sold_out", building_interruptions=2)
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom", "building", "close event", "building", "close event"])
+
+    def test_entry_retry_uses_fresh_button_bounds_and_is_bounded(self):
+        result, actions = self._run_shop("sold_out", entry_views=("moved_popup",))
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["zoom", "building", "entry", "entry", "close"])
+
+        result, actions = self._run_shop("sold_out", entry_views=("popup", "popup"))
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom", "building", "entry", "entry"])
+
+        result, actions = self._run_shop("sold_out", entry_views=("city",))
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom", "building", "entry"])
+
     def test_retries_if_the_city_building_is_missing_in_the_first_frame(self):
         building = vision.find_building(self.frames["city"])
         with patch.object(vision, "find_building", side_effect=[None, building]) as find:
@@ -337,6 +450,43 @@ class TestVipShop(unittest.TestCase):
         result, actions = self._run_shop("sold_out", zoom_exits_city=True)
         self.assertEqual(result, VipShopResult(True, True))
         self.assertEqual(actions, ["zoom", "return to City", "building", "entry", "close"])
+
+    def test_only_one_recovery_pinch_when_the_city_still_appears_close(self):
+        with patch.object(vision, "is_close_city_view", return_value=True):
+            result, actions = self._run_shop("sold_out", zoom_views=("city_unlocated", "city"))
+            self.assertEqual(result, VipShopResult(True, True))
+            self.assertEqual(actions, ["zoom", "zoom", "building", "entry", "close"])
+
+            result, actions = self._run_shop("sold_out", zoom_views=("city_unlocated", "city_unlocated"))
+            self.assertEqual(result, VipShopResult(False, True))
+            self.assertEqual(actions, ["zoom", "zoom"])
+
+        result, actions = self._run_shop("sold_out", zoom_views=("city_unlocated",))
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom"])
+
+    def test_recovers_from_world_view_after_the_extra_pinch(self):
+        with patch.object(vision, "is_close_city_view", return_value=True):
+            result, actions = self._run_shop("sold_out", zoom_views=("city_unlocated", "map"))
+        self.assertEqual(result, VipShopResult(True, True))
+        self.assertEqual(actions, ["zoom", "zoom", "return to City", "building", "entry", "close"])
+
+    def test_shared_pinch_into_world_view_consumes_the_recovery_gesture(self):
+        with patch.object(vision, "is_close_city_view", return_value=True) as close_view:
+            result, actions = self._run_shop("sold_out", shared_zoom=True, zoom_views=("map",),
+                                             city_after_toggle="city_unlocated")
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom", "return to City"])
+        close_view.assert_not_called()
+
+    def test_pinch_with_unverified_view_or_toggle_makes_no_navigation_tap(self):
+        result, actions = self._run_shop("sold_out", zoom_views=("map",), can_find_toggle=False)
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom"])
+
+        result, actions = self._run_shop("sold_out", zoom_views=("event",))
+        self.assertEqual(result, VipShopResult(False, True))
+        self.assertEqual(actions, ["zoom", "close event"])
 
     def test_stops_when_catalog_keeps_showing_the_same_view(self):
         result, actions = self._run_shop("shop")
@@ -396,6 +546,35 @@ class TestVipShop(unittest.TestCase):
                 np.testing.assert_array_equal(cv2.imread(str(saved)), self.frames["quick"])
                 log.assert_any_call(f"[Error] Saved vip shop screenshot to {saved}")
 
+    def test_unverified_exit_after_a_confirmed_purchase_respects_error_png_preference(self):
+        for save_png in (False, True):
+            with self.subTest(save_png=save_png), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                live = root / "emulator_native.png"
+                game = Mock(instance=EmulatorInstance(3, "Test"))
+                game.screenshot.return_value = live
+                log = Mock()
+                runner = VipShopRunner(game, Mock(), log=log)
+
+                def exit_unverified():
+                    cache_captured_frame(live, self.frames["sold_out"], memory_only=True)
+                    runner._capture()
+                    return False
+
+                with patch.object(runner, "_recover_navigation", side_effect=[True, False]), \
+                     patch.object(runner, "_visit_shop", return_value=True), \
+                     patch.object(runner, "_scan_catalog", return_value=True), \
+                     patch.object(runner, "_close_shop", side_effect=exit_unverified), \
+                     patch("rok_automation.game.error_screenshots.data_root", return_value=root), \
+                     patch("rok_automation.game.error_screenshots.error_png_enabled", return_value=save_png):
+                    self.assertEqual(runner.run(), VipShopResult(True, False))
+
+                log.assert_any_call("[VIP Shop] Shop exit could not be verified")
+                captures = list((root / "error").rglob("vip shop*.png"))
+                self.assertEqual(len(captures), int(save_png))
+                if save_png:
+                    np.testing.assert_array_equal(cv2.imread(str(captures[0])), self.frames["sold_out"])
+
     def test_screenshot_write_failure_does_not_block_shop_exit(self):
         game = Mock(instance=EmulatorInstance(3, "Test"))
         game.screenshot.return_value = Path("emulator_native.png")
@@ -428,8 +607,9 @@ class TestVipShopEntryPoints(unittest.TestCase):
                      patch.object(controller, "_run_city_tasks", side_effect=lambda **_: events.append("chores")) as chores, \
                      patch("rok_automation.automation.controller.VipShopRunner") as shop:
                     shop.return_value.run.side_effect = lambda **_: events.append("shop") or VipShopResult(True, True)
+                    shop.return_value.verify_shared_zoom.side_effect = lambda: events.append("verify zoom") or True
                     controller._run_enabled_city_tasks(post_farming=True)
-                self.assertEqual(events, ["zoom", "chores", "shop"] if collect or material else ["zoom", "shop"])
+                self.assertEqual(events, ["zoom", "verify zoom", *(["chores"] if collect or material else []), "shop"])
                 game.zoom_out_city.assert_called_once_with()
                 shop.return_value.run.assert_called_once_with(zoom_out=False)
                 if chores.called:
@@ -482,16 +662,18 @@ class TestVipShopEntryPoints(unittest.TestCase):
                      patch("rok_automation.automation.controller.vip_shop_enabled", return_value=enabled), \
                      patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=city_reached), \
                      patch("rok_automation.automation.controller.VipShopRunner") as vip, \
+                     patch.object(controller, "_read_screen") as recover, \
                      patch.object(controller, "_check_skip_request"), \
                      patch.object(controller, "_run_one_account", side_effect=farm_character):
                     gmail.return_value.switch_to_next.return_value = GmailSwitchResult(identity, False)
                     characters.return_value.switch_to_next.side_effect = finish_traversal
                     vip.return_value.run.return_value = result
-                    if result.navigation_ready:
-                        controller.run()
-                    else:
-                        with self.assertRaisesRegex(RuntimeError, "exit before account rotation"):
-                            controller.run()
+                    controller.run()
+
+                if enabled and city_reached and not result.navigation_ready:
+                    recover.assert_called_once_with()
+                else:
+                    recover.assert_not_called()
 
                 if enabled and not city_reached:
                     vip.return_value.save_failure_frame.assert_called_once_with()
@@ -501,30 +683,31 @@ class TestVipShopEntryPoints(unittest.TestCase):
 
                 rows = json.loads(summary.read_text(encoding="utf-8"))["character_failures"]
                 if failed:
-                    index = 0 if result.navigation_ready else None
                     self.assertEqual(rows, [{
-                        "name": "Farm", "gmail": identity.to_dict(), "index": index,
+                        "name": "Farm", "gmail": identity.to_dict(), "index": 0,
                         "actions": [BUY_VIP_MATERIAL_CHESTS],
                     }])
-                    position = "1" if index is not None else "?"
                     self.assertIn(
-                        f"[Error] 1. Farm - farms@example.test - position {position} - Failed to Buy VIP Material Chests",
+                        "[Error] 1. Farm - farms@example.test - position 1 - Failed to Buy VIP Material Chests",
                         logs,
                     )
                 else:
                     self.assertEqual(rows, [])
 
-    def test_unresolved_shop_blocks_account_rotation(self):
+    def test_unresolved_shop_and_failed_recovery_are_nonfatal(self):
         controller = FarmingController(Mock(), detector=Mock(), log=lambda _: None)
         with patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
-             patch("rok_automation.automation.controller.VipShopRunner") as shop:
+             patch("rok_automation.automation.controller.VipShopRunner") as shop, \
+             patch.object(controller, "_read_screen", side_effect=RuntimeError("No usable screen")) as recover:
             shop.return_value.run.return_value = VipShopResult(True, False)
-            with self.assertRaisesRegex(RuntimeError, "exit before account rotation"):
-                controller._run_city_tasks_from_current_screen(
-                    collect_resources=False, forge_material=None, buy_vip=True,
-                )
+            on_success = Mock()
+            controller._run_city_tasks_from_current_screen(
+                collect_resources=False, forge_material=None, buy_vip=True, on_success=on_success,
+            )
+        recover.assert_called_once_with()
+        on_success.assert_called_once_with(BUY_VIP_MATERIAL_CHESTS)
 
-    def test_shop_exit_is_required_before_character_and_gmail_switches(self):
+    def test_farms_and_switches_after_recovering_from_an_unverified_shop_exit(self):
         for shop_closed in (True, False):
             with self.subTest(shop_closed=shop_closed), tempfile.TemporaryDirectory() as folder:
                 events = []
@@ -549,18 +732,30 @@ class TestVipShopEntryPoints(unittest.TestCase):
                 with patch.object(controller, "_run_account_with_skip", side_effect=finish_character), \
                      patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
                      patch("rok_automation.automation.controller.VipShopRunner") as shop, \
+                     patch.object(controller, "_read_screen", side_effect=lambda: events.append("recover navigation")), \
                      patch("rok_automation.automation.controller.AccountSwitcher") as accounts, \
                      patch("rok_automation.automation.controller.GmailSwitcher") as gmail:
                     shop.return_value.run.side_effect = lambda **_: events.append("shop exit checked") or VipShopResult(True, shop_closed)
                     accounts.return_value.switch_to_next.side_effect = lambda *_, **__: events.append("switch RoK")
                     gmail.return_value.switch_to_next.side_effect = switch_gmail
-                    if shop_closed:
-                        controller.run()
-                    else:
-                        with self.assertRaisesRegex(RuntimeError, "exit before account rotation"):
-                            controller.run()
-                expected = ["shop exit checked", "switch RoK", "switch Gmail"] if shop_closed else ["shop exit checked"]
+                    controller.run()
+                expected = ["shop exit checked"]
+                if not shop_closed:
+                    expected.append("recover navigation")
+                expected.extend(["switch RoK", "switch Gmail"])
                 self.assertEqual(events, expected)
+
+    def test_failed_shared_zoom_skips_vip_and_hands_back_to_recovery(self):
+        controller = FarmingController(Mock(), detector=Mock(), log=lambda _: None)
+        with patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
+             patch("rok_automation.automation.controller.VipShopRunner") as shop, \
+             patch.object(controller, "_read_screen") as recover:
+            shop.return_value.verify_shared_zoom.return_value = False
+            controller._run_city_tasks_from_current_screen(
+                collect_resources=False, forge_material=None, buy_vip=True,
+            )
+        shop.return_value.run.assert_not_called()
+        recover.assert_called_once_with()
 
     def test_cli_runs_only_the_current_character_vip_action(self):
         with patch.object(sys, "argv", ["rok-automation", "--test-vip-shop", "--emulator-index", "2"]), \

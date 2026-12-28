@@ -23,6 +23,7 @@ _SCROLL_DURATION = 0.80
 _SCROLL_SCAN_ATTEMPTS = 5
 _SCROLL_SCAN_INTERVAL = 0.25
 _SCAN_ATTEMPTS = 7
+_VIEW_SCAN_ATTEMPTS = 4
 _ACTION_ERRORS = (OSError, RuntimeError, ValueError, cv2.error)
 
 
@@ -40,17 +41,25 @@ class VipShopRunner:
         self.detector = detector
         self.log = log
         self._last_capture: Path | None = None
+        self._entry_taps_left = 2
+        self._can_retry_zoom = True
+        self._zoom_view_unverified = False
 
     def run(self, *, zoom_out: bool = True) -> VipShopResult:
         self._last_capture = None
+        self._entry_taps_left = 2
         completed = False
+        stage = "City navigation"
         try:
             if self._recover_navigation(require_city=True):
-                completed = self._visit_shop(zoom_out=zoom_out)
+                stage = "VIP Shop entry"
+                if self._visit_shop(zoom_out=zoom_out):
+                    stage = "Catalog scan or purchase"
+                    completed = self._scan_catalog()
             else:
                 self._log("Could not verify City before searching for the shop")
         except _ACTION_ERRORS as exc:
-            self._log(f"Purchase attempt ended: {exc}")
+            self._log(f"{stage} failed: {exc}")
         if not completed:
             self.save_failure_frame()
         ready = False
@@ -67,32 +76,64 @@ class VipShopRunner:
             self._log("Shop exit could not be verified")
             if completed:
                 self.save_failure_frame()
+        self._can_retry_zoom = True
+        self._zoom_view_unverified = False
         return VipShopResult(completed, ready)
 
     def save_failure_frame(self) -> None:
         """Preserve the last scan before navigation can replace it."""
         report_failure(self.game, "vip shop", screenshot=self._last_capture, log=self.log)
 
+    def verify_shared_zoom(self) -> bool:
+        """Check the City's shared pinch before any enabled action uses the view."""
+        try:
+            if self._verify_pinch_view():
+                return True
+        except _ACTION_ERRORS as exc:
+            self._log(f"Could not check the city after zooming: {exc}")
+        self.save_failure_frame()
+        return False
+
     def _visit_shop(self, *, zoom_out: bool) -> bool:
-        screenshot, frame = self._capture()
+        for attempt in range(2):
+            screenshot, frame = self._capture()
+            if (zoom_out and self._state(screenshot) is ScreenState.CITY
+                    and vision.find_selected_entry(frame) is None):
+                zoom_out = False
+                prepare_city_zoom(self.game, self._log)
+                if not self._verify_pinch_view():
+                    return False
+                screenshot, frame = self._capture()
+            if self._enter_catalog(screenshot, frame):
+                return True
+            if self._zoom_view_unverified:
+                return False
+
+            # A catalog can finish opening as the last poll expires.
+            screenshot, frame = self._capture()
+            if vision.find_shop(frame) is not None:
+                return True
+            if attempt == 1 or self._state(screenshot) in (ScreenState.CITY, ScreenState.WORLD_MAP):
+                break
+            if not self._recover_navigation(require_city=True):
+                break
+            self._log("Returned to City after an interruption; retrying shop navigation")
+        return False
+
+    def _enter_catalog(self, screenshot: Path, frame) -> bool:
+        if vision.find_shop(frame) is not None:
+            return True
         if self._state(screenshot) is not ScreenState.CITY:
             self._log("City view changed before building detection")
             return False
         selected = vision.find_selected_entry(frame)
         if selected is not None:
             return self._open_shop(screenshot, selected)
-        if zoom_out:
-            prepare_city_zoom(self.game, self._log)
-            if not self._recover_navigation(require_city=True):
-                self._log("Could not confirm City after the zoom-out")
-                return False
-            screenshot, frame = self._capture()
-            if self._state(screenshot) is not ScreenState.CITY:
-                self._log("City view changed before building detection")
-                return False
-        building = vision.find_building(frame)
+        building = self._find_building(frame)
         if building is None:
-            retry = self._wait_for(vision.find_building)
+            retry = self._wait_for(self._find_building)
+            if retry is None and self._can_retry_zoom:
+                retry = self._retry_building_after_zoom()
             if retry is None:
                 self._log("VIP Shop building missing or ambiguous in City after rescanning")
                 return False
@@ -106,27 +147,88 @@ class VipShopRunner:
             self.game.drag((width // 2, height * 3 // 4), (width // 2, height * 2 // 5), screenshot)
             self.game.wait(0.5)
             screenshot, frame = self._capture()
-            building = vision.find_building(frame) if self._state(screenshot) is ScreenState.CITY else None
+            building = self._find_building(frame) if self._state(screenshot) is ScreenState.CITY else None
             if building is None or self._near_bottom(frame, building):
                 self._log("Could not bring the VIP Shop building far enough into the City view")
                 return False
         self.game.click(building.bounds, screenshot)
         self.game.wait(0.4)
-        entry = self._wait_for(
-            lambda frame: vision.find_entry_button(frame, building) or vision.find_selected_entry(frame)
-        )
-        if entry is None:
+        entry = self._wait_for(vision.find_selected_entry)
+        if entry is None or self._state(entry[0]) is not ScreenState.CITY:
             self._log("VIP Shop button was not verified after tapping the building")
             return False
         return self._open_shop(*entry)
 
     def _open_shop(self, screenshot: Path, entry: TemplateHit) -> bool:
-        self.game.click(entry.bounds, screenshot)
-        self.game.wait(0.5)
-        if self._wait_for(vision.find_shop) is None:
-            self._log("VIP Shop catalog did not open")
-            return False
-        return self._scan_catalog()
+        while self._entry_taps_left:
+            self._entry_taps_left -= 1
+            self.game.click(entry.bounds, screenshot)
+            self.game.wait(0.5)
+            if self._wait_for(vision.find_shop) is not None:
+                return True
+            screenshot, frame = self._capture()
+            if vision.find_shop(frame) is not None:
+                return True
+            fresh_entry = vision.find_selected_entry(frame) if self._state(screenshot) is ScreenState.CITY else None
+            if fresh_entry is None:
+                break
+            entry = fresh_entry
+        self._log("VIP Shop catalog did not open")
+        return False
+
+    @staticmethod
+    def _find_building(frame) -> TemplateHit | None:
+        return vision.find_building(frame) or vision.find_badged_building(frame)
+
+    def _retry_building_after_zoom(self) -> tuple[Path, TemplateHit] | None:
+        screenshot, frame = self._capture()
+        if self._state(screenshot) is not ScreenState.CITY:
+            return None
+        building = self._find_building(frame)
+        if building is not None:
+            return screenshot, building
+        if not vision.is_close_city_view(frame):
+            return None
+
+        self._can_retry_zoom = False
+        self._log("The City view still appears close; retrying one short zoom-out")
+        prepare_city_zoom(self.game, self._log)
+        if not self._verify_pinch_view():
+            return None
+        return self._wait_for(self._find_building)
+
+    def _verify_pinch_view(self) -> bool:
+        settled = self._wait_for_settled_view()
+        if settled is not None:
+            screenshot, state = settled
+            if state is ScreenState.CITY:
+                return True
+            self._can_retry_zoom = False
+            toggle = locate_view_toggle(self.detector, screenshot)
+            if toggle is not None:
+                self._log("Zoom entered World View; returning to City")
+                self.game.click(toggle[1].bounds, screenshot)
+                self.game.wait(0.5)
+                if self._wait_for_settled_view(require_city=True) is not None:
+                    return True
+            else:
+                self._log("Could not locate the map/city toggle after zooming")
+        self._zoom_view_unverified = True
+        self._log("Could not confirm City after the zoom-out")
+        return False
+
+    def _wait_for_settled_view(self, *, require_city: bool = False) -> tuple[Path, ScreenState] | None:
+        previous = None
+        allowed = (ScreenState.CITY,) if require_city else (ScreenState.CITY, ScreenState.WORLD_MAP)
+        for attempt in range(_VIEW_SCAN_ATTEMPTS):
+            screenshot, _ = self._capture()
+            state = self._state(screenshot)
+            if state in allowed and state is previous:
+                return screenshot, state
+            previous = state
+            if attempt < _VIEW_SCAN_ATTEMPTS - 1:
+                self.game.wait(0.25)
+        return None
 
     @staticmethod
     def _near_bottom(frame, building) -> bool:

@@ -1289,6 +1289,7 @@ class FarmingController:
             return
 
         zoomed_out = False
+        vip_zoom_ready = True
         healing_checked = False
 
         def mark_needs_healing() -> bool:
@@ -1306,7 +1307,7 @@ class FarmingController:
             return auto_heal
 
         def ensure_zoomed() -> None:
-            nonlocal zoomed_out
+            nonlocal zoomed_out, vip_zoom_ready
             if zoomed_out:
                 return
             try:
@@ -1318,10 +1319,16 @@ class FarmingController:
                     report_failure(self.game, "city res", reason=str(exc), log=self._log)
                 if forge_material is not None:
                     report_failure(self.game, "forge", reason=str(exc), log=self._log)
-                if vip_shop is not None:
-                    vip_shop.save_failure_frame()
-                raise
+                if vip_shop is None:
+                    raise
+                self._log(f"[VIP Shop] Shared City zoom failed: {exc}")
+                vip_shop.save_failure_frame()
+                vip_zoom_ready = False
+                zoomed_out = True
+                return
             zoomed_out = True
+            if vip_shop is not None:
+                vip_zoom_ready = vip_shop.verify_shared_zoom()
 
         if collect_pumpkin:
             ensure_zoomed()
@@ -1364,11 +1371,17 @@ class FarmingController:
             except (OSError, RuntimeError, ValueError, cv2.error):
                 pass
         if vip_shop is not None:
-            result = vip_shop.run(zoom_out=False)
-            if result.completed and on_success is not None:
-                on_success(BUY_VIP_MATERIAL_CHESTS)
-            if not result.navigation_ready:
-                raise RuntimeError("Could not verify the VIP Shop exit before account rotation")
+            if vip_zoom_ready:
+                result = vip_shop.run(zoom_out=False)
+                if result.completed and on_success is not None:
+                    on_success(BUY_VIP_MATERIAL_CHESTS)
+                if result.navigation_ready:
+                    return
+            self._log("[VIP Shop] Returning to normal navigation recovery")
+            try:
+                self._read_screen()
+            except (OSError, RuntimeError, ValueError, cv2.error) as exc:
+                self._log(f"[VIP Shop] Navigation recovery did not complete: {exc}")
 
     def _run_city_tasks(
         self,

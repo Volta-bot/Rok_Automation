@@ -15,6 +15,9 @@ from rok_automation.vision.screen import TemplateHit, _load_gray_template
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates" / "city" / "vip_shop"
 _BUILDING_POPUP_TITLE = _TEMPLATES / "building_popup_title.png"
+_FLOATING_BADGE = _TEMPLATES / "floating_badge.png"
+_BADGE_SHOP_ROOF = _TEMPLATES / "badge_shop_roof.png"
+_BADGE_SCALES = tuple(step / 100 for step in range(29, 56, 2))
 _BUILDINGS = tuple(sorted(path for path in _TEMPLATES.glob("building_*.png") if path != _BUILDING_POPUP_TITLE))
 # Trees and neighboring buildings can cover parts of a shop in a dense city.
 _BUILDING_MIN_CONFIDENCE = 0.64
@@ -89,10 +92,28 @@ def find_building(frame) -> TemplateHit | None:
     return best
 
 
-def find_entry_button(frame, building: TemplateHit) -> TemplateHit | None:
-    x, y, w, h = building.bounds
-    area = (x - 2 * w, y - h, 5 * w, 4 * h)
-    return _find(frame, _TEMPLATES / "entry_button.png", area, _CITY_SCALES)
+def find_badged_building(frame) -> TemplateHit | None:
+    height, width = frame.shape[:2]
+    # Avoid the HUD VIP shield, event carousel, and controls on the sides.
+    playfield = (round(width * 0.11), round(height * 0.14), round(width * 0.78), round(height * 0.72))
+    badge = _find(frame, _FLOATING_BADGE, playfield, _BADGE_SCALES, threshold=0.86)
+    if badge is None:
+        return None
+    scale = badge.bounds[2] / 37
+    below = _near(badge, scale, -18, 34, 73, 65)
+    # Confirm the roof below the badge to keep the tap off the badge itself.
+    return _find(frame, _BADGE_SHOP_ROOF, below, (scale * 0.95, scale, scale * 1.05), threshold=0.84)
+
+
+def is_close_city_view(frame) -> bool:
+    height, width = frame.shape[:2]
+    playfield = (round(width * 0.11), round(height * 0.15), round(width * 0.79), round(height * 0.68))
+    # Require two distinct landmarks at the large scale seen in close City views.
+    # A different city skin or an obscured landmark is inconclusive.
+    return all(
+        _find(frame, _TEMPLATES / name, playfield, (0.96, 1.0, 1.04, 1.08), threshold=0.88) is not None
+        for name in ("close_zoom_roof.png", "close_zoom_monument.png")
+    )
 
 
 def find_selected_entry(frame) -> TemplateHit | None:
@@ -103,7 +124,7 @@ def find_selected_entry(frame) -> TemplateHit | None:
         return None
     scale = title.bounds[2] / 101
     button_area = _near(title, scale, -16, 102, 136, 112)
-    return _find(frame, _TEMPLATES / "entry_button.png", button_area, _CITY_SCALES)
+    return _find(frame, _TEMPLATES / "entry_button.png", button_area, _CITY_SCALES, threshold=0.80)
 
 
 @dataclass(frozen=True)
