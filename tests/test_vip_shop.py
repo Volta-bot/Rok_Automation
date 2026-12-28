@@ -620,7 +620,7 @@ class TestVipShopDesktop(unittest.TestCase):
         settings = next(widget for widget in self.app.root.winfo_children() if isinstance(widget, tk.Toplevel))
         tabs = next(widget for widget in settings.winfo_children() if isinstance(widget, ttk.Notebook))
         actions = settings.nametowidget(next(tab for tab in tabs.tabs() if tabs.tab(tab, "text") == "Test Actions"))
-        button = next(widget for widget in actions.winfo_children() if widget.cget("text") == "Test VIP Shop")
+        button = next(widget for widget in actions.winfo_children() if widget.cget("text") == "VIP Shop")
         with patch.object(self.app, "_spawn_process") as spawn, \
              patch.object(self.app, "_run_subprocess_worker"):
             button.invoke()

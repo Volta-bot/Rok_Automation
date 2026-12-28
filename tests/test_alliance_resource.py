@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,10 +8,11 @@ from unittest.mock import ANY, MagicMock, patch
 import numpy as np
 import cv2
 
+from rok_automation.__main__ import main
 from rok_automation.automation.alliance_resource import (
     AllianceResourceFarmer, MIN_REMAINING, preset_error, remaining_resources,
 )
-from rok_automation.automation.controller import FarmingController
+from rok_automation.automation.controller import FarmingController, FarmingError
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.vision.alliance_resource import read_alliance_tag, resource_center_is_building
 from rok_automation.vision.screen import (
@@ -268,7 +270,7 @@ class AllianceResourceTests(unittest.TestCase):
         self.assertEqual(runner.run('name'), 0)
         runner._close_to_world.assert_called_once()
 
-    def test_read_failure_logs_start_reason_and_return_to_normal_farming(self):
+    def test_read_failure_logs_start_reason_and_completion(self):
         logs = []
         runner = AllianceResourceFarmer(MagicMock(), MagicMock(), log=logs.append, state_path=None)
         runner._capture = MagicMock(side_effect=RuntimeError('OCR failed'))
@@ -277,7 +279,7 @@ class AllianceResourceTests(unittest.TestCase):
         self.assertTrue(all(line.startswith('[Alliance]') for line in logs))
         self.assertIn('Starting alliance resource check for current character', logs[0])
         self.assertTrue(any('OCR failed' in line for line in logs))
-        self.assertIn('continuing normal farming', logs[-1])
+        self.assertIn('Alliance resource check finished', logs[-1])
 
     def test_missing_navigation_button_is_logged(self):
         runner = self.runner()
@@ -585,6 +587,38 @@ class AllianceResourceTests(unittest.TestCase):
 
 
 class AllianceWorkflowTests(unittest.TestCase):
+    def test_cli_attempts_only_one_alliance_march_on_the_current_character(self):
+        game = MagicMock()
+        world = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=0)
+        with patch.object(sys, 'argv', ['rok_automation', '--test-alliance-resource', '--emulator-index', '2']), \
+             patch('rok_automation.__main__._build_game', return_value=game) as build, \
+             patch.object(FarmingController, '_open_world_map_directly', return_value=('frame', world)), \
+             patch.object(FarmingController, 'run') as farm, \
+             patch.object(FarmingController, '_run_enabled_city_tasks') as city, \
+             patch('rok_automation.automation.controller.ScreenDetector') as detector, \
+             patch('rok_automation.automation.alliance_resource.AllianceResourceFarmer') as alliance:
+            detector.return_value.detect.return_value = world
+            alliance.return_value.run.return_value = 1
+            self.assertEqual(main(), 0)
+        self.assertEqual(build.call_args.args[0].emulator_index, 2)
+        self.assertTrue(detector.return_value.detect.call_args.kwargs['read_armies'])
+        alliance.return_value.run.assert_called_once_with('current account')
+        farm.assert_not_called()
+        city.assert_not_called()
+
+    def test_standalone_alliance_action_requires_a_confirmed_empty_march_queue(self):
+        game, detector = MagicMock(), MagicMock()
+        controller = FarmingController(game, detector=detector, log=lambda _: None)
+        world = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map')
+        with patch.object(controller, '_open_world_map_directly', return_value=('frame', world)), \
+             patch.object(controller, '_send_alliance_march') as send:
+            detector.detect.return_value = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=1)
+            self.assertEqual(controller.farm_current_alliance_node(), 0)
+            detector.detect.return_value = world
+            with self.assertRaisesRegex(FarmingError, 'march count'):
+                controller.farm_current_alliance_node()
+            send.assert_not_called()
+
     def test_alliance_runs_only_at_zero_and_reserves_one_slot(self):
         for armies_out in range(6):
             with self.subTest(armies_out=armies_out):

@@ -724,7 +724,8 @@ class ROKAutomationApp:
                     ("Alliance Help", self._test_alliance_help),
                     ("City Resources", lambda: self._test_city_task(False)),
                     ("Forge Material", lambda: self._test_city_task(True)),
-                    ("Test VIP Shop", self._test_vip_shop),
+                    ("VIP Shop", self._test_vip_shop),
+                    ("Farm Alliance Node", self._test_alliance_resource),
                 )),
             ),
         )
@@ -1882,6 +1883,17 @@ class ROKAutomationApp:
         self.log_info("Testing VIP Shop on the current character. The test buys the chest if in stock.")
         self._launch_utility_command(
             [*worker_command(), "--test-vip-shop", "--emulator", self.selected_emulator()],
+        )
+
+    def _test_alliance_resource(self) -> None:
+        if self._is_running:
+            self.log_warning("Cannot run test while automation is active.")
+            return
+        if not self._require_instance():
+            return
+        self.log_info("Checking the alliance node on the current character and sending one march if eligible.")
+        self._launch_utility_command(
+            [*worker_command(), "--test-alliance-resource", "--emulator", self.selected_emulator()],
         )
 
     def _test_city_task(self, forge: bool) -> None:

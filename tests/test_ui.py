@@ -901,7 +901,9 @@ class TestROKAutomationApp(unittest.TestCase):
             ("Quick Tools & Diagnostics", (
                 "Screenshot", "Detect Screen", "Check Stockpiles", "Skip RoK account", "Skip Gmail account",
             )),
-            ("Test Actions", ("Daily Rewards", "Alliance Help", "City Resources", "Forge Material", "Test VIP Shop")),
+            ("Test Actions", (
+                "Daily Rewards", "Alliance Help", "City Resources", "Forge Material", "VIP Shop", "Farm Alliance Node",
+            )),
         )
         for label, expected in cases:
             panel = self._settings_tab(label)
@@ -1328,6 +1330,20 @@ class TestROKAutomationApp(unittest.TestCase):
             self.app._test_alliance_help()
             lock.assert_called_once_with()
         spawn.assert_not_called()
+
+    def test_alliance_node_action_uses_selected_instance_with_option_off(self) -> None:
+        self.app._instance_index = 1
+        self.app.opt_alliance_resource.set(False)
+        with patch.object(self.app, "_spawn_process") as spawn, \
+             patch.object(self.app, "_run_subprocess_worker"):
+            self._settings_control("Test Actions", "Farm Alliance Node").invoke()
+        command = spawn.call_args.args[0]
+        self.assertIn("--test-alliance-resource", command)
+        self.assertEqual(command[-2:], ["--emulator-index", "1"])
+        self.assertNotIn("--farm", command)
+        self.assertNotIn("--account-tasks-only", command)
+        self.assertFalse(self.app.opt_alliance_resource.get())
+        self.assertFalse(self.app._state_path("alliance_resource.flag").exists())
 
     def test_stop_reports_saved_marches_and_failures_without_double_counting(self) -> None:
         from rok_automation.logic.resource_selector import Resource, SearchTarget

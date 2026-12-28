@@ -113,7 +113,8 @@ HELP_TOPICS = (
                 "world-map march counter). The character must start in World View and the node "
                 "must be usable with more than 50 million resources remaining. This sends one "
                 "march with preset #1 before regular gathering and uses one march slot. "
-                "You can toggle this option during a run for the next character.",
+                "You can toggle this option during a run for the next character. To run it once on "
+                "the current character, choose Farm Alliance Node in Settings → Test Actions while idle.",
             ),
             (
                 "Farmed total",
@@ -184,7 +185,7 @@ HELP_TOPICS = (
                 "Buy VIP Material Chests",
                 "After farming and any enabled city or forge work, buys the remaining "
                 "blue-tier Rương Mảnh Bản Vẽ Tự Chọn stock and closes the VIP Shop. "
-                "With the intended character open, pick Test VIP Shop from Settings → Test Actions "
+                "With the intended character open, pick VIP Shop from Settings → Test Actions "
                 "to run the purchase immediately, even when the farming option is off.",
             ),
             (

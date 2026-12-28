@@ -781,6 +781,38 @@ class FarmingController:
         """Enter the world map only from a recognized city view."""
         return self._enter_world_map(*self._read_screen())
 
+    def farm_current_alliance_node(self) -> int:
+        """Attempt an alliance march outside the account rotation workflow."""
+        _, detection = self._open_world_map_directly()
+        if detection.state is not ScreenState.WORLD_MAP:
+            raise FarmingError("Open City or World View before farming the alliance node")
+
+        self.game.wait(_MARCH_LIST_SETTLE_DELAY)
+        for attempt in range(_MAX_ACTION_ATTEMPTS):
+            detection = self.detector.detect(
+                self.game.screenshot(), read_account=False, read_armies=True,
+                candidate_states=FARMING_SCREEN_STATES, resource_details=frozenset(),
+            )
+            if detection.state is ScreenState.WORLD_MAP and detection.armies_out is not None:
+                if detection.armies_out > 0:
+                    self._log(f"{detection.armies_out}/5 marches are already out. Skipping the alliance node.", "Alliance")
+                    return 0
+                sent, _ = self._send_alliance_march(_CURRENT_ACCOUNT_NAME)
+                return sent
+            if attempt < _MAX_ACTION_ATTEMPTS - 1:
+                self.game.wait(_ACTION_RETRY_DELAY)
+        raise FarmingError("Could not confirm the world-map march count")
+
+    def _send_alliance_march(self, account_name: str) -> tuple[int, bool]:
+        from rok_automation.automation.alliance_resource import AllianceResourceFarmer
+
+        self._log(f"[Alliance] {account_name} has 0/5 marches out. Checking whether the alliance node is eligible.")
+        runner = AllianceResourceFarmer(self.game, self.detector, log=self._log)
+        sent = runner.run(account_name)
+        if not sent and not runner.march_attempted:
+            self._log(f"[Alliance] {account_name} did not send a march to the alliance node.")
+        return sent, runner.march_attempted
+
     def _enter_world_map(
         self, screenshot: Path, detection: ScreenDetection,
     ) -> tuple[Path, ScreenDetection]:
@@ -1073,13 +1105,7 @@ class FarmingController:
             self._log("[Alliance] Skipping alliance node: could not confirm the world-map troop count")
             report_failure(self.game, "alliance res", screenshot=screenshot, log=self._log)
         else:
-            from rok_automation.automation.alliance_resource import AllianceResourceFarmer
-
-            self._log(f"[Alliance] {account_name} has 0/5 marches out. Checking whether the alliance node is eligible.")
-            runner = AllianceResourceFarmer(self.game, self.detector, log=self._log)
-            sent = runner.run(account_name)
-            if not sent and not runner.march_attempted:
-                self._log(f"[Alliance] {account_name} did not send a march to the alliance node.")
+            sent, march_attempted = self._send_alliance_march(account_name)
             self.context.armies_dispatched += sent
             # Keep the resource/name read over our own city. The camera now
             # points at the alliance node, so do not identify the account again.
@@ -1091,7 +1117,7 @@ class FarmingController:
             if after.state is ScreenState.MARCH_QUEUE_FULL:
                 self._dismiss_full_march_queue()
             # Reserve the slot even if the game hasn't updated its counter yet.
-            alliance_slots = int(bool(sent or runner.march_attempted))
+            alliance_slots = int(bool(sent or march_attempted))
             armies_out = max(armies_out + alliance_slots, after.armies_out or 0)
             self._next_world_screen = None
         if not self.farm_resources:

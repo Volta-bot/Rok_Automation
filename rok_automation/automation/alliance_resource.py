@@ -513,7 +513,7 @@ class AllianceResourceFarmer:
             except (OSError, RuntimeError, ValueError, cv2.error) as exc:
                 self.log(f"Could not close alliance menus: {exc}")
                 self._report_failure(str(exc))
-            self.log("Alliance resource step finished; continuing normal farming")
+            self.log("Alliance resource check finished")
 
     def _report_failure(self, reason=None):
         report_failure(self.game, "alliance res", screenshot=getattr(self, "shot", None),
@@ -572,7 +572,7 @@ class AllianceResourceFarmer:
             return None
         self.log(f"{alliance_label} node {node['coordinates']} has {node['remaining']} resources remaining")
         if node["remaining"] is None or node["remaining"] <= MIN_REMAINING:
-            self.log(f"{alliance_label} node unavailable or at/below 50 million; continuing normal farming")
+            self.log(f"{alliance_label} node unavailable or at/below 50 million; skipping the alliance march")
             return None
         self.log("Opening alliance node coordinates")
         if not self._verified_action("open alliance node coordinates", lambda: self._node(node['coordinates'])[1], self._world_visible):

@@ -197,11 +197,11 @@ The desktop app SHALL offer an initially unchecked Buy VIP Material Chests optio
 
 ### Requirement: Test the VIP Shop on the current character
 
-The desktop app SHALL provide a Test VIP Shop action that runs the actual purchase routine for the current character on the selected MuMu instance.
+The desktop app SHALL provide a VIP Shop action in Settings → Test Actions that runs the actual purchase routine for the current character on the selected MuMu instance.
 
 #### Scenario: The selected instance is idle
 
-- **WHEN** the user selects an idle MuMu instance and clicks Test VIP Shop
+- **WHEN** the user selects an idle MuMu instance and clicks VIP Shop in Test Actions
 - **THEN** the worker runs the purchase and shop cleanup for the current character even with the farming option unchecked
 - **AND** the app reports the outcome without running farming or switching accounts
 

@@ -62,3 +62,12 @@ The worker SHALL use preset number 1, submit March at most once, and attempt to 
 
 - **WHEN** preset number 1 cannot be verified or the game reports a missing commander
 - **THEN** the worker skips the alliance march and attempts to close the alliance menus
+
+### Requirement: Run alliance gathering on the current character
+
+Settings → Test Actions SHALL offer Farm Alliance Node on the selected idle instance. The action SHALL use the standard alliance gathering eligibility checks and preset.
+
+#### Scenario: The farming option is unchecked
+
+- **WHEN** the user clicks Farm Alliance Node while the selected instance is idle
+- **THEN** the worker attempts an eligible alliance march for the current character without changing farming options, running other routines, or switching accounts

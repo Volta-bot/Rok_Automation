@@ -225,6 +225,10 @@ def main() -> int:
         help="tap the Alliance Help handshake once if visible in the current City or World Map view",
     )
     parser.add_argument(
+        "--test-alliance-resource", action="store_true",
+        help="attempt one alliance resource march on the current character and exit",
+    )
+    parser.add_argument(
         "--test-forge-material", choices=("Leather", "Iron", "Wood", "Bone"),
         help="test forge production of the selected material on the current account",
     )
@@ -345,6 +349,16 @@ def _run_game_command(game, args) -> int:
 
         result = VipShopRunner(game, ScreenDetector(), log=print).run()
         return 0 if result.completed and result.navigation_ready else 1
+
+    if args.test_alliance_resource:
+        game.dismiss_mumu_ads = True
+        try:
+            sent = FarmingController(game).farm_current_alliance_node()
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"[Error] Alliance resource check could not finish ({exc})")
+            report_failure(game, "alliance res", reason=str(exc))
+            return 1
+        return 0 if sent else 1
 
     if args.check_stockpiles:
         return _run_stockpile_check(game)
