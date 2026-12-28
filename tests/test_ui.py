@@ -519,6 +519,10 @@ class TestROKAutomationApp(unittest.TestCase):
         settings.startup_toggle.invoke()
         for widget in (settings.timed_toggle, settings.timed_selector, settings.start_hour, settings.end_minute):
             self.assertTrue(widget.instate(["disabled"]))
+        style = ttk.Style(settings)
+        for label in settings._timed_labels:
+            self.assertTrue(label.instate(["disabled"]))
+            self.assertEqual(style.lookup(label.cget("style"), "background", label.state()), ModernColors.BG_CARD)
         self.assertFalse(settings.timed_toggle.instate(["selected"]))
         self.assertEqual(app.preset_controls.selected_name, "")
         self.assertFalse(app.opt_daily_reward.get())

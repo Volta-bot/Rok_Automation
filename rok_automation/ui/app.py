@@ -275,7 +275,11 @@ def build_settings_button(
             "Settings.Description.TLabel", background=ModernColors.BG_CARD,
             foreground=ModernColors.TEXT_SECONDARY, font=BODY_FONT,
         )
-        style.map("Settings.Description.TLabel", foreground=[("disabled", ModernColors.TEXT_MUTED)])
+        style.map(
+            "Settings.Description.TLabel",
+            background=[("disabled", ModernColors.BG_CARD)],
+            foreground=[("disabled", ModernColors.TEXT_MUTED)],
+        )
         tabs = ttk.Notebook(window, style="Settings.TNotebook")
         tabs.pack(fill=tk.BOTH, expand=True)
         tabs.enable_traversal()
