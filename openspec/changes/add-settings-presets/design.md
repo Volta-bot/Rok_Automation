@@ -22,7 +22,7 @@ Use the keys in `CORE_FARMING_OPTIONS` and `ADDITIONAL_FARMING_OPTIONS` plus the
 
 Store the named snapshots in `data_root() / "state" / "farming_presets.json"`, following the existing application preference location. A single file lets a rename publish in one operation. Use `storage.write_json` for atomic replacement and serialize the read, validate, and write operations across windows using the existing platform file-locking pattern. Refresh the name list before opening the dropdown and after a successful write. Trim names and compare them case-insensitively while retaining their display spelling. Validate names and the selected target against the latest saved data before mutating it.
 
-Store one shared startup preference and timed preference alongside the presets so a rename can update both selected names in the same write. Migrate files from the previous per-controller format using an enabled preset that still exists, with Master taking precedence when both choices are enabled. An older library with no startup preferences starts with both modes off. Enabling startup loading turns timed loading off and keeps its preset and times available for later use.
+Store one shared startup preference and timed preference alongside the presets so a rename can update both selected names in the same write. Migrate files from the previous per-controller format using an enabled preset that still exists, with Master taking precedence when both choices are enabled. An older library with no startup preferences starts with both modes off. Enabling either mode turns the other off in the same write. Both presets and the time window stay editable.
 
 ### Check local time before preparing farming options
 

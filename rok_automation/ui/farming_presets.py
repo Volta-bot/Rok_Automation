@@ -176,16 +176,17 @@ class FarmingPresetStore:
             raise ValueError("Choose a valid 24-hour time.")
         with self._edit() as library:
             startup, timed = library.loading.startup, library.loading.timed
-            if startup.enabled:
-                raise ValueError("Turn off startup preset loading to change the time window.")
             if name is not None:
                 self._require_preset(name, library.presets)
-            library.loading = PresetLoading(startup, TimedPreset(
-                timed.enabled if enabled is None else enabled,
-                timed.name if name is None else name,
-                timed.start if start is None else start,
-                timed.end if end is None else end,
-            ))
+            library.loading = PresetLoading(
+                replace(startup, enabled=False) if enabled else startup,
+                TimedPreset(
+                    timed.enabled if enabled is None else enabled,
+                    timed.name if name is None else name,
+                    timed.start if start is None else start,
+                    timed.end if end is None else end,
+                ),
+            )
 
     def _validate_options(self, options: object) -> None:
         if (

@@ -70,7 +70,7 @@ class PresetLoadingControls(ttk.Frame):
             style="Settings.TCheckbutton",
         )
         self.startup_toggle.pack(anchor="w")
-        _, self.startup_selector = self._preset_picker("Startup preset", self._store.set_startup)
+        self.startup_selector = self._preset_picker("Startup preset", self._store.set_startup)
 
         tk.Frame(self, bg=ModernColors.BG_BORDER, height=1).pack(fill=tk.X, pady=12)
         self.timed_toggle = ttk.Checkbutton(
@@ -79,15 +79,14 @@ class PresetLoadingControls(ttk.Frame):
             style="Settings.TCheckbutton",
         )
         self.timed_toggle.pack(anchor="w")
-        self._clock_label = ttk.Label(self, text="Local time (24-hour)", style="Settings.Description.TLabel")
-        self._clock_label.pack(anchor="w", padx=(22, 0), pady=(5, 0))
+        clock_label = ttk.Label(self, text="Local time (24-hour)", style="Settings.Description.TLabel")
+        clock_label.pack(anchor="w", padx=(22, 0), pady=(5, 0))
         clocks = ttk.Frame(self, style="Card.TFrame")
         clocks.pack(anchor="w", padx=(22, 0), pady=(5, 0))
-        self._start_label, self.start_hour, self.start_minute = self._clock_picker(clocks, "Start", "start")
-        self._end_label, self.end_hour, self.end_minute = self._clock_picker(clocks, "End", "end")
-        self._timed_label, self.timed_selector = self._preset_picker("Timed preset", self._store.set_timed)
+        self.start_hour, self.start_minute = self._clock_picker(clocks, "Start", "start")
+        self.end_hour, self.end_minute = self._clock_picker(clocks, "End", "end")
+        self.timed_selector = self._preset_picker("Timed preset", self._store.set_timed)
         self._clock_fields = (self.start_hour, self.start_minute, self.end_hour, self.end_minute)
-        self._timed_labels = (self._clock_label, self._start_label, self._end_label, self._timed_label)
         self._time_note = ttk.Label(
             self, text="Choose different start and end times.", style="Settings.Description.TLabel",
             foreground=ModernColors.ACCENT_AMBER,
@@ -98,7 +97,7 @@ class PresetLoadingControls(ttk.Frame):
         )
         self.refresh()
 
-    def _preset_picker(self, text: str, save: Callable[..., None]) -> tuple[ttk.Label, ttk.Combobox]:
+    def _preset_picker(self, text: str, save: Callable[..., None]) -> ttk.Combobox:
         row = ttk.Frame(self, style="Card.TFrame")
         row.pack(fill=tk.X, padx=(22, 0), pady=(5, 0))
         label = ttk.Label(row, text=text, style="Settings.Description.TLabel")
@@ -109,11 +108,11 @@ class PresetLoadingControls(ttk.Frame):
         )
         selector.pack(side=tk.LEFT, fill=tk.X, expand=True)
         selector.bind("<<ComboboxSelected>>", lambda _event: self._save(save, name=selector.get()))
-        return label, selector
+        return selector
 
     def _clock_picker(
         self, parent: ttk.Frame, text: str, field: str,
-    ) -> tuple[ttk.Label, ttk.Combobox, ttk.Combobox]:
+    ) -> tuple[ttk.Combobox, ttk.Combobox]:
         row = ttk.Frame(parent, style="Card.TFrame")
         row.pack(side=tk.LEFT, padx=(0, 16))
         label = ttk.Label(row, text=text, style="Settings.Description.TLabel")
@@ -130,7 +129,7 @@ class PresetLoadingControls(ttk.Frame):
             selector.bind("<<ComboboxSelected>>", lambda _event: self._save(
                 self._store.set_timed, **{field: int(hour.get()) * 60 + int(minute.get())},
             ))
-        return label, hour, minute
+        return hour, minute
 
     def refresh(self) -> None:
         try:
@@ -146,14 +145,12 @@ class PresetLoadingControls(ttk.Frame):
         self._startup_enabled.set(startup.enabled)
         self._timed_enabled.set(timed.enabled)
         self.startup_toggle.configure(state=tk.NORMAL if presets or startup.enabled else tk.DISABLED)
-        self.timed_toggle.configure(state=tk.NORMAL if not startup.enabled and (presets or timed.enabled) else tk.DISABLED)
+        self.timed_toggle.configure(state=tk.NORMAL if presets or timed.enabled else tk.DISABLED)
         names = sorted(presets, key=str.casefold)
-        self._update_picker(self.startup_selector, names, startup.name, enabled=bool(names))
-        self._update_picker(self.timed_selector, names, timed.name, enabled=bool(names) and not startup.enabled)
-        for widget in self._timed_labels:
-            widget.state(["disabled" if startup.enabled else "!disabled"])
+        self._update_picker(self.startup_selector, names, startup.name)
+        self._update_picker(self.timed_selector, names, timed.name)
         for widget in self._clock_fields:
-            widget.configure(state=tk.DISABLED if startup.enabled else "readonly")
+            widget.configure(state="readonly")
         self.start_hour.current(timed.start // 60)
         self.start_minute.current(timed.start % 60)
         self.end_hour.current(timed.end // 60)
@@ -164,8 +161,8 @@ class PresetLoadingControls(ttk.Frame):
             self._time_note.pack_forget()
 
     @staticmethod
-    def _update_picker(widget: ttk.Combobox, names: list[str], name: str | None, *, enabled: bool) -> None:
-        widget.configure(values=names, state="readonly" if enabled else tk.DISABLED)
+    def _update_picker(widget: ttk.Combobox, names: list[str], name: str | None) -> None:
+        widget.configure(values=names, state="readonly" if names else tk.DISABLED)
         if name in names:
             widget.set(name)
         else:

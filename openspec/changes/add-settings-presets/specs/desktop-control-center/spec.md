@@ -26,7 +26,7 @@ The Single Controller SHALL place a read-only **Settings Preset** dropdown above
 
 ### Requirement: Configure automatic preset loading
 
-Settings SHALL expose startup and timed loading in a **Preset Loading** tab that shares preferences with Master. The timed option SHALL provide a saved preset and local 24-hour start and end times. Enabling startup loading SHALL turn timed loading off and disable its controls. Both modes SHALL follow their selected presets through a rename.
+Settings SHALL expose startup and timed loading in a **Preset Loading** tab that shares preferences with Master. The timed option SHALL provide a saved preset and local 24-hour start and end times. Enabling either mode SHALL turn the other off. Both modes' controls SHALL stay available when a saved preset exists. Both modes SHALL follow their selected presets through a rename.
 
 #### Scenario: Open a standalone Single Controller with startup loading enabled
 

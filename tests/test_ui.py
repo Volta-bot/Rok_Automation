@@ -517,13 +517,17 @@ class TestROKAutomationApp(unittest.TestCase):
         settings.startup_selector.current(0)
         settings.startup_selector.event_generate("<<ComboboxSelected>>")
         settings.startup_toggle.invoke()
-        for widget in (settings.timed_toggle, settings.timed_selector, settings.start_hour, settings.end_minute):
-            self.assertTrue(widget.instate(["disabled"]))
-        style = ttk.Style(settings)
-        for label in settings._timed_labels:
-            self.assertTrue(label.instate(["disabled"]))
-            self.assertEqual(style.lookup(label.cget("style"), "background", label.state()), ModernColors.BG_CARD)
-        self.assertFalse(settings.timed_toggle.instate(["selected"]))
+        self.assertTrue(settings.startup_toggle.instate(["selected", "!disabled"]))
+        self.assertTrue(settings.timed_toggle.instate(["!selected", "!disabled"]))
+        for widget in (
+            settings.startup_selector, settings.timed_selector,
+            settings.start_hour, settings.start_minute, settings.end_hour, settings.end_minute,
+        ):
+            self.assertTrue(widget.instate(["readonly", "!disabled"]))
+        settings.start_minute.current(15)
+        settings.start_minute.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(store.read_loading()[0].timed.start, 6 * 60 + 15)
+        self.assertTrue(settings.startup_toggle.instate(["selected"]))
         self.assertEqual(app.preset_controls.selected_name, "")
         self.assertFalse(app.opt_daily_reward.get())
 
@@ -545,10 +549,18 @@ class TestROKAutomationApp(unittest.TestCase):
         reopened._bind_instance(EmulatorInstance(0, "Farm 0"))
         self.assertTrue(reopened.opt_event_pumpkin.get())
 
-        settings.startup_toggle.invoke()
+        settings.timed_toggle.invoke()
+        self.assertTrue(settings.startup_toggle.instate(["!selected", "!disabled"]))
+        self.assertTrue(settings.timed_toggle.instate(["selected", "!disabled"]))
         self.assertEqual(settings.startup_selector.get(), "Rewards")
         self.assertEqual(settings.timed_selector.get(), "Rewards")
-        self.assertFalse(settings.timed_toggle.instate(["disabled"]))
+        active = store.read_loading()[0]
+        self.assertFalse(active.startup.enabled)
+        self.assertTrue(active.timed.enabled)
+
+        settings.timed_toggle.invoke()
+        self.assertTrue(settings.startup_toggle.instate(["!selected", "!disabled"]))
+        self.assertTrue(settings.timed_toggle.instate(["!selected", "!disabled"]))
         disabled = reopen()
         self.assertEqual(disabled.preset_controls.selector.get(), "")
         self.assertFalse(disabled.opt_daily_reward.get())

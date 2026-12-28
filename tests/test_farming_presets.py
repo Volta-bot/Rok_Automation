@@ -90,7 +90,6 @@ class TestFarmingPresetStore(unittest.TestCase):
         }), encoding="utf-8")
         other = self.open_store()
         self.assertEqual(other.read_loading()[0].startup, StartupPreset(True, "version"))
-        other.set_startup(enabled=False)
         other.set_timed(enabled=True, name="version", start=23 * 60, end=60)
 
         self.store.rename("version", "Daily")
@@ -100,8 +99,14 @@ class TestFarmingPresetStore(unittest.TestCase):
         self.assertEqual(loading.timed, TimedPreset(True, "Daily", 23 * 60, 60))
         other.set_startup(enabled=True)
         self.assertEqual(self.store.read_loading()[0].timed, TimedPreset(False, "Daily", 23 * 60, 60))
-        with self.assertRaisesRegex(ValueError, "Turn off startup"):
-            self.store.set_timed(enabled=True)
+        self.store.set_timed(name="Other", start=22 * 60, end=120)
+        self.assertEqual(other.read_loading()[0], PresetLoading(
+            StartupPreset(True, "Daily"), TimedPreset(False, "Other", 22 * 60, 120),
+        ))
+        self.store.set_timed(enabled=True)
+        self.assertEqual(other.read_loading()[0], PresetLoading(
+            StartupPreset(False, "Daily"), TimedPreset(True, "Other", 22 * 60, 120),
+        ))
         with self.assertRaisesRegex(ValueError, "no longer available"):
             self.store.set_startup(name="version")
 
