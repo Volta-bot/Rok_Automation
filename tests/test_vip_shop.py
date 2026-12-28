@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from rok_automation.__main__ import main
+from rok_automation.automation.city_tasks import CityZoomResult, prepare_city_zoom
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import GmailIdentity, GmailSwitchResult
 from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopResult, VipShopRunner
@@ -349,17 +350,19 @@ class TestVipShop(unittest.TestCase):
         with patch("rok_automation.automation.vip_shop.load_color_frame",
                    side_effect=lambda path: self.frames[path.name]), \
              patch("rok_automation.automation.vip_shop.report_failure"), \
-             patch("rok_automation.automation.vip_shop.locate_view_toggle",
+             patch("rok_automation.automation.city_tasks.locate_view_toggle",
                    return_value=(Path("city.png"), TemplateHit(1.0, (30, 600, 50, 50)))
                    if can_find_toggle else None), \
              patch("rok_automation.automation.vip_shop.locate_unknown_menu_control",
                    side_effect=lambda _, path: ("X button", TemplateHit(1.0, (1095, 25, 33, 33)))
                    if path.name == "event" else None):
             runner = VipShopRunner(game, detector, log=log)
+            allow_zoom_retry = True
             if shared_zoom:
-                game.zoom_out_city()
-                self.assertTrue(runner.verify_shared_zoom())
-            result = runner.run(zoom_out=not shared_zoom)
+                prepared = prepare_city_zoom(game, detector, log=log)
+                self.assertTrue(prepared.ready)
+                allow_zoom_retry = not prepared.returned_from_world
+            result = runner.run(zoom_out=not shared_zoom, allow_zoom_retry=allow_zoom_retry)
         return result, actions
 
     def test_scans_after_scroll_buys_once_and_closes(self):
@@ -593,12 +596,19 @@ class TestVipShop(unittest.TestCase):
 
 
 class TestVipShopEntryPoints(unittest.TestCase):
+    def setUp(self):
+        self.zoom_result = CityZoomResult(True, Path("city.png"))
+        self.prepare_zoom = self.enterContext(
+            patch("rok_automation.automation.controller.prepare_city_zoom", return_value=self.zoom_result)
+        )
+
     def test_farming_shares_zoom_with_each_combination_of_chores(self):
         for collect, material in ((False, None), (True, None), (False, "wood"), (True, "wood")):
             with self.subTest(collect=collect, material=material):
                 events = []
                 game = Mock()
                 game.zoom_out_city.side_effect = lambda: events.append("zoom")
+                self.prepare_zoom.side_effect = lambda *_, **__: game.zoom_out_city() or self.zoom_result
                 controller = FarmingController(game, detector=Mock(), log=lambda _: None)
                 with patch("rok_automation.automation.controller.city_resources_enabled", return_value=collect), \
                      patch("rok_automation.automation.controller.forge_material_to_produce", return_value=material), \
@@ -607,11 +617,10 @@ class TestVipShopEntryPoints(unittest.TestCase):
                      patch.object(controller, "_run_city_tasks", side_effect=lambda **_: events.append("chores")) as chores, \
                      patch("rok_automation.automation.controller.VipShopRunner") as shop:
                     shop.return_value.run.side_effect = lambda **_: events.append("shop") or VipShopResult(True, True)
-                    shop.return_value.verify_shared_zoom.side_effect = lambda: events.append("verify zoom") or True
                     controller._run_enabled_city_tasks(post_farming=True)
-                self.assertEqual(events, ["zoom", "verify zoom", *(["chores"] if collect or material else []), "shop"])
+                self.assertEqual(events, ["zoom", *(["chores"] if collect or material else []), "shop"])
                 game.zoom_out_city.assert_called_once_with()
-                shop.return_value.run.assert_called_once_with(zoom_out=False)
+                shop.return_value.run.assert_called_once_with(zoom_out=False, allow_zoom_retry=True)
                 if chores.called:
                     self.assertFalse(chores.call_args.kwargs["zoom_out"])
 
@@ -750,7 +759,7 @@ class TestVipShopEntryPoints(unittest.TestCase):
         with patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
              patch("rok_automation.automation.controller.VipShopRunner") as shop, \
              patch.object(controller, "_read_screen") as recover:
-            shop.return_value.verify_shared_zoom.return_value = False
+            self.prepare_zoom.return_value = CityZoomResult(False, Path("world.png"))
             controller._run_city_tasks_from_current_screen(
                 collect_resources=False, forge_material=None, buy_vip=True,
             )

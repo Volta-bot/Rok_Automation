@@ -25,7 +25,7 @@ Keep the existing bounded screenshot polling for UI animation. If polling shows 
 
 ### Check the view around each pinch
 
-Keep the existing shared initial gesture. When VIP buying is enabled, classify a fresh settled frame immediately after that gesture, including when it was run for another chore. Preserve whether it entered World View until the VIP visit ends. Standalone VIP Shop testing follows the same checks for its own initial gesture.
+Use one shared helper to check City, issue the pinch, verify the settled view, and return from World View. The checkpoint shares one result among pumpkin collection, resource collection, forge work, and VIP buying. Standalone chore and VIP Shop entry points use the same helper. A failed result skips the tasks that depend on the pinch and returns control to normal farming. Preserve whether the shared gesture entered World View until the VIP visit ends.
 
 For a possible recovery pinch, first scan the current verified City with both locators. Use visible metrics from the city scene to decide whether it still appears close. For example, compare the spacing or scale of stable wall and roof landmarks across the available settled frames and against labeled close and wide captures. Exclude fixed HUD, moving units, and transient icons. Treat an unchanged, poorly matched, or obstructed view as insufficient evidence of closeness by itself. Use at most one short additional pinch if the City view is confidently close, then classify the settled frame. If either pinch entered World View, use `locate_view_toggle` to find the bottom-left control, verify the return to City, and exhaust the pinch allowance for that visit. This avoids repeated gestures when the camera is already close to the City-to-World transition.
 

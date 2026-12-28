@@ -76,11 +76,10 @@ class TestEventPumpkin(unittest.TestCase):
              patch("rok_automation.automation.controller.run_event_pumpkin", side_effect=lambda *_, **__: events.append("pumpkin") or True), \
              patch.object(controller, "_run_city_tasks", side_effect=lambda **kw: events.append(("chores", kw["zoom_out"]))), \
              patch("rok_automation.automation.controller.VipShopRunner") as shop:
-            shop.return_value.verify_shared_zoom.side_effect = lambda: events.append("verify zoom") or True
             shop.return_value.run.side_effect = lambda **kw: events.append(("shop", kw["zoom_out"])) or Mock(completed=True, navigation_ready=True)
             controller._run_enabled_city_tasks(post_farming=True)
 
-        self.assertEqual(events, ["zoom", "verify zoom", "pumpkin", ("chores", False), ("shop", False)])
+        self.assertEqual(events, ["zoom", "pumpkin", ("chores", False), ("shop", False)])
         self.game.zoom_out_city.assert_called_once_with()
 
     def test_taps_the_white_marker_at_a_different_position_and_scale(self):

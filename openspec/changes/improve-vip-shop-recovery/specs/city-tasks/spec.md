@@ -4,7 +4,7 @@
 
 ### Requirement: Share the slight City zoom-out before VIP Shop detection
 
-The worker SHALL share one initial slight City zoom-out among the enabled city actions at the checkpoint. VIP Shop navigation SHALL verify City and scan for both the building and its badge before any additional gesture. The worker SHALL allow at most one short recovery pinch per visit when the shop is still unlocated and the confirmed City view appears too close.
+The worker SHALL share one initial slight zoom-out among the City tasks that need it and verify City after the gesture. VIP Shop navigation SHALL scan for both the building and its badge before any additional gesture. The worker SHALL allow at most one short recovery pinch per visit when the shop is still unlocated and the confirmed City view appears too close.
 
 #### Scenario: Resource collection or forge already zoomed out
 
@@ -33,10 +33,11 @@ The worker SHALL share one initial slight City zoom-out among the enabled city a
 - **THEN** the worker uses the verified bottom-left map/city toggle to return to City and confirms City before searching again
 - **AND** the worker issues no further pinch during that visit
 
-#### Scenario: The screen cannot be verified after a pinch
+#### Scenario: The shared pinch or recovery fails
 
-- **WHEN** bounded checks after a pinch cannot establish City or World View, or the worker cannot verify its return to City
-- **THEN** the worker stops zoom recovery and finishes the unverified VIP attempt through the normal cleanup and handoff
+- **WHEN** the initial pinch fails, bounded checks cannot establish City or World View, or the worker cannot verify its return to City
+- **THEN** the worker records the zoom failure and skips the tasks that depend on it
+- **AND** the worker returns control to the normal farming and account rotation flow
 
 ### Requirement: Open the VIP Shop from the City building
 

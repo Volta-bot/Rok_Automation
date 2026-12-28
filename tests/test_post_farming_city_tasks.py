@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from rok_automation.automation.city_tasks import CityZoomResult
 from rok_automation.automation.context import FarmContext
 from rok_automation.automation.controller import FarmingController
 from rok_automation.automation.gmail_switcher import GmailIdentity, GmailRotation, GmailSwitchResult
@@ -14,6 +15,31 @@ from rok_automation.vision.screen import ScreenDetection, ScreenState
 
 
 class TestPostFarmingCityTasks(unittest.TestCase):
+    def setUp(self):
+        self.prepare_zoom = self.enterContext(
+            patch("rok_automation.automation.controller.prepare_city_zoom",
+                  return_value=CityZoomResult(True, Path("city.png")))
+        )
+
+    def test_failed_zoom_skips_dependent_chores_and_returns_to_farming(self):
+        controller = FarmingController(MagicMock(), detector=MagicMock(), log=lambda _: None)
+        self.prepare_zoom.return_value = CityZoomResult(False, Path("world.png"))
+        with patch("rok_automation.automation.daily_reward.DailyRewardClaimer.ensure_city_view", return_value=True), \
+             patch("rok_automation.automation.controller.run_event_pumpkin") as pumpkin, \
+             patch("rok_automation.automation.controller.run_alliance_help") as help_action, \
+             patch("rok_automation.automation.controller.report_failure") as report, \
+             patch.object(controller, "_run_city_tasks") as chores, \
+             patch.object(controller, "_read_screen", side_effect=RuntimeError("Offline")) as recovery:
+            controller._run_city_tasks_from_current_screen(
+                collect_resources=True, forge_material="wood", collect_pumpkin=True, alliance_help=True,
+            )
+        self.prepare_zoom.assert_called_once()
+        pumpkin.assert_not_called()
+        chores.assert_not_called()
+        help_action.assert_called_once()
+        recovery.assert_called_once()
+        self.assertEqual([call.args[1] for call in report.call_args_list], ["event pumpkin", "city res", "forge"])
+
     def test_report_uses_each_characters_gmail_and_starred_position(self):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)

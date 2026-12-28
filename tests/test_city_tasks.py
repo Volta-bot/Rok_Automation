@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import numpy as np
@@ -81,16 +82,42 @@ class TestCityTasks(unittest.TestCase):
             (close_bounds, "chat"), (marker[1], "resumed"),
         ])
 
-    def test_forge_continues_when_zoom_is_unavailable(self):
-        game = MagicMock()
+    def test_forge_skips_when_zoom_is_unavailable(self):
+        game, detector = MagicMock(), MagicMock()
+        game.screenshot.return_value = Path("city.png")
+        detector.detect.return_value = ScreenDetection(ScreenState.CITY, 0.99, "")
         game.zoom_out_city.side_effect = AdbError("A multitouch input device is unavailable")
         logs = []
-        runner = CityTaskRunner(game, MagicMock(), log=logs.append)
-        with patch.object(runner, "_is_still_in_city", return_value=True), \
+        runner = CityTaskRunner(game, detector, log=logs.append)
+        with patch("rok_automation.automation.city_tasks.report_failure"), \
              patch.object(runner, "_claim_and_start_forge", return_value=True) as forge:
             runner.run(collect_resources=False, forge_material="Leather")
+        game.zoom_out_city.assert_called_once_with()
+        forge.assert_not_called()
+        self.assertTrue(any("Skipping city tasks after the zoom failed" in line for line in logs))
+
+    def test_standalone_city_tasks_recover_from_world_view_before_acting(self):
+        game, detector = MagicMock(), MagicMock()
+        city, world = Path("city.png"), Path("world.png")
+        game.screenshot.return_value = city
+        detector.detect.side_effect = lambda path, **_: ScreenDetection(
+            ScreenState.CITY if path == city else ScreenState.WORLD_MAP, 0.99, "",
+        )
+        toggle = TemplateHit(0.99, (30, 600, 50, 50))
+        game.zoom_out_city.side_effect = lambda: setattr(game.screenshot, "return_value", world)
+        game.click.side_effect = lambda *_: setattr(game.screenshot, "return_value", city)
+
+        runner = CityTaskRunner(game, detector, log=lambda _: None)
+        with patch("rok_automation.automation.city_tasks.locate_view_toggle",
+                   return_value=(Path("world_city_button.png"), toggle)), \
+             patch.object(runner, "_collect_visible_resources", return_value=True) as collect, \
+             patch.object(runner, "_claim_and_start_forge", return_value=True) as forge:
+            runner.run(collect_resources=True, forge_material="Leather")
+
+        game.zoom_out_city.assert_called_once_with()
+        game.click.assert_called_once_with(toggle.bounds, world)
+        collect.assert_called_once()
         forge.assert_called_once_with("leather")
-        self.assertTrue(any("scanning the current city view" in line for line in logs))
 
     def _forge_runner(self, kind="idle", *, card_missing=False, button_missing=False):
         game, detector = MagicMock(), MagicMock()

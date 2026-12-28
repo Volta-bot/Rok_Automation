@@ -26,6 +26,7 @@ from rok_automation.automation.city_tasks import (
     COLLECT_CITY_RESOURCES,
     COLLECT_EVENT_PUMPKIN,
     CityTaskRunner,
+    CityZoomResult,
     check_hospital_healing,
     prepare_city_zoom,
     run_event_pumpkin,
@@ -1288,9 +1289,21 @@ class FarmingController:
                 vip_shop.save_failure_frame()
             return
 
-        zoomed_out = False
-        vip_zoom_ready = True
+        zoom = None
         healing_checked = False
+
+        def zoom_for_tasks() -> CityZoomResult:
+            result = prepare_city_zoom(self.game, self.detector, log=self._log)
+            if not result.ready:
+                reason = "Shared City zoom failed"
+                self._log(f"[City] {reason}; skipping tasks that need it")
+                for enabled, task in (
+                    (collect_pumpkin, "event pumpkin"), (collect_resources, "city res"),
+                    (forge_material is not None, "forge"), (buy_vip, "vip shop"),
+                ):
+                    if enabled:
+                        report_failure(self.game, task, screenshot=result.screenshot, reason=reason, log=self._log)
+            return result
 
         def mark_needs_healing() -> bool:
             if self.context.needs_healing:
@@ -1306,39 +1319,16 @@ class FarmingController:
                     self._save_current_character_failure()
             return auto_heal
 
-        def ensure_zoomed() -> None:
-            nonlocal zoomed_out, vip_zoom_ready
-            if zoomed_out:
-                return
-            try:
-                prepare_city_zoom(self.game, self._log)
-            except (OSError, RuntimeError, ValueError, cv2.error) as exc:
-                if collect_pumpkin:
-                    report_failure(self.game, "event pumpkin", reason=str(exc), log=self._log)
-                if collect_resources:
-                    report_failure(self.game, "city res", reason=str(exc), log=self._log)
-                if forge_material is not None:
-                    report_failure(self.game, "forge", reason=str(exc), log=self._log)
-                if vip_shop is None:
-                    raise
-                self._log(f"[VIP Shop] Shared City zoom failed: {exc}")
-                vip_shop.save_failure_frame()
-                vip_zoom_ready = False
-                zoomed_out = True
-                return
-            zoomed_out = True
-            if vip_shop is not None:
-                vip_zoom_ready = vip_shop.verify_shared_zoom()
-
         if collect_pumpkin:
-            ensure_zoomed()
-            checked = run_event_pumpkin(
-                self.game, self.detector, log=self._log,
-                on_needs_healing=None if self.context.needs_healing else mark_needs_healing,
-            )
-            healing_checked = True
-            if checked and on_success is not None:
-                on_success(COLLECT_EVENT_PUMPKIN)
+            zoom = zoom_for_tasks()
+            if zoom.ready:
+                checked = run_event_pumpkin(
+                    self.game, self.detector, log=self._log,
+                    on_needs_healing=None if self.context.needs_healing else mark_needs_healing,
+                )
+                healing_checked = True
+                if checked and on_success is not None:
+                    on_success(COLLECT_EVENT_PUMPKIN)
 
         if alliance_help:
             try:
@@ -1347,14 +1337,14 @@ class FarmingController:
                 report_failure(self.game, "alliance help", reason=str(exc), log=self._log)
                 self._log(f"[Alliance Help] Skipped: {exc}")
 
-        if buy_vip:
-            ensure_zoomed()
-        if collect_resources or forge_material is not None:
+        if zoom is None and (collect_resources or forge_material is not None or buy_vip):
+            zoom = zoom_for_tasks()
+        if zoom is not None and zoom.ready and (collect_resources or forge_material is not None):
             self._run_city_tasks(
                 collect_resources=collect_resources,
                 forge_material=forge_material,
                 on_success=on_success,
-                zoom_out=not zoomed_out,
+                zoom_out=False,
                 on_needs_healing=None if self.context.needs_healing else mark_needs_healing,
             )
             healing_checked = True
@@ -1370,18 +1360,22 @@ class FarmingController:
                     mark_needs_healing()
             except (OSError, RuntimeError, ValueError, cv2.error):
                 pass
-        if vip_shop is not None:
-            if vip_zoom_ready:
-                result = vip_shop.run(zoom_out=False)
-                if result.completed and on_success is not None:
-                    on_success(BUY_VIP_MATERIAL_CHESTS)
-                if result.navigation_ready:
-                    return
+        if zoom is None:
+            return
+        if zoom.ready:
+            if vip_shop is None:
+                return
+            result = vip_shop.run(zoom_out=False, allow_zoom_retry=not zoom.returned_from_world)
+            if result.completed and on_success is not None:
+                on_success(BUY_VIP_MATERIAL_CHESTS)
+            if result.navigation_ready:
+                return
             self._log("[VIP Shop] Returning to normal navigation recovery")
-            try:
-                self._read_screen()
-            except (OSError, RuntimeError, ValueError, cv2.error) as exc:
-                self._log(f"[VIP Shop] Navigation recovery did not complete: {exc}")
+
+        try:
+            self._read_screen()
+        except (OSError, RuntimeError, ValueError, cv2.error) as exc:
+            self._log(f"[City] Navigation recovery did not complete: {exc}")
 
     def _run_city_tasks(
         self,

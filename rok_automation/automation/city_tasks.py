@@ -1,21 +1,21 @@
 """Collect city resources and event pumpkins, and manage the forge queue.
 
-City buildings sometimes hide their ready icons. Zoom out slightly once before
-scanning and stop if that gesture has changed the view to the world map.
+City buildings sometimes hide their ready icons. Zoom out slightly before
+scanning and return to City if the gesture opens the world map.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 import cv2
 
-from rok_automation.game.adb import AdbError
 from rok_automation.game.console import safe_print
 from rok_automation.game.error_screenshots import report_failure
 from rok_automation.game.interface import GameInterface
-from rok_automation.game.popups import back_out_of_unknown_menu, close_chat, close_mailbox
+from rok_automation.game.popups import back_out_of_unknown_menu, close_chat, close_mailbox, locate_view_toggle
 from rok_automation.game.screen_retry import MIN_SCREEN_SCANS
 from rok_automation.vision.event_pumpkin import locate_event_pumpkin
 from rok_automation.vision.hospital_healing import locate_hospital_healing
@@ -55,6 +55,7 @@ _CHAT_HUD_RIGHT = 0.45
 _CHAT_HUD_TOP = 0.84
 # The right commander portrait strip can resemble small material cards.
 _FORGE_MATERIAL_SCAN_AREA = (0.072, 0.143, 0.90, 0.892)
+_ZOOM_ERRORS = (OSError, RuntimeError, ValueError, cv2.error)
 
 
 def check_hospital_healing(screenshot: Path, *, log: Callable[[str], None]) -> bool:
@@ -99,14 +100,67 @@ def run_event_pumpkin(
     return True
 
 
-def prepare_city_zoom(game: GameInterface, log: Callable[[str], None]) -> None:
-    """Use the same slight City zoom for all chores that need it."""
+@dataclass(frozen=True)
+class CityZoomResult:
+    ready: bool
+    screenshot: Path | None
+    returned_from_world: bool = False
+
+
+def prepare_city_zoom(
+    game: GameInterface, detector: ScreenDetector, *, log: Callable[[str], None],
+) -> CityZoomResult:
+    """Send one City pinch and verify the view, returning from World View if needed."""
+    screenshot = None
+    returned_from_world = False
+
+    def read_view() -> ScreenState:
+        nonlocal screenshot
+        screenshot = game.screenshot()
+        return detector.detect(screenshot, read_account=False, resource_details=frozenset()).state
+
+    def settled_view(*allowed: ScreenState) -> ScreenState:
+        previous = None
+        for attempt in range(4):
+            state = read_view()
+            if state in allowed and state is previous:
+                return state
+            previous = state
+            if attempt < 3:
+                game.wait(0.25)
+        return ScreenState.UNKNOWN
+
+    reason = "Could not verify City before zooming"
     try:
-        game.zoom_out_city()
-    except AdbError as exc:
-        log(f"[City] Could not zoom out ({exc}); scanning the current city view")
-        report_failure(game, "city zoom", reason=str(exc), log=log)
-    game.wait(0.50)
+        if read_view() is ScreenState.CITY:
+            gesture_error = None
+            try:
+                game.zoom_out_city()
+            except _ZOOM_ERRORS as exc:
+                # An input timeout can still deliver the gesture. Check the resulting view.
+                gesture_error = str(exc) or type(exc).__name__
+            game.wait(0.5)
+            state = settled_view(ScreenState.CITY, ScreenState.WORLD_MAP)
+            reason = "Could not verify City after zooming"
+            if state is ScreenState.WORLD_MAP and screenshot is not None:
+                toggle = locate_view_toggle(detector, screenshot)
+                if toggle is not None:
+                    log("[City] Zoom entered World View; returning to City")
+                    game.click(toggle[1].bounds, screenshot)
+                    game.wait(0.5)
+                    state = settled_view(ScreenState.CITY)
+                    returned_from_world = state is ScreenState.CITY
+                else:
+                    reason = "Could not locate the map/city toggle after zooming"
+            if gesture_error is not None:
+                reason = f"Could not zoom out: {gesture_error}" + (f". {reason}" if state is not ScreenState.CITY else "")
+            elif state is ScreenState.CITY:
+                return CityZoomResult(True, screenshot, returned_from_world)
+    except _ZOOM_ERRORS as exc:
+        reason = f"Could not check or recover City zoom: {exc}"
+    log(f"[City] {reason}")
+    report_failure(game, "city zoom", screenshot=screenshot, reason=reason, log=log)
+    return CityZoomResult(False, screenshot, returned_from_world)
 
 
 class CityTaskRunner:
@@ -156,13 +210,12 @@ class CityTaskRunner:
                 self._log("City view changed; skipping city tasks")
                 return
             if zoom_out:
-                prepare_city_zoom(self.game, self._log)
-                screenshot, _ = self._capture_without_interruptions(expect_city=True)
-                if screenshot is None:
+                zoom = prepare_city_zoom(self.game, self.detector, log=self._log)
+                self._last_capture = zoom.screenshot
+                if not zoom.ready or zoom.screenshot is None:
+                    self._log("Skipping city tasks after the zoom failed")
                     return
-                if not self._is_still_in_city(screenshot):
-                    self._log("Zoom left the city; skipping city tasks")
-                    return
+                screenshot = zoom.screenshot
             if on_needs_healing is not None and check_hospital_healing(screenshot, log=self._log):
                 on_needs_healing()
             if remaining_resources:
