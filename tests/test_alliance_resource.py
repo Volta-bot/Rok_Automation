@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import numpy as np
 import cv2
@@ -12,6 +12,7 @@ from rok_automation.automation.alliance_resource import (
 )
 from rok_automation.automation.controller import FarmingController
 from rok_automation.logic.resource_selector import Resource
+from rok_automation.vision.alliance_resource import read_alliance_tag, resource_center_is_building
 from rok_automation.vision.screen import (
     FARMING_SCREEN_STATES, ScreenDetection, ScreenDetector, ScreenState, TemplateHit,
 )
@@ -54,15 +55,36 @@ class AllianceResourceTests(unittest.TestCase):
             set_alliance_resource(False, path)
             self.assertFalse(alliance_resource_enabled(path))
 
-    def test_alliance_tag_must_match_current_account_not_chat_or_other_city(self):
+    def test_alliance_tag_is_read_from_the_menu_summary_panel(self):
         runner = self.runner()
-        for x in (193, 540, 989):
-            with self.subTest(city_x=x):
-                runner.words = [('[CHAT]Vàng 6 mỏLM', (180, 650, 200, 20), .99),
-                                ('[WRONG]Other', (520, 400, 200, 20), .99),
-                                ('[93DE]Vàng 6 mỏLM', (x, 300, 200, 20), .95)]
-                self.assertEqual(runner._tag('Vàng 6 mỏLM'), '93DE')
-                self.assertIsNone(runner._tag('unreadable'))
+        with patch('rok_automation.vision.alliance_resource.read_text_detections') as ocr:
+            tag_line = ('［93de］Dragon Eggs', (165, 455, 230, 27), .99)
+            ocr.return_value = [tag_line, ('Thủ lĩnh: [OTHER] Name', (165, 530, 210, 25), .98)]
+            self.assertEqual(read_alliance_tag(runner.frame), '93DE')
+            ocr.assert_called_once_with(runner.frame, (51, 418, 448, 108))
+            ocr.return_value = [tag_line, ('[OTHER] Name', (165, 485, 210, 25), .98)]
+            self.assertIsNone(read_alliance_tag(runner.frame))
+            ocr.return_value = [('93DE Dragon Eggs', tag_line[1], .99)]
+            self.assertIsNone(read_alliance_tag(runner.frame))
+
+    def construction_frame(self):
+        template = Path(__file__).resolve().parents[1] / 'templates' / 'alliance' / 'resource_construction.png'
+        marker = cv2.resize(cv2.imread(str(template)), (144, 31))
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[445:476, 200:344] = marker
+        return frame
+
+    def test_construction_marker_is_recognized_without_coordinate_or_status_ocr(self):
+        runner = self.runner()
+        runner.frame = self.construction_frame()
+        node, bounds = runner._node()
+        self.assertTrue(node['building'])
+        self.assertIsNone(bounds)
+        for start, stop in ((200, 300), (310, 344)):
+            with self.subTest(hidden_columns=(start, stop)):
+                frame = runner.frame.copy()
+                frame[445:476, start:stop] = 0
+                self.assertFalse(resource_center_is_building(frame))
 
     def test_card_resources_are_associated_with_their_coordinates(self):
         runner = self.runner()
@@ -79,7 +101,8 @@ class AllianceResourceTests(unittest.TestCase):
 
     def setup_flow(self, runner, *, remaining=66397797, building=False):
         runner._capture = MagicMock()
-        runner._tag = MagicMock(return_value='93DE')
+        read_tag = self.enterContext(patch('rok_automation.automation.alliance_resource.read_alliance_tag',
+                                           return_value='93DE'))
         runner._press_text = MagicMock(return_value=True)
         runner._press_once = MagicMock(return_value=True)
         runner._text = MagicMock(return_value=(10, 10, 20, 20))
@@ -94,6 +117,7 @@ class AllianceResourceTests(unittest.TestCase):
         runner._load_preset = MagicMock(side_effect=lambda: not preset_error(' '.join(t for t, _, _ in runner.words)))
         runner._dispatch_bounds = MagicMock(return_value=(800, 600, 200, 60))
         runner._world_visible = lambda: runner.detector.detect.return_value.state is ScreenState.WORLD_MAP
+        return read_tag
 
     def test_threshold_construction_and_error_never_march_and_always_close(self):
         for remaining, building, error in [(50000000, False, False), (49999999, False, False),
@@ -123,10 +147,11 @@ class AllianceResourceTests(unittest.TestCase):
             runner = self.runner(path)
             runner._save('93DE', {'coordinates': [894, 768], 'remaining': 49000000, 'building': False})
             restored = self.runner(path)
-            self.setup_flow(restored)
+            read_tag = self.setup_flow(restored)
+            read_tag.side_effect = lambda frame: '93DE' if restored._press_text.called else None
             self.assertEqual(restored.run('another account'), 0)
-            restored._tag.assert_called_once_with('another account')
-            restored._press_text.assert_not_called()
+            read_tag.assert_called_once_with(restored.frame)
+            restored._press_text.assert_called_once_with('lien minh', area=ANY, expected=ANY)
             self.assertEqual(json.loads(path.read_text())['93DE']['remaining'], 49000000)
 
     def test_unreadable_tag_checks_current_node_without_sharing_alliance_state(self):
@@ -139,8 +164,7 @@ class AllianceResourceTests(unittest.TestCase):
                                                   (MIN_REMAINING + 1, True, 0)):
                 with self.subTest(remaining=remaining, building=building):
                     runner = self.runner(path)
-                    self.setup_flow(runner, remaining=remaining, building=building)
-                    runner._tag.return_value = None
+                    self.setup_flow(runner, remaining=remaining, building=building).return_value = None
                     self.assertEqual(runner.run('name'), expected)
                     runner._node.assert_called_once_with(None)
                     self.assertEqual(runner._click.call_count, expected)
@@ -150,8 +174,7 @@ class AllianceResourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'alliance_nodes.json'
             runner = self.runner(path)
-            self.setup_flow(runner)
-            runner._tag.return_value = None
+            self.setup_flow(runner).return_value = None
             runner.words = [('Trung Tâm Tài Nguyên Liên Minh', (162, 28, 348, 31), .99),
                             ('0/4', (920, 29, 42, 31), .99)]
             self.assertEqual(runner.run('name'), 0)
@@ -164,15 +187,21 @@ class AllianceResourceTests(unittest.TestCase):
             with self.subTest(remaining=remaining, building=building), tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / 'alliance_nodes.json'
                 first = self.runner(path)
-                self.setup_flow(first, remaining=remaining, building=building)
+                self.setup_flow(first, remaining=remaining)
+                if building:
+                    del first._node
+                    first.frame = self.construction_frame()
                 with patch('rok_automation.automation.alliance_resource.time.time', return_value=1000):
                     self.assertEqual(first.run('first character'), 0)
+                    first._click.assert_not_called()
+                self.assertEqual(json.loads(path.read_text())['93DE']['building'], building)
 
                 later = self.runner(path)
                 self.setup_flow(later)
                 with patch('rok_automation.automation.alliance_resource.time.time', return_value=1001):
                     self.assertEqual(later.run('second character'), 0)
                     later._node.assert_not_called()
+                    later._press_text.assert_called_once_with('lien minh', area=ANY, expected=ANY)
                     with patch('rok_automation.automation.alliance_resource._ALLIANCE_CHECK_SESSION', 'next worker'):
                         self.assertEqual(later.run('second character'), 1)
 
@@ -205,17 +234,15 @@ class AllianceResourceTests(unittest.TestCase):
             saved['93DE']['checked_at'] = 0
             path.write_text(json.dumps(saved))
             next_runner = self.runner(path)
-            self.setup_flow(next_runner)
+            read_tag = self.setup_flow(next_runner)
             self.assertEqual(next_runner.run('second character'), 0)
-            next_runner._tag.assert_called_once_with('second character')
-            next_runner._verified_action.assert_not_called()
-            next_runner._press_text.assert_not_called()
+            read_tag.assert_called_once_with(next_runner.frame)
+            next_runner._press_text.assert_called_once_with('lien minh', area=ANY, expected=ANY)
             # A different alliance does not inherit this absence result.
             other = self.runner(path)
-            self.setup_flow(other, remaining=49000000)
-            other._tag.return_value = 'OTHER'
+            self.setup_flow(other, remaining=49000000).return_value = 'OTHER'
             other.run('different alliance character')
-            other._press_text.assert_called()
+            self.assertEqual(other._press_text.call_args.args[:2], ('lanh tho', 'lanh th'))
 
             with patch('rok_automation.automation.alliance_resource._ALLIANCE_CHECK_SESSION', 'next worker'):
                 restarted = self.runner(path)

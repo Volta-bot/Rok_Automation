@@ -12,6 +12,7 @@ from pathlib import Path
 import cv2
 
 from rok_automation.vision.account_label import read_text_detections
+from rok_automation.vision.alliance_resource import read_alliance_tag, resource_center_is_building
 from rok_automation.vision.button_positions import STATIC_BUTTON_POSITIONS
 from rok_automation.game.console import format_log
 from rok_automation.game.error_screenshots import report_failure
@@ -196,7 +197,7 @@ class AllianceResourceFarmer:
                 self._check_resource_center_count()
                 node, bounds = self._node(preferred_coordinates)
                 if node:
-                    self.log("Verified alliance resource node coordinates and remaining resources")
+                    self.log("Verified alliance resource node card")
                     return node, bounds
                 if scroll < ACTION_ATTEMPTS:
                     self._scroll_territory(up=False)
@@ -447,22 +448,10 @@ class AllianceResourceFarmer:
             except OSError as exc:
                 self.log(f"Could not save alliance node information: {exc}")
 
-    def _tag(self, account_name):
-        # Read the current city's tag, never one from chat or another city.
-        candidates = []
-        frame_height = self.frame.shape[0]
-        for text, (_, y, _, height), score in self.words:
-            # The map can be panned horizontally. Keep the vertical band to exclude chat and HUD text.
-            if not 0.30 < (y + height / 2) / frame_height < 0.70:
-                continue
-            match = re.search(r"\[([^\[\]]{1,12})\]", text)
-            name = normalized(text.split("]", 1)[-1])
-            if match and score >= 0.5 and name and name == normalized(account_name or ""):
-                candidates.append(match.group(1).upper())
-        return candidates[0] if len(set(candidates)) == 1 else None
-
     def _node(self, preferred_coordinates=None):
         """Associate remaining resources and status with a single coordinate card."""
+        if resource_center_is_building(self.frame):
+            return {"coordinates": None, "remaining": None, "building": True}, None
         found = []
         for text, bounds, score in self.words:
             match = re.search(r"X\s*:\s*(\d+)\s*Y\s*:\s*(\d+)", text, re.I)
@@ -500,7 +489,7 @@ class AllianceResourceFarmer:
         self.current_alliance_tag = None
         self.log(f"Starting alliance resource check for {account_name}; reading current alliance tag")
         try:
-            result = self._run(account_name)
+            result = self._run()
             if result == 0:
                 self._report_failure()
             return result or 0
@@ -530,9 +519,18 @@ class AllianceResourceFarmer:
         report_failure(self.game, "alliance res", screenshot=getattr(self, "shot", None),
                        reason=reason, log=self.log)
 
-    def _run(self, account_name):
-        self._capture()
-        tag = self._tag(account_name)
+    def _run(self):
+        def menu_toggle():
+            h, w = self.frame.shape[:2]
+            return (int(w * .945), int(h * .91), int(w * .025), int(h * .04))
+        if not self._verified_action("open bottom-right menu", menu_toggle,
+                                     lambda: bool(self._alliance_menu_button())):
+            return 0
+        if not self._press_text("lien minh", area=(.4, .83, .85, 1),
+                                expected=lambda: bool(self._template("territory_flag") or self._territory_label_icon_bounds())):
+            return 0
+
+        tag = read_alliance_tag(self.frame)
         self.current_alliance_tag = tag
         alliance_label = f"Alliance [{tag}]" if tag else "Current alliance"
         if tag:
@@ -549,19 +547,13 @@ class AllianceResourceFarmer:
                 if cached.get("node_count") == 0:
                     self.log(f"{alliance_label} has no resource node (0/4); skipping this account")
                     return None
-                if cached.get("building") or isinstance(remaining, int) and remaining <= MIN_REMAINING:
-                    self.log(f"{alliance_label} node is under construction or at/below 50 million; skipping this account")
+                if cached.get("building"):
+                    self.log(f"{alliance_label} resource node is under construction; skipping this account")
+                    return None
+                if isinstance(remaining, int) and remaining <= MIN_REMAINING:
+                    self.log(f"{alliance_label} resource node is at or below 50 million; skipping this account")
                     return None
 
-        def menu_toggle():
-            h, w = self.frame.shape[:2]
-            return (int(w * .945), int(h * .91), int(w * .025), int(h * .04))
-        if not self._verified_action("open bottom-right menu", menu_toggle,
-                                     lambda: bool(self._alliance_menu_button())):
-            return 0
-        if not self._press_text("lien minh", area=(.4, .83, .85, 1),
-                                expected=lambda: bool(self._template("territory_flag") or self._territory_label_icon_bounds())):
-            return 0
         if not self._press_text("lanh tho", "lanh th", area=(.4, .45, .85, .75), expected=self._territory_visible):
             return 0
         self._check_resource_center_count()
@@ -574,8 +566,12 @@ class AllianceResourceFarmer:
             return 0
         if tag:
             self._save(tag, node)
-        self.log(f"{alliance_label} node {node['coordinates']}: remaining {node['remaining']}, under construction: {node['building']}")
-        if node["building"] or node["remaining"] is None or node["remaining"] <= MIN_REMAINING:
+        if node["building"]:
+            scope = "all matching accounts this run" if tag else "this account"
+            self.log(f"{alliance_label} resource node is under construction; skipping {scope}")
+            return None
+        self.log(f"{alliance_label} node {node['coordinates']} has {node['remaining']} resources remaining")
+        if node["remaining"] is None or node["remaining"] <= MIN_REMAINING:
             self.log(f"{alliance_label} node unavailable or at/below 50 million; continuing normal farming")
             return None
         self.log("Opening alliance node coordinates")
