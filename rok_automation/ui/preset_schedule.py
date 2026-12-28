@@ -139,35 +139,44 @@ class PresetScheduleDialog(tk.Toplevel):
         for child in self._rows.winfo_children():
             child.destroy()
         self._row_buttons.clear()
-        self._rows.columnconfigure(3, weight=1)
+        self._rows.columnconfigure(6, weight=1)
         for column, text in enumerate(("Start", "End", "Days", "Preset")):
             ttk.Label(self._rows, text=text, style="CardTitle.TLabel").grid(
-                row=0, column=column, sticky="w", padx=(0, 12), pady=(0, 5),
+                row=0, column=2 * column, sticky="w", padx=8, pady=(0, 5),
             )
+        if self._windows:
+            for column in (1, 3, 5, 7):
+                tk.Frame(self._rows, bg=ModernColors.BG_BORDER, width=1).grid(
+                    row=0, column=column, rowspan=2 * len(self._windows) + 1, sticky="ns",
+                )
         for index, window in enumerate(self._windows):
-            end = format_schedule_time(window.end)
-            if window.end < window.start:
-                end += " (+1 day)"
+            row = 2 * (index + 1)
+            tk.Frame(self._rows, bg=ModernColors.BG_BORDER, height=1).grid(
+                row=row - 1, column=0, columnspan=9, sticky="ew",
+            )
             days = "Every day" if window.days == EVERY_DAY else ", ".join(WEEKDAY_LABELS[day] for day in window.days)
-            for column, text in enumerate((format_schedule_time(window.start), end, days, window.name)):
+            values = (format_schedule_time(window.start), format_schedule_time(window.end), days, window.name)
+            for column, text in enumerate(values):
                 ttk.Label(
                     self._rows, text=text, style="Settings.Description.TLabel",
                     wraplength=self.winfo_pixels("90p") if column == 2 else 0,
-                ).grid(row=index + 1, column=column, sticky="w", padx=(0, 8), pady=2)
+                ).grid(row=row, column=2 * column, sticky="w", padx=8, pady=2)
+            actions = ttk.Frame(self._rows, style="Card.TFrame")
+            actions.grid(row=row, column=8, padx=6, pady=2)
             edit = self._icon_button(
-                self._rows, "edit", f"Edit {format_schedule_time(window.start)} window",
+                actions, "edit", f"Edit {format_schedule_time(window.start)} window",
                 lambda row=index: self._begin_edit(row),
             )
             delete = self._icon_button(
-                self._rows, "delete", f"Delete {format_schedule_time(window.start)} window",
+                actions, "delete", f"Delete {format_schedule_time(window.start)} window",
                 lambda row=index: self._delete_row(row),
             )
-            edit.grid(row=index + 1, column=4, padx=(0, 4), pady=2)
-            delete.grid(row=index + 1, column=5, padx=(0, 4), pady=2)
+            edit.pack(side=tk.LEFT, padx=(0, 4))
+            delete.pack(side=tk.LEFT)
             self._row_buttons.extend((edit, delete))
         if not self._windows:
             ttk.Label(self._rows, text="No time windows", style="Settings.Description.TLabel").grid(
-                row=1, column=0, columnspan=4, sticky="w", pady=4,
+                row=1, column=0, columnspan=9, sticky="w", padx=8, pady=4,
             )
 
     def _begin_edit(self, index: int | None = None) -> None:

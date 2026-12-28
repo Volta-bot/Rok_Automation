@@ -21,7 +21,7 @@ Both controllers use `PresetLoadingControls` and `FarmingPresetStore`. The store
 
 ### Use a shared editor with a saved draft
 
-Open a branded Tkinter dialog from **Edit time window** in the shared Settings panel. Reuse the Settings colors, fonts, themed dropdowns, and line icons. Pin the **Default preset** dropdown above a scrollable list with Start, End, Days, and Preset columns. Use plus, pencil, and trash icons with action names on hover and keyboard focus. Keep **Save** and **Cancel** labeled. Use hour and minute dropdowns and weekday checkboxes in the row editor. Select all seven weekdays for a new row. Mark overnight rows so their end date is clear.
+Open a branded Tkinter dialog from **Edit time window** in the shared Settings panel. Reuse the Settings colors, fonts, themed dropdowns, and line icons. Pin the **Default preset** dropdown above a scrollable table with Start, End, Days, and Preset columns. Use plus, pencil, and trash icons with action names on hover and keyboard focus. Keep **Save** and **Cancel** labeled. Use hour and minute dropdowns and weekday checkboxes in the row editor. Select all seven weekdays for a new row.
 
 Stage changes until **Save** so users can adjust several neighboring windows as one operation. Sort the displayed rows after an add or edit. Use only saved names in the selectors. When the library is empty, explain how to create a preset and keep save actions unavailable. Opening the editor directly can configure the schedule with either loading mode selected. If the timed checkbox opens the editor for setup, saving the complete schedule enables timed loading and clears startup loading in the same write.
 
