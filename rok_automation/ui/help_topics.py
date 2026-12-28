@@ -182,6 +182,12 @@ HELP_TOPICS = (
                 "Map view and taps only if the handshake is visible, even with the checkbox off.",
             ),
             (
+                "Collect Event Pumpkin",
+                "Open City view on the intended character. While the Single Controller is idle, choose "
+                "Settings → Test Actions → Test Collect Event Pumpkin. It scans the current view and taps a "
+                "visible marker once, even with the automation checkbox off. The result appears in Live Log.",
+            ),
+            (
                 "Buy VIP Material Chests",
                 "After farming and any enabled city or forge work, buys the remaining "
                 "blue-tier Rương Mảnh Bản Vẽ Tự Chọn stock and closes the VIP Shop. "

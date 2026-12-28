@@ -726,6 +726,7 @@ class ROKAutomationApp:
                     ("Forge Material", lambda: self._test_city_task(True)),
                     ("VIP Shop", self._test_vip_shop),
                     ("Farm Alliance Node", self._test_alliance_resource),
+                    ("Test Collect Event Pumpkin", self._test_event_pumpkin),
                 )),
             ),
         )
@@ -1911,6 +1912,14 @@ class ROKAutomationApp:
             cmd.append("--test-city-resources")
             self.log_info("Testing city resource collection.")
         self._launch_utility_command(cmd)
+
+    def _test_event_pumpkin(self) -> None:
+        if self._is_running:
+            self.log_warning("Cannot run test while automation is active.")
+            return
+        self.workspace.select(self.live_log_view)
+        self.log_info("Testing Event Pumpkin on the current City view. The test taps a visible marker once.")
+        self._launch_utility_command([*worker_command(), "--test-event-pumpkin"])
 
     def _test_alliance_help(self) -> None:
         if self._is_running:

@@ -217,6 +217,10 @@ def main() -> int:
         help="test city resource collection on the current account",
     )
     parser.add_argument(
+        "--test-event-pumpkin", action="store_true",
+        help="tap the event pumpkin once if visible in the current City view",
+    )
+    parser.add_argument(
         "--test-vip-shop", action="store_true",
         help="buy the designated VIP blueprint chest on the current character and exit",
     )
@@ -332,6 +336,11 @@ def _run_worker(args) -> int:
 
 
 def _run_game_command(game, args) -> int:
+    if args.test_event_pumpkin:
+        from rok_automation.automation.city_tasks import run_event_pumpkin
+
+        return 0 if run_event_pumpkin(game, ScreenDetector(), log=print) else 1
+
     if args.test_alliance_help:
         from rok_automation.automation.alliance_help import run_alliance_help
 

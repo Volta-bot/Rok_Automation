@@ -911,6 +911,7 @@ class TestROKAutomationApp(unittest.TestCase):
             )),
             ("Test Actions", (
                 "Daily Rewards", "Alliance Help", "City Resources", "Forge Material", "VIP Shop", "Farm Alliance Node",
+                "Test Collect Event Pumpkin",
             )),
         )
         for label, expected in cases:
@@ -1264,6 +1265,21 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertIn("--test-city-resources", launch.call_args_list[0].args[0])
         forge_command = launch.call_args_list[1].args[0]
         self.assertEqual(forge_command[-2:], ["--test-forge-material", "Iron"])
+
+    def test_pumpkin_test_uses_selected_instance_with_option_off(self) -> None:
+        self.app._instance_index = 1
+        self.app.opt_event_pumpkin.set(False)
+        with patch.object(self.app, "_spawn_process") as spawn, \
+             patch.object(self.app, "_run_subprocess_worker"):
+            button = self._settings_control("Test Actions", "Test Collect Event Pumpkin")
+            button.invoke()
+            button.invoke()
+        spawn.assert_called_once()
+        command = spawn.call_args.args[0]
+        self.assertIn("--test-event-pumpkin", command)
+        self.assertEqual(command[-2:], ["--emulator-index", "1"])
+        self.assertFalse(self.app.opt_event_pumpkin.get())
+        self.assertFalse(self.app._state_path(EVENT_PUMPKIN_FLAG_FILENAME).exists())
 
     def test_alliance_help_option_is_written_for_the_selected_instance(self) -> None:
         self.app._instance_index = 1
