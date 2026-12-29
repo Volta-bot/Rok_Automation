@@ -24,6 +24,7 @@ def log_gathering_estimate(
     node: GatheringScreen | None,
     troops: GatheringScreen | None,
     *,
+    earlier_node: GatheringScreen | None = None,
     confirmed: bool,
     errors: ErrorScreenshots,
     log: Callable[[str], None],
@@ -35,7 +36,8 @@ def log_gathering_estimate(
     if node is None:
         warn("node details screen unavailable")
         return
-    reserve = read_node_reserve(node.frame, node.button)
+    earlier = (earlier_node.frame, earlier_node.button) if earlier_node is not None else None
+    reserve = read_node_reserve(node.frame, node.button, earlier=earlier)
     if reserve is None:
         warn("could not read node reserve")
         errors.save("gathering reserve", frame=node.frame, log_prefix="[Capture]")

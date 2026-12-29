@@ -1445,7 +1445,7 @@ class FarmingController:
         ))
         target_index = 0
         fallback_ordered = False
-        pending_result: ScreenDetection | None = None
+        pending_result: tuple[Path, ScreenDetection] | None = None
         pending_screen: tuple[Path, ScreenDetection] | None = None
         recoveries = 0
         unknown_reads = 0
@@ -1472,7 +1472,7 @@ class FarmingController:
             try:
                 if pending_result is not None:
                     # A search just opened a result; handle it directly.
-                    screenshot, screen = None, pending_result
+                    screenshot, screen = pending_result
                 elif pending_screen is not None:
                     screenshot, screen = pending_screen
                     pending_screen = None
@@ -1604,7 +1604,7 @@ class FarmingController:
                         f"{target.resource.value} Lv{target.level}"
                     )
                     self.game.click(search_screen.bounds, before_search_path)
-                    _result_path, result = self._wait_for_search_result(before_search)
+                    result_path, result = self._wait_for_search_result(before_search)
                     self._transition(FarmState.PROCESS_RESULT)
 
                     if result.state is ScreenState.NO_RESULT:
@@ -1617,7 +1617,7 @@ class FarmingController:
                         )
                         target_index += 1
                         continue
-                    pending_result = result
+                    pending_result = (result_path, result)
                     continue
 
                 if (
@@ -1651,6 +1651,8 @@ class FarmingController:
                         # One retry: the panel's X/Y text can fail to OCR
                         # on a single frame, and a node whose coordinates
                         # were never read can never be deduplicated.
+                        # A new capture can replace the frame behind the old handle.
+                        screenshot = None
                         try:
                             self.game.wait(_ACTION_RETRY_DELAY)
                             retry_screenshot = self.game.screenshot()
@@ -1660,6 +1662,7 @@ class FarmingController:
                                 candidate_states={ScreenState.RESOURCE_FOUND},
                             )
                             if retry.state is ScreenState.RESOURCE_FOUND:
+                                screenshot = retry_screenshot
                                 result = retry
                                 coordinates = retry.resource_coordinates
                         except OSError:
@@ -1708,7 +1711,13 @@ class FarmingController:
                         )
                         continue
 
-                    if self._dispatch_army(target, army_number, coordinates=coordinates):
+                    initial_node = (
+                        (screenshot, result.bounds)
+                        if screenshot is not None and result.bounds is not None else None
+                    )
+                    if self._dispatch_army(
+                        target, army_number, coordinates=coordinates, initial_node=initial_node,
+                    ):
                         if coordinates is not None:
                             seen_resource_coordinates.add(coordinates)
                             self._remember_farmed_node(coordinates)
@@ -2093,6 +2102,7 @@ class FarmingController:
         army_number: int,
         *,
         coordinates: tuple[int, int] | None = None,
+        initial_node: tuple[Path, tuple[int, int, int, int]] | None = None,
     ) -> bool:
         """Drive Thu thập → Quân mới → Hành quân by re-reading the screen.
 
@@ -2111,7 +2121,11 @@ class FarmingController:
         pending_frame: tuple[Path, ScreenDetection] | None = None
         menu_backs = 0
         estimate_enabled = preference_enabled("estimate_farming_time")
-        node_screen: GatheringScreen | None = None
+        node_screen = (
+            self._snapshot_gathering_screen(*initial_node)
+            if estimate_enabled and initial_node is not None else None
+        )
+        earlier_node: GatheringScreen | None = None
         troop_screen: GatheringScreen | None = None
 
         for _scan in screen_scan_attempts(deadline, clock=time.monotonic):
@@ -2191,11 +2205,12 @@ class FarmingController:
                     )
                     if estimate_enabled:
                         self._queue_gathering_estimate(
-                            army_number, target.resource, node_screen, troop_screen, confirmed=True,
+                            army_number, target.resource, node_screen, troop_screen,
+                            earlier_node=earlier_node, confirmed=True,
                         )
                     return True
                 if not marched:
-                    node_screen = None
+                    node_screen = earlier_node = None
                     if fallback_since is None:
                         fallback_since = time.monotonic()
                     elif time.monotonic() - fallback_since >= self._budget(
@@ -2237,7 +2252,9 @@ class FarmingController:
                 if estimate_enabled and node_screen is not None:
                     troop_screen = self._snapshot_gathering_screen(screenshot, detection.bounds)
             elif estimate_enabled and state is ScreenState.RESOURCE_FOUND:
-                node_screen = self._snapshot_gathering_screen(screenshot, detection.bounds)
+                snapshot = self._snapshot_gathering_screen(screenshot, detection.bounds)
+                if snapshot is not None:
+                    earlier_node, node_screen = node_screen, snapshot
             if clicks[state] > 1:
                 self._log(f"[Troops] Retrying {template_name} (attempt {clicks[state]})")
             self.game.click(detection.bounds, screenshot)
@@ -2253,7 +2270,8 @@ class FarmingController:
         if marched:
             if estimate_enabled:
                 self._queue_gathering_estimate(
-                    army_number, target.resource, node_screen, troop_screen, confirmed=False,
+                    army_number, target.resource, node_screen, troop_screen,
+                    earlier_node=earlier_node, confirmed=False,
                 )
             raise UnconfirmedMarchError(
                 "March was submitted but could not be confirmed; stopping with "
@@ -2281,6 +2299,7 @@ class FarmingController:
         node_screen: GatheringScreen | None,
         troop_screen: GatheringScreen | None,
         *,
+        earlier_node: GatheringScreen | None,
         confirmed: bool,
     ) -> None:
         errors = ErrorScreenshots(self.game, self._log)
@@ -2297,7 +2316,7 @@ class FarmingController:
             self._estimate_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gathering-estimate")
         self._estimate_executor.submit(
             log_gathering_estimate, account, army_number, resource, node_screen, troop_screen,
-            confirmed=confirmed, errors=errors, log=self._log,
+            earlier_node=earlier_node, confirmed=confirmed, errors=errors, log=self._log,
         )
 
     def _wait_for_dispatch_change(

@@ -23,7 +23,7 @@ When enabled, the worker SHALL estimate gathering the full node reserve using th
 #### Scenario: Both Vietnamese screens are readable
 
 - **WHEN** the dispatch targets Gold and the node's `Dự trữ` row shows `373.897`
-- **AND** the final `Quân Mới` screen shows `+269.5%` beside the leftmost green pickaxe and `+85%` beside the next icon
+- **AND** the final `Quân Mới` screen shows `+269.5%` in the first bonus slot and `+85%` in the next slot
 - **AND** the March is confirmed
 - **THEN** the dispatch log shows a reserve of `373,897`, a bonus of `+269.5%`, and an estimated gathering time of `02:11:25` rounded to the nearest second
 
@@ -37,6 +37,11 @@ When enabled, the worker SHALL estimate gathering the full node reserve using th
 
 - **WHEN** the first slot on `Quân Mới` displays `+219%` without the icon and the next slot displays `+53.5%`
 - **THEN** the worker uses `+219%` as the gathering bonus
+
+#### Scenario: Only the second bonus slot is readable
+
+- **WHEN** the first bonus slot is unreadable and the second slot displays a readable percentage
+- **THEN** the gathering bonus remains unavailable
 
 #### Scenario: A reading is unavailable
 
@@ -68,6 +73,12 @@ The worker SHALL make up to three attempts per numeric input and stop on success
 
 - **WHEN** either numeric input is unreadable on an earlier attempt but readable on a later attempt
 - **THEN** the worker uses that value and exports no error PNG for that input
+
+#### Scenario: The latest reserve is covered by a map marker
+
+- **WHEN** a map marker obscures the reserve in the latest node frame and the worker already captured an earlier frame of the same node
+- **THEN** one of the three read attempts uses the earlier frame
+- **AND** if all attempts fail, **Save Error PNGs** exports only the latest node frame used for the final attempt
 
 #### Scenario: Several marches have failed reads
 

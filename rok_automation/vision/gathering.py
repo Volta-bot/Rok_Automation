@@ -51,59 +51,58 @@ def _reserve_from_detections(
 
 def read_node_reserve(
     frame: np.ndarray, gather_button: tuple[int, int, int, int],
+    *, earlier: tuple[np.ndarray, tuple[int, int, int, int]] | None = None,
 ) -> int | None:
-    """Read the amount on the node card's Dự trữ row."""
-    x, y, width, height = gather_button
-    bounds = (round(x + 0.08 * width), round(y - 1.73 * height),
-              round(1.38 * width), round(0.64 * height))
-    for upscale in _OCR_SCALES:
+    """Retry on an earlier view of the same card when one is available."""
+    latest = (frame, gather_button)
+    for (image, button), upscale in zip((latest, earlier or latest, latest), _OCR_SCALES):
+        x, y, width, height = button
+        bounds = (round(x + 0.08 * width), round(y - 1.73 * height),
+                  round(1.38 * width), round(0.64 * height))
         try:
-            detections = read_text_detections(frame, bounds, upscale=upscale)
+            detections = read_text_detections(image, bounds, upscale=upscale)
         except Exception:
             continue
-        amount = _reserve_from_detections(detections, gather_button)
+        amount = _reserve_from_detections(detections, button)
         if amount is not None:
             return amount
     return None
 
 
-def _gathering_speed_bounds(
-    frame: np.ndarray, march_button: tuple[int, int, int, int], saturation: int,
+def _first_bonus_slot(
+    frame: np.ndarray, march_button: tuple[int, int, int, int],
 ) -> tuple[int, int, int, int] | None:
     x, y, width, height = march_button
-    # The verified March control anchors the first bonus chip in the lower-left panel.
-    left = max(0, round(x - 2.22 * width))
-    right = min(frame.shape[1], round(x - 1.66 * width))
-    top = max(0, round(y + 0.35 * height))
-    bottom = min(frame.shape[0], round(y + 0.91 * height))
+    # Find the pale-blue first slot even when the March template match is padded.
+    left = max(0, round(x - 2.43 * width))
+    right = min(frame.shape[1], round(x - 1.55 * width))
+    top = max(0, round(y + 0.42 * height))
+    bottom = min(frame.shape[0], round(y + 0.94 * height))
     if right <= left or bottom <= top:
         return None
-    hsv = cv2.cvtColor(frame[top:bottom, left:right], cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(hsv, (35, saturation, 75), (86, 255, 255))
-    _, _, stats, _ = cv2.connectedComponentsWithStats(green)
-    icons = [
-        (ix, iy, iw, ih)
-        for ix, iy, iw, ih, area in stats[1:]
-        if (0.06 * width <= iw <= 0.12 * width and 0.06 * width <= ih <= 0.12 * width
-            and area >= 0.40 * iw * ih)
+    pale_blue = cv2.inRange(frame[top:bottom, left:right], (218, 194, 145), (255, 255, 247))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(pale_blue)
+    slots = [
+        (sx, sy, sw, sh)
+        for sx, sy, sw, sh, area in stats[1:]
+        if (0.20 * width <= sw <= 0.40 * width and 0.15 * height <= sh <= 0.35 * height
+            and sx + sw < right - left and area >= 0.45 * sw * sh)
     ]
-    if not icons:
+    if not slots:
         return None
-    ix, iy, iw, ih = min(icons)
-    padding = round(0.04 * width)
-    return left + ix + iw - 1, top + iy - padding, round(0.26 * width), ih + 2 * padding
+    sx, sy, sw, sh = min(slots)
+    padding = round(0.04 * height)
+    return left + sx - padding, top + sy - padding, sw + 2 * padding, sh + 2 * padding
 
 
 def read_gathering_bonus(
     frame: np.ndarray, march_button: tuple[int, int, int, int],
 ) -> Decimal | None:
-    """Read the first bonus slot, using its pickaxe when visible."""
-    x, y, width, height = march_button
-    # The first chip keeps its position when the layout omits the icon.
-    first_slot = (round(x - 2.09 * width), round(y + 0.45 * height),
-                  round(0.43 * width), round(0.40 * height))
-    for upscale, saturation in zip(_OCR_SCALES, (105, 85, 65)):
-        bounds = _gathering_speed_bounds(frame, march_button, saturation) or first_slot
+    """Read only the percentage in the first gathering bonus slot."""
+    bounds = _first_bonus_slot(frame, march_button)
+    if bounds is None:
+        return None
+    for upscale in _OCR_SCALES:
         try:
             lines = read_text_region(frame, bounds, upscale=upscale, detect_text=False)
         except Exception:

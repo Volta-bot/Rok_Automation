@@ -104,7 +104,8 @@ class ResourceOverrideFarmingTests(unittest.TestCase):
         panel = ScreenDetection(ScreenState.RESOURCE_SEARCH, .99, "search", (1, 2, 3, 4),
                                 preferred_resource=Resource.WOOD)
         no_result = ScreenDetection(ScreenState.NO_RESULT, .99, "no result")
-        found = ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "gather", resource_coordinates=(3, 4))
+        found = ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "gather", (9, 10, 11, 12),
+                                resource_coordinates=(3, 4))
         for stockpiles, fallback in (({shuffled: 40, lowest: 20}, lowest), ({}, shuffled)):
             with self.subTest(stockpiles=stockpiles):
                 self.controller.rng = random.Random(1)
@@ -128,7 +129,8 @@ class ResourceOverrideFarmingTests(unittest.TestCase):
                 read_stockpiles.assert_called_once_with(self.shot)
                 self.assertEqual(searched[:-1], [SearchTarget(Resource.WOOD, level) for level in RESOURCE_LEVELS])
                 self.assertEqual(searched[-1], SearchTarget(fallback, 8))
-                dispatch.assert_called_once_with(SearchTarget(fallback, 8), 1, coordinates=(3, 4))
+                dispatch.assert_called_once_with(SearchTarget(fallback, 8), 1, coordinates=(3, 4),
+                                                 initial_node=(self.shot, found.bounds))
 
     def test_reopens_search_from_a_stale_result_and_confirms_only_the_verified_march(self):
         self.controller.context.preferred_resource = Resource.WOOD

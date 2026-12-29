@@ -3,8 +3,8 @@
 ## 1. Read the gathering inputs
 
 - [x] 1.1 Use the resource from the dispatch target and read `Dự trữ` from the verified node card. Verify that the supplied node produces `373897` and that coordinates or level text cannot supply the reserve.
-- [x] 1.2 Read the bonus from the first slot on the final `Quân Mới` frame only when the current reserve is known. Verify that the supplied composition yields `269.5` when `+85%` is adjacent, that the saved screen without a pickaxe yields `219`, and that a failed or absent reserve read skips bonus OCR.
-- [x] 1.3 Try each numeric read up to three times on its captured frame. Verify that a success on the second or third attempt uses that value, and that three failed reserve attempts skip the bonus read.
+- [x] 1.2 Read the bonus from the first slot on the final `Quân Mới` frame only when the current reserve is known. Verify both icon layouts, that a readable adjacent bonus cannot supply a missing first value, and that a failed or absent reserve read skips bonus OCR.
+- [x] 1.3 Try each numeric read up to three times. Verify that the reserve retry can use an already captured earlier frame of the same node, and that three failed reserve attempts skip the bonus read.
 
 ## 2. Process and report estimates in the background
 
@@ -28,3 +28,7 @@ The live 1280×720 MuMu probe stopped at the March button. From navigation start
 All 691 tests passed with an isolated state directory. The dispatch regression exercises delayed OCR output across account rotation and verifies that the saved PNG belongs to the original account and frame.
 
 The follow-up replay read `+219%` from the saved iconless troop screen. The dispatch regression also verifies that two failed bonus reads on the same account produce two distinct PNGs from their respective marches. All 694 tests passed with an isolated state directory after this follow-up.
+
+The slot-based reader recovered `+219%` and `+298.7%` from the two saved iconless screens at both observed March match sizes. Replaying the reference node with the amount obscured in its latest frame recovered `373897` from the earlier clear frame. The 76 targeted tests passed with isolated state and cover reusing existing captures.
+
+On MuMu #0 at 2400×1080 and 270 DPI, the standard center crop hid the City-to-World control. A full-width probe opened a Gold level 8 node and used the normal dispatch and estimate code. One march was confirmed, taking the counter from 4/5 to 5/5, and the estimate logged `03:04:31` for `525,000` Gold at `+269.5%`.

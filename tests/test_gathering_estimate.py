@@ -41,11 +41,11 @@ class TestGatheringInputReads(unittest.TestCase):
             self.assertEqual(read_node_reserve(frame, button), 373_897)
             self.assertEqual(ocr.call_count, 2)
 
-    def test_reads_only_the_percentage_by_the_leftmost_pickaxe(self):
+    def test_retries_ocr_inside_the_first_bonus_slot(self):
         frame = np.zeros((620, 1025, 3), dtype=np.uint8)
         button = (585, 502, 249, 81)
-        cv2.circle(frame, (188, 555), 11, (0, 190, 0), -1)
-        cv2.circle(frame, (92, 555), 11, (0, 190, 0), -1)
+        frame[545:565, 99:168] = (248, 230, 193)
+        frame[545:565, 194:263] = (248, 230, 193)
         with patch("rok_automation.vision.gathering.read_text_region", side_effect=(
             RuntimeError("OCR unavailable"), (), ("+269,5%",),
         )) as ocr:
@@ -55,15 +55,39 @@ class TestGatheringInputReads(unittest.TestCase):
                 left, _, width, _ = call.args[1]
                 self.assertTrue(92 < left < left + width < 177)
 
-    def test_first_bonus_slot_reads_without_a_pickaxe_and_excludes_second_slot(self):
+    def test_first_bonus_slot_works_with_padded_march_bounds_and_excludes_second_slot(self):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-        button = (793, 587, 270, 88)
-        with patch("rok_automation.vision.gathering.read_text_region", return_value=("+219%",)) as ocr:
-            self.assertEqual(read_gathering_bonus(frame, button), Decimal("219"))
-        left, top, width, height = ocr.call_args.args[1]
-        self.assertLessEqual(left, 255)
-        self.assertTrue(318 <= left + width < 360)
-        self.assertTrue(top <= 634 and 655 <= top + height)
+        frame[634:656, 237:324] = (248, 230, 193)
+        frame[634:656, 344:430] = (248, 230, 193)
+        for button in ((793, 587, 270, 88), (783, 584, 290, 94)):
+            with self.subTest(button=button), patch(
+                "rok_automation.vision.gathering.read_text_region", return_value=("+219%",),
+            ) as ocr:
+                self.assertEqual(read_gathering_bonus(frame, button), Decimal("219"))
+                left, top, width, height = ocr.call_args.args[1]
+                self.assertLessEqual(left, 255)
+                self.assertTrue(318 <= left + width < 344)
+                self.assertTrue(top <= 634 and 655 <= top + height)
+
+        frame[634:656, 237:324] = 0
+        with patch("rok_automation.vision.gathering.read_text_region") as ocr:
+            self.assertIsNone(read_gathering_bonus(frame, (793, 587, 270, 88)))
+            ocr.assert_not_called()
+
+    def test_reserve_retries_with_a_clearer_earlier_frame(self):
+        current = np.zeros((642, 1137, 3), dtype=np.uint8)
+        earlier = np.ones_like(current)
+        button = (715, 381, 219, 90)
+        label = ("D tr", (765, 243, 55, 26), .93)
+        obscured = ("373.8KM", (944, 242, 73, 26), .99)
+        clear = ("373.897", (944, 242, 73, 26), .99)
+        with patch("rok_automation.vision.gathering.read_text_detections", side_effect=(
+            (label, obscured), (label, clear),
+        )) as ocr:
+            self.assertEqual(read_node_reserve(current, button, earlier=(earlier, button)), 373_897)
+            self.assertEqual(ocr.call_count, 2)
+            self.assertIs(ocr.call_args_list[0].args[0], current)
+            self.assertIs(ocr.call_args_list[1].args[0], earlier)
 
     def test_gathering_duration_uses_resource_rate_and_allows_long_durations(self):
         self.assertEqual(gathering_duration(Resource.GOLD, 373_897, Decimal("269.5")), "02:11:25")
@@ -110,7 +134,7 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         set_error_png_enabled(True)
         self._mock_dispatch_frames(0)
         with patch.object(self.controller, "_snapshot_gathering_screen") as snapshot:
-            self.assertTrue(self.controller._dispatch_army(self.target, 1))
+            self.assertTrue(self.controller._dispatch_army(self.target, 1, initial_node=(self.live, (1, 1, 4, 4))))
         snapshot.assert_not_called()
         self.assertIsNone(self.controller._estimate_executor)
         self.assertFalse((self.folder / "error").exists())
@@ -122,7 +146,7 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         first_started = Event()
         allow_first_to_finish = Event()
 
-        def read_node(frame, _):
+        def read_node(frame, _, *, earlier):
             if frame[0, 0, 0] == 11:
                 first_started.set()
                 allow_first_to_finish.wait(5)
@@ -161,6 +185,29 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         self.assertIn("gathering reserve - Old Farm", png.name)
         frame = cv2.imdecode(np.frombuffer(png.read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
         np.testing.assert_array_equal(frame, np.full((8, 10, 3), 11, dtype=np.uint8))
+
+    def test_dispatch_retains_search_result_before_reusing_the_capture_handle(self):
+        set_preference("estimate_farming_time", True)
+        button = (1, 1, 4, 4)
+
+        def run_session():
+            cache_captured_frame(self.live, np.full((8, 10, 3), 10, dtype=np.uint8), memory_only=True)
+            self._mock_dispatch_frames(10)
+            self.assertTrue(self.controller._dispatch_army(self.target, 1, initial_node=(self.live, button)))
+            return self.controller.context
+
+        with patch.object(self.controller, "_run_session", side_effect=run_session), patch(
+            "rok_automation.automation.gathering_estimate.read_node_reserve", return_value=373_897,
+        ) as read_reserve, patch(
+            "rok_automation.automation.gathering_estimate.read_gathering_bonus", return_value=Decimal("269.5"),
+        ):
+            self.controller.run()
+
+        latest = read_reserve.call_args.args[0]
+        earlier = read_reserve.call_args.kwargs["earlier"][0]
+        self.assertEqual(latest[0, 0, 0], 11)
+        self.assertEqual(earlier[0, 0, 0], 10)
+        self.assertEqual(self.game.screenshot.call_count, 4)
 
     def test_each_unreadable_march_saves_its_own_troop_png(self):
         set_preference("estimate_farming_time", True)
