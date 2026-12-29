@@ -4,14 +4,14 @@ from unittest.mock import MagicMock, patch
 
 import onnxruntime
 
-from rok_automation.runtime import CUDA_OCR_ENV
+from rok_automation.runtime import CUDA_OCR_ENV, DIRECTML_OCR_ENV
 from rok_automation.vision import account_label
 
 
 class TestOcrBackend(unittest.TestCase):
     def setUp(self):
-        self.env = self.enterContext(patch.dict(os.environ, {CUDA_OCR_ENV: "0"}))
-        self.enterContext(patch.multiple(account_label, _OCR_ENGINE=None, _OCR_USING_CUDA=False))
+        self.env = self.enterContext(patch.dict(os.environ, {CUDA_OCR_ENV: "0", DIRECTML_OCR_ENV: "0"}))
+        self.enterContext(patch.multiple(account_label, _OCR_ENGINE=None, _OCR_GPU_BACKEND=None))
         self.factory = self.enterContext(patch("rapidocr.RapidOCR"))
         self.log = self.enterContext(patch.object(account_label, "safe_print"))
 
@@ -75,3 +75,23 @@ class TestOcrBackend(unittest.TestCase):
         self.assertEqual(self.factory.call_count, 2)
         self.assertEqual(gpu.call_count, 1)
         self.assertIn("Retrying with CPU OCR", self.log.call_args.args[0])
+
+    def test_directml_uses_the_gpu_and_retries_failed_inference_with_cpu(self):
+        self.env[DIRECTML_OCR_ENV] = "1"
+        gpu, cpu = MagicMock(), MagicMock()
+        for stage in (gpu.text_det, gpu.text_cls, gpu.text_rec):
+            stage.session.session.get_providers.return_value = ["DmlExecutionProvider", "CPUExecutionProvider"]
+        self.factory.side_effect = [gpu, cpu]
+        with patch.object(onnxruntime, "get_available_providers", return_value=["DmlExecutionProvider"]):
+            self.assertIs(account_label._get_ocr_engine(), gpu)
+        params = self.factory.call_args.kwargs["params"]
+        self.assertTrue(params["EngineConfig.onnxruntime.use_dml"])
+        self.assertNotIn("EngineConfig.onnxruntime.use_cuda", params)
+        self.log.assert_called_once_with("[Info] Using DirectML for OCR.")
+
+        gpu.side_effect = RuntimeError("device unavailable")
+        image = object()
+        self.assertIs(account_label.run_ocr(image), cpu.return_value)
+        self.assertIs(account_label.run_ocr(image), cpu.return_value)
+        self.assertEqual(gpu.call_count, 1)
+        self.assertNotIn("EngineConfig.onnxruntime.use_dml", self.factory.call_args.kwargs["params"])

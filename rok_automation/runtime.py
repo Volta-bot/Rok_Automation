@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 CUDA_OCR_ENV = "ROK_CUDA_OCR"
+DIRECTML_OCR_ENV = "ROK_DIRECTML_OCR"
 
 _worker_state_dir: ContextVar[Path | None] = ContextVar("worker_state_dir", default=None)
 
@@ -43,6 +44,13 @@ def use_worker_state(index: int) -> Iterator[None]:
 def worker_state_file(default: Path) -> Path:
     directory = _worker_state_dir.get()
     return directory / default.name if directory is not None else default
+
+
+def directml_package_dir() -> Path | None:
+    directory = data_root() / "state" / "directml-ort"
+    if (directory / "onnxruntime" / "capi" / "DirectML.dll").is_file():
+        return directory
+    return None
 
 
 def worker_command(*, cuda_ocr: bool = False) -> list[str]:

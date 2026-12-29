@@ -18,10 +18,10 @@ from rok_automation.logic.resource_selector import (
     account_name_without_guild,
     resource_for_account,
 )
-from rok_automation.runtime import CUDA_OCR_ENV
+from rok_automation.runtime import CUDA_OCR_ENV, DIRECTML_OCR_ENV
 
 _OCR_ENGINE: Any | None = None
-_OCR_USING_CUDA = False
+_OCR_GPU_BACKEND: str | None = None
 _OCR_LOCK = Lock()
 
 
@@ -36,13 +36,18 @@ def fold_account_text(text: str) -> str:
 def _get_ocr_engine() -> Any:
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
-        _OCR_ENGINE = _create_ocr_engine(use_cuda=os.environ.get(CUDA_OCR_ENV) == "1")
+        gpu_backend = None
+        if os.environ.get(DIRECTML_OCR_ENV) == "1":
+            gpu_backend = "DirectML"
+        elif os.environ.get(CUDA_OCR_ENV) == "1":
+            gpu_backend = "CUDA"
+        _OCR_ENGINE = _create_ocr_engine(gpu_backend=gpu_backend)
     return _OCR_ENGINE
 
 
-def _create_ocr_engine(*, use_cuda: bool) -> Any:
-    global _OCR_USING_CUDA
-    _OCR_USING_CUDA = False
+def _create_ocr_engine(*, gpu_backend: str | None = None) -> Any:
+    global _OCR_GPU_BACKEND
+    _OCR_GPU_BACKEND = None
     try:
         from rapidocr import OCRVersion, RapidOCR
     except ImportError as exc:
@@ -61,35 +66,42 @@ def _create_ocr_engine(*, use_cuda: bool) -> Any:
         "Rec.lang_type": "vi",
         "Rec.ocr_version": OCRVersion.PPOCRV6,
     }
-    if use_cuda:
+    if gpu_backend:
         try:
-            engine = _initialize_cuda_ocr(RapidOCR, params)
+            engine = _initialize_gpu_ocr(RapidOCR, params, gpu_backend)
         except Exception as exc:
-            safe_print(f"[Warning] CUDA OCR unavailable ({exc}). Using CPU OCR.")
+            safe_print(f"[Warning] {gpu_backend} OCR unavailable ({exc}). Using CPU OCR.")
         else:
-            _OCR_USING_CUDA = True
-            safe_print("[Info] Using NVIDIA CUDA for OCR.")
+            _OCR_GPU_BACKEND = gpu_backend
+            name = "NVIDIA CUDA" if gpu_backend == "CUDA" else gpu_backend
+            safe_print(f"[Info] Using {name} for OCR.")
             return engine
     return RapidOCR(params=params)
 
 
-def _initialize_cuda_ocr(rapid_ocr, params: dict) -> Any:
+def _initialize_gpu_ocr(rapid_ocr, params: dict, backend: str) -> Any:
     import onnxruntime
 
-    provider = "CUDAExecutionProvider"
+    provider = "CUDAExecutionProvider" if backend == "CUDA" else "DmlExecutionProvider"
     if provider not in onnxruntime.get_available_providers():
-        raise RuntimeError("the CUDA-enabled ONNX Runtime is required")
-    onnxruntime.preload_dlls(directory="")
-    # ONNX Runtime can warn about its plugin probe while using the bundled CUDA provider.
-    onnxruntime.set_default_logger_severity(3)
-    engine = rapid_ocr(params={
-        **params,
-        "EngineConfig.onnxruntime.use_cuda": True,
-        "EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search": "HEURISTIC",
-    })
+        raise RuntimeError(f"the {backend}-enabled ONNX Runtime is required")
+    if backend == "CUDA":
+        onnxruntime.preload_dlls(directory="")
+        # ONNX Runtime can warn about its plugin probe while using the bundled CUDA provider.
+        onnxruntime.set_default_logger_severity(3)
+        options = {
+            "EngineConfig.onnxruntime.use_cuda": True,
+            "EngineConfig.onnxruntime.cuda_ep_cfg.cudnn_conv_algo_search": "HEURISTIC",
+        }
+    else:
+        options = {
+            "EngineConfig.onnxruntime.use_dml": True,
+            "EngineConfig.onnxruntime.intra_op_num_threads": 2,
+        }
+    engine = rapid_ocr(params={**params, **options})
     for stage in (engine.text_det, engine.text_cls, engine.text_rec):
         if stage.session.session.get_providers()[:1] != [provider]:
-            raise RuntimeError("ONNX Runtime could not activate CUDA for all OCR stages")
+            raise RuntimeError(f"ONNX Runtime could not activate {backend} for all OCR stages")
     return engine
 
 
@@ -101,11 +113,11 @@ def run_ocr(image: Any, *, detect_text: bool = True) -> Any:
         try:
             return _get_ocr_engine()(image, **options)
         except Exception as exc:
-            if not _OCR_USING_CUDA:
+            if not _OCR_GPU_BACKEND:
                 raise
-            safe_print(f"[Warning] CUDA OCR failed ({exc}). Retrying with CPU OCR.")
+            safe_print(f"[Warning] {_OCR_GPU_BACKEND} OCR failed ({exc}). Retrying with CPU OCR.")
         _OCR_ENGINE = None
-        _OCR_ENGINE = _create_ocr_engine(use_cuda=False)
+        _OCR_ENGINE = _create_ocr_engine()
         return _OCR_ENGINE(image, **options)
 
 

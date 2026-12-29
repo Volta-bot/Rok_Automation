@@ -21,6 +21,7 @@ _PREFERENCES = {
     "save_logs": ("save_logs.flag", False),
     "auto_heal": ("auto_heal.flag", False),
     "cuda_ocr": ("cuda_ocr.flag", False),
+    "directml_ocr": (None, False),
     "link_with_emulator": ("link_with_emulator.flag", False),
     "estimate_farming_time": (None, False),
 }
@@ -126,6 +127,11 @@ def edit_settings(path: Path) -> Iterator[dict]:
 def set_preference(name: str, enabled: bool) -> None:
     try:
         with edit_settings(settings_path()) as document:
-            document["preferences"][name] = enabled
+            preferences = document["preferences"]
+            preferences[name] = enabled
+            if enabled and name == "directml_ocr":
+                preferences["cuda_ocr"] = False
+            elif enabled and name == "cuda_ocr":
+                preferences["directml_ocr"] = False
     except ValueError as exc:
         raise OSError(str(exc)) from exc

@@ -49,6 +49,16 @@ Both controllers show estimated Food, Wood, Stone, Gold, and total yields from c
 
 History begins with the first recorded dated dispatch. Earlier run reports are available in **Last Run**. Resetting Gmail run progress clears the run report and keeps dated history.
 
+### Optional DirectML OCR
+
+DirectML runs the existing OCR models on a DirectX 12 GPU in the Windows source app. From the repository root, install the worker's ONNX Runtime package separately from the CPU runtime:
+
+```powershell
+python -m pip install --no-deps --target .\state\directml-ort onnxruntime-directml==1.24.4
+```
+
+Select **⚙ Settings → Preferences → Use DirectML for OCR** in either controller. The preference applies to the next run or diagnostic. **Check Stockpiles** exercises OCR, and Live Log shows whether the worker uses DirectML or falls back to CPU. The portable release uses CPU OCR.
+
 ### Optional NVIDIA CUDA OCR
 
 CPU OCR is the default. To enable CUDA on a Windows source checkout, install the optional worker in a separate Python environment from the repository root. It requires a compatible NVIDIA GPU and driver.

@@ -43,7 +43,9 @@ from rok_automation.automation.session_summary import (
     close_interrupted_run,
     gui_summary_path,
 )
-from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
+from rok_automation.runtime import (
+    CUDA_OCR_ENV, DIRECTML_OCR_ENV, data_root, directml_package_dir, instance_state_dir, worker_command,
+)
 from rok_automation.settings import (
     SETTINGS_PATH_ENV, farming_restart_threshold, preference_enabled, set_farming_restart_threshold,
     set_preference, settings_path,
@@ -76,7 +78,6 @@ from rok_automation.game.flags import (
     set_alliance_help,
     set_auto_heal,
     set_city_resources,
-    set_cuda_ocr_enabled,
     set_daily_rewards,
     set_event_pumpkin,
     set_forge_material,
@@ -167,14 +168,6 @@ def create_farming_options(parent: tk.Misc) -> dict[str, tk.Variable]:
         parent, value=not getattr(sys, "frozen", False) and cuda_ocr_enabled(),
     )
     return options
-
-
-def save_cuda_ocr_option(option: tk.Variable, parent: tk.Misc) -> None:
-    try:
-        set_cuda_ocr_enabled(bool(option.get()))
-    except OSError as exc:
-        option.set(cuda_ocr_enabled())
-        messagebox.showerror("OCR settings", f"Could not save the OCR preference. {exc}", parent=parent)
 
 
 def build_resource_override_dropdown(parent: tk.Misc, choice: tk.Variable) -> ttk.Combobox:
@@ -291,8 +284,17 @@ def build_settings_button(
         estimate_option = tk.BooleanVar(window, value=preference_enabled("estimate_farming_time"))
         restart_threshold = tk.StringVar(window, value=str(farming_restart_threshold()))
         portable = getattr(sys, "frozen", False)
+        directml_option = tk.BooleanVar(window, value=not portable and preference_enabled("directml_ocr"))
         error_png_option.set(error_png_enabled())
         cuda_option.set(not portable and cuda_ocr_enabled())
+
+        def save_gpu_ocr_option(name: str, option: tk.Variable) -> None:
+            try:
+                set_preference(name, bool(option.get()))
+            except OSError as exc:
+                messagebox.showerror("OCR settings", f"Could not save the OCR preference. {exc}", parent=window)
+            cuda_option.set(cuda_ocr_enabled())
+            directml_option.set(preference_enabled("directml_ocr"))
 
         def save_restart_option() -> None:
             try:
@@ -392,9 +394,14 @@ def build_settings_button(
         ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
         tk.Frame(preferences, bg=border, height=1).pack(fill=tk.X, pady=(0, 12))
         ttk.Checkbutton(
+            preferences, text="Use DirectML for OCR", variable=directml_option,
+            state=tk.DISABLED if portable else tk.NORMAL, style="Settings.TCheckbutton",
+            command=lambda: save_gpu_ocr_option("directml_ocr", directml_option),
+        ).pack(anchor="w")
+        ttk.Checkbutton(
             preferences, text="Use NVIDIA CUDA for OCR", variable=cuda_option,
             state=tk.DISABLED if portable else tk.NORMAL, style="Settings.TCheckbutton",
-            command=lambda: save_cuda_ocr_option(cuda_option, window),
+            command=lambda: save_gpu_ocr_option("cuda_ocr", cuda_option),
         ).pack(anchor="w")
         ttk.Label(
             preferences, text="The portable build uses CPU OCR." if portable else "Applies to the next run or diagnostic.",
@@ -414,6 +421,7 @@ def build_settings_button(
             restart_threshold.set(str(farming_restart_threshold()))
             error_png_option.set(error_png_enabled())
             cuda_option.set(not portable and cuda_ocr_enabled())
+            directml_option.set(not portable and preference_enabled("directml_ocr"))
             loading_controls.refresh()
 
         def refresh_on_focus(event: tk.Event) -> None:
@@ -2192,8 +2200,16 @@ class ROKAutomationApp:
         env[FARMING_HISTORY_ENV] = str(farming_history_path().resolve())
         env["ROK_GUI_WORKER"] = "1"
         env[SETTINGS_PATH_ENV] = str(settings_path().resolve())
-        use_cuda = not getattr(sys, "frozen", False) and cuda_ocr_enabled()
+        source = not getattr(sys, "frozen", False)
+        use_directml = source and preference_enabled("directml_ocr")
+        use_cuda = source and not use_directml and cuda_ocr_enabled()
+        env[DIRECTML_OCR_ENV] = "1" if use_directml else "0"
         env[CUDA_OCR_ENV] = "1" if use_cuda else "0"
+        if use_directml and (packages := directml_package_dir()) is not None:
+            paths = [str(packages)]
+            if python_path := env.get("PYTHONPATH"):
+                paths.append(python_path)
+            env["PYTHONPATH"] = os.pathsep.join(paths)
         if use_cuda:
             cmd = [worker_command(cuda_ocr=True)[0], *cmd[1:]]
         env[RUN_STARTED_AT_ENV] = error_run_start_time().isoformat()

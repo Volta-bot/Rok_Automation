@@ -31,7 +31,7 @@ from rok_automation.game.error_screenshots import (
 from rok_automation.game.pause import clear_paused, set_paused
 from rok_automation.game.display import display_scale
 from rok_automation.logic.resource_selector import Resource
-from rok_automation.runtime import CUDA_OCR_ENV
+from rok_automation.runtime import CUDA_OCR_ENV, DIRECTML_OCR_ENV
 from rok_automation.settings import SETTINGS_PATH_ENV, settings_path
 from rok_automation.ui.app import ModernColors, ROKAutomationApp, create_farming_options
 from rok_automation.ui.farming_presets import PresetWindow, TimedSchedule
@@ -128,6 +128,7 @@ class TestCudaOcrPreference(unittest.TestCase):
         command = ["python.exe", "-u", "-m", "rok_automation", "--check-stockpiles"]
         with patch("rok_automation.ui.app.subprocess.Popen") as popen, \
              patch("rok_automation.ui.app.worker_command", return_value=["cuda-python.exe"]) as worker, \
+             patch("rok_automation.ui.app.preference_enabled", return_value=False), \
              patch("rok_automation.ui.app.cuda_ocr_enabled", side_effect=[False, True]):
             app._spawn_process(command)
             self.assertEqual(popen.call_args.args[0], command)
@@ -138,6 +139,24 @@ class TestCudaOcrPreference(unittest.TestCase):
             self.assertEqual(popen.call_args.args[0], ["cuda-python.exe", *command[1:]])
             self.assertEqual(popen.call_args.kwargs["env"][CUDA_OCR_ENV], "1")
             worker.assert_called_once_with(cuda_ocr=True)
+
+    def test_worker_passes_directml_packages_only_to_its_subprocess(self):
+        app = ROKAutomationApp.__new__(ROKAutomationApp)
+        app.session_summary_path = None
+        app._state_path = Path
+        packages = Path("directml-ort").resolve()
+        command = ["python.exe", "-u", "-m", "rok_automation", "--check-stockpiles"]
+        with patch.dict("os.environ", {"PYTHONPATH": "existing"}), \
+             patch("rok_automation.ui.app.subprocess.Popen") as popen, \
+             patch("rok_automation.ui.app.preference_enabled", return_value=True), \
+             patch("rok_automation.ui.app.directml_package_dir", return_value=packages):
+            app._spawn_process(command)
+
+        self.assertEqual(popen.call_args.args[0], command)
+        env = popen.call_args.kwargs["env"]
+        self.assertEqual(env[DIRECTML_OCR_ENV], "1")
+        self.assertEqual(env[CUDA_OCR_ENV], "0")
+        self.assertEqual(env["PYTHONPATH"].split(os.pathsep), [str(packages), "existing"])
 
     def test_native_output_cannot_hide_the_backend_message(self):
         app = ROKAutomationApp.__new__(ROKAutomationApp)
@@ -773,6 +792,17 @@ class TestROKAutomationApp(unittest.TestCase):
         option.invoke()
         self.assertFalse(self.app.opt_cuda_ocr.get())
         self.assertFalse(create_farming_options(self.root)["opt_cuda_ocr"].get())
+
+    def test_settings_only_selects_one_gpu_ocr_backend(self):
+        directml = self._settings_control("Preferences", "Use DirectML for OCR")
+        cuda = self._settings_control("Preferences", "Use NVIDIA CUDA for OCR")
+        directml.invoke()
+        self.assertIn("selected", directml.state())
+        self.assertNotIn("selected", cuda.state())
+
+        cuda.invoke()
+        self.assertIn("selected", cuda.state())
+        self.assertNotIn("selected", directml.state())
 
     def test_restart_preference_defaults_on_and_is_shared_with_the_worker(self):
         self.app._instance_index = 1

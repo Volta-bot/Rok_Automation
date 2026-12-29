@@ -27,6 +27,12 @@ HELP_TOPICS = (
                 "taps through ADB, so you can cover the emulator window and keep using your mouse.",
             ),
             (
+                "Use DirectML for OCR",
+                "DirectML uses a DirectX 12 GPU for OCR in the Windows source app. Install the "
+                "DirectML package described in README.md and enable the option in Settings → Preferences. "
+                "Live Log reports the OCR backend on the next run or diagnostic.",
+            ),
+            (
                 "Use NVIDIA CUDA for OCR",
                 "The source app can use a compatible NVIDIA GPU for OCR. Set up the separate CUDA "
                 "worker described in README.md, then check the option in Settings → Preferences. "
