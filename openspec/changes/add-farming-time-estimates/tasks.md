@@ -9,6 +9,7 @@
 
 - [ ] 2.1 Implement the calculation for all four hourly rates and format the duration to the nearest second. Verify the Gold example yields `02:11:25` and that an estimate can exceed 24 hours.
 - [ ] 2.2 Add reserve, bonus, and duration to the normal march confirmation log. Verify that a confirmed dispatch with an unreadable field logs one yellow warning in the desktop Live Log and that an unconfirmed dispatch produces no estimate. Exercise consecutive marches to verify readings stay tied to the current dispatch.
+- [ ] 2.3 Save the full failing frame through the error PNG reporter when the reserve or gathering speed bonus cannot be read. Verify each PNG matches the frame used for the attempted read even when captures reuse a handle. Verify that a disabled setting or absent screen produces no PNG and that a write failure allows farming to continue.
 
 ## 3. Verify the dispatch flow
 

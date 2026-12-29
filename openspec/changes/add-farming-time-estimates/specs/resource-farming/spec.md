@@ -29,3 +29,27 @@ The worker SHALL use the node's resource type, its current `Dự trữ` amount, 
 
 - **WHEN** the worker cannot confirm a submitted March
 - **THEN** it does not log a gathering estimate for that submission
+
+### Requirement: Save screenshots for unreadable gathering inputs
+
+The worker SHALL use the existing **Save Error PNGs** preference and per-instance run folder to save the full game frame used for a failed reserve or gathering speed bonus read.
+
+#### Scenario: The reserve cannot be read
+
+- **WHEN** the worker attempts to read `Dự trữ` on the node details screen, the amount is unreadable, and **Save Error PNGs** is enabled
+- **THEN** the worker saves that node details frame before advancing the dispatch flow
+
+#### Scenario: The gathering speed bonus cannot be read
+
+- **WHEN** the worker attempts to read the green-pickaxe percentage on `Quân Mới`, the percentage is unreadable, and **Save Error PNGs** is enabled
+- **THEN** the worker saves that troop composition frame before advancing the dispatch flow
+
+#### Scenario: A read has no screenshot to save
+
+- **WHEN** a required screen was never observed, such as when the worker starts after the node card was closed
+- **THEN** the worker does not export a PNG for the absent screen
+
+#### Scenario: Screenshot saving is disabled or unavailable
+
+- **WHEN** a reserve or bonus read fails and **Save Error PNGs** is disabled or writing the PNG fails
+- **THEN** farming and account rotation continue without an exported PNG for that read
