@@ -52,6 +52,37 @@ def reserve_blocked_by_marker(frame: np.ndarray, gather_button: tuple[int, int, 
     return False
 
 
+def locate_node_after_upward_pan(before: np.ndarray, after: np.ndarray) -> tuple[int, int] | None:
+    """Track the map patch centered by Search through one upward drag."""
+    if before.shape != after.shape:
+        return None
+    height, width = before.shape[:2]
+    cx, cy = width // 2, height // 2
+    half_width, half_height = round(width * 0.035), round(height * 0.055)
+    patch = before[cy - half_height:cy + half_height, cx - half_width:cx + half_width]
+    if not patch.size or patch.std() < 4:
+        return None
+
+    # The map's perspective changes the node's apparent size as it moves up.
+    horizontal_slack = round(width * 0.022)
+    min_shift, max_shift = round(height * 0.05), round(height * 0.34)
+    best_score = 0.72
+    best_point = None
+    for scale in (0.85, 0.90, 0.95, 1.0, 1.05):
+        template = cv2.resize(patch, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+        th, tw = template.shape
+        left = cx - horizontal_slack - tw // 2
+        right = cx + horizontal_slack + tw - tw // 2
+        top = cy - max_shift - th // 2
+        bottom = cy - min_shift + th - th // 2
+        scores = cv2.matchTemplate(after[top:bottom, left:right], template, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (mx, my) = cv2.minMaxLoc(scores)
+        if score >= best_score:
+            best_score = score
+            best_point = left + mx + tw // 2, top + my + th // 2
+    return best_point
+
+
 def _reserve_from_detections(
     detections: tuple[tuple[str, tuple[int, int, int, int], float], ...],
     gather_button: tuple[int, int, int, int],

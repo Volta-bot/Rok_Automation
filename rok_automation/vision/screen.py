@@ -197,7 +197,7 @@ _TEMPLATE_ROIS: dict[str, tuple[float, float, float, float]] = {
     "extended_view_mountains.png": (0.00, 0.45, 0.25, 0.85),
     "city_map_button.png": (0.00, 0.74, 0.16, 1.00),
     "world_city_button.png": (0.00, 0.74, 0.16, 1.00),
-    "gather_button.png": (0.45, 0.44, 0.95, 0.86),
+    "gather_button.png": (0.45, 0.25, 0.95, 0.86),
     "gather_button_alliance.png": (0.45, 0.44, 0.95, 0.86),
     "new_troops_button.png": (0.55, 0.05, 0.98, 0.70),
     "march_button.png": (0.50, 0.64, 0.98, 0.98),
@@ -423,7 +423,7 @@ class ScreenDetector:
                 raise FileNotFoundError(f"Could not read screenshot: {image_path}")
             green_route = detect_green_incoming_route(color_frame)
             resource_coordinates = ScreenDetector._read_resource_coordinates(
-                color_frame
+                color_frame, best.bounds,
             )
             evidence = best.evidence
             if green_route.detected:
@@ -818,6 +818,7 @@ class ScreenDetector:
     @staticmethod
     def _read_resource_coordinates(
         frame: Any,
+        gather_button: tuple[int, int, int, int] | None = None,
     ) -> tuple[int, int] | None:
         """Read X/Y from the resource-info panel, excluding map HUD coords."""
 
@@ -827,22 +828,23 @@ class ScreenDetector:
             round(frame_width * 0.67), round(frame_height * 0.254),
             round(frame_width * 0.098), round(frame_height * 0.042),
         )
+        coordinate_panel = (
+            round(frame_width * 0.50), round(frame_height * 0.17),
+            round(frame_width * 0.47), round(frame_height * 0.59),
+        )
+        if gather_button is not None:
+            x, y, width, height = gather_button
+            coordinate_line = (round(x + 0.18 * width), round(y - 2.56 * height),
+                               round(0.72 * width), round(0.41 * height))
+            coordinate_panel = (round(x - 0.43 * width), round(y - 2.77 * height),
+                                round(1.88 * width), round(1.40 * height))
         lines = read_text_region(frame, coordinate_line, detect_text=False)
         text = " ".join(lines).replace("Ｘ", "X").replace("Ｙ", "Y")
         match = re.fullmatch(pattern, text.strip(), flags=re.IGNORECASE)
         if match is not None:
             return int(match.group(1)), int(match.group(2))
 
-        lines = read_text_region(
-            frame,
-            (
-                round(frame_width * 0.50),
-                round(frame_height * 0.17),
-                round(frame_width * 0.47),
-                round(frame_height * 0.59),
-            ),
-            upscale=2.0,
-        )
+        lines = read_text_region(frame, coordinate_panel, upscale=2.0)
         text = " ".join(lines).replace("Ｘ", "X").replace("Ｙ", "Y")
         match = re.search(
             pattern,

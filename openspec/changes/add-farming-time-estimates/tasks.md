@@ -35,6 +35,8 @@ On MuMu #0 at 2400×1080 and 270 DPI, the standard center crop hid the City-to-W
 
 ## 5. Reopen a node when a marker covers its reserve
 
-- [x] 5.1 Detect the overlap before Gather, close the node card, zoom out once, and tap the map center. Verify reports from the four saved blocked captures and the clear reference. Test the same-coordinate path, missing or different coordinates, and the verified Search fallback.
+- [x] 5.1 Detect the overlap before Gather, close the node card, pan vertically once, and tap the shifted node tracked from the original center. Verify reports from the four saved blocked captures and the clear reference. Test the same-coordinate path, missing or different coordinates, and the verified Search fallback.
 
 All 101 focused tests passed with isolated settings. The marker check flagged all four saved blocked frames and accepted the clear reference. On live MuMu #0 at 1920×1080, the close, zoom, and reopen sequence verified the same Gold node at X:1072 Y:797 and read `525000` from `Dự trữ`. The live card was clear and the test stopped before Gather.
+
+After replacing the zoom with a vertical pan, all 103 focused tests passed with isolated settings. The updated matcher tracked the blocked node in captured before-and-after frames. A separate live close, pan, and reopen test on MuMu #0 at 1920×1080 verified the original Gold node at X:1038 Y:373 and read `525000` from its clear reserve. The live test stopped before Gather.

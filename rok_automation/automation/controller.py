@@ -93,7 +93,7 @@ from rok_automation.logic.resource_selector import (
 from rok_automation.performance import PerformanceStats, collect_performance, record_event
 from rok_automation.settings import preference_enabled
 from rok_automation.storage import write_json
-from rok_automation.vision.gathering import reserve_blocked_by_marker
+from rok_automation.vision.gathering import locate_node_after_upward_pan, reserve_blocked_by_marker
 from rok_automation.vision.resource_bar import read_resource_bar
 from rok_automation.vision.screen import (
     FARMING_SCREEN_STATES,
@@ -104,6 +104,7 @@ from rok_automation.vision.screen import (
     ScreenState,
     TemplateHit,
     load_color_frame,
+    load_gray_frame,
 )
 
 
@@ -176,7 +177,7 @@ _CONTROL_READY_TIMEOUT = 2.5
 _LEVEL_SETTLE_DELAY = 0.12
 _MAX_ACTION_ATTEMPTS = 5
 _ACTION_RETRY_DELAY = 0.20
-_NODE_ZOOM_SETTLE_DELAY = 0.40
+_NODE_PAN_SETTLE_DELAY = 0.40
 _UNCHANGED_SEARCH_FRAMES = 3
 _RESOURCE_BUTTONS = {
     Resource.GOLD: _SEARCH_TEMPLATES / "resource_gold.png",
@@ -1725,13 +1726,13 @@ class FarmingController:
                         frame = load_color_frame(screenshot)
                         if frame is not None and reserve_blocked_by_marker(frame, result.bounds):
                             reserve_recovery_attempted = True
-                            self._log("[Search] Map marker covers the reserve. Zooming out and reopening the node")
+                            self._log("[Search] Map marker covers the reserve. Panning up and reopening the node")
                             height, width = frame.shape[:2]
-                            pending_result = self._reopen_node_after_zoom(coordinates, width, height)
+                            pending_result = self._reopen_node_after_pan(coordinates, width, height)
                             if pending_result is None:
                                 require_verified_search = True
                                 recoveries += 1
-                                last_error = "Could not verify the same node after zoom"
+                                last_error = "Could not verify the same node after pan"
                                 self._log(f"[Warning] {last_error}. Resuming resource search")
                             continue
 
@@ -1783,29 +1784,40 @@ class FarmingController:
             f"last error: {last_error}"
         )
 
-    def _reopen_node_after_zoom(
+    def _reopen_node_after_pan(
         self, coordinates: tuple[int, int], width: int, height: int,
     ) -> tuple[Path, ScreenDetection] | None:
-        """Reopen the search-centered node after a single World Map pinch."""
+        """Reopen the search-centered node after a short upward map drag."""
         try:
             self.game.tap(width // 4, round(height * 0.60))
             closed = self._wait_for_dispatch_change(ScreenState.RESOURCE_FOUND)
             if closed is None or closed[1].state is not ScreenState.WORLD_MAP:
                 return None
-            self.game.zoom_out()
-            self.game.wait(_NODE_ZOOM_SETTLE_DELAY)
-            after_zoom = self.detector.detect(
-                self.game.screenshot(), read_account=False, candidate_states=FARMING_SCREEN_STATES,
+            before = load_gray_frame(closed[0])
+            if before is None:
+                return None
+            x = width // 3
+            self.game.drag((x, round(height * 0.66)), (x, round(height * 0.48)), closed[0], duration=0.55)
+            self.game.wait(_NODE_PAN_SETTLE_DELAY)
+            screenshot = self.game.screenshot()
+            after_pan = self.detector.detect(
+                screenshot, read_account=False, candidate_states=FARMING_SCREEN_STATES,
                 resource_details=frozenset(),
             )
-            if after_zoom.state is not ScreenState.WORLD_MAP:
+            if after_pan.state is not ScreenState.WORLD_MAP:
                 return None
-            self.game.tap(width // 2, height // 2)
+            after = load_gray_frame(screenshot)
+            if after is None:
+                return None
+            center = locate_node_after_upward_pan(before, after)
+            if center is None:
+                return None
+            self.game.tap(*center)
             reopened = self._wait_for_dispatch_change(
                 ScreenState.WORLD_MAP, expected_states=(ScreenState.RESOURCE_FOUND,),
                 read_found_details=True,
             )
-        except (AdbError, OSError):
+        except (AdbError, OSError, cv2.error):
             return None
         if reopened is None or reopened[1].state is not ScreenState.RESOURCE_FOUND:
             return None

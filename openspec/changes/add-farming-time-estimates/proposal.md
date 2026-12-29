@@ -8,7 +8,7 @@ The dispatch log tells players when each gathering march is sent. An estimated g
 
 - Add an off-by-default **Estimate Farming Time** checkbox to the shared preferences in Master and Single Controller. Skip estimate work when it is off.
 - Use the resource from the dispatch target and read the current `Dự trữ` amount from the Vietnamese node details.
-- If a map marker covers `Dự trữ` on a node opened by Search, close the card, zoom out once around the map center, and reopen the node. Verify the original coordinates before gathering.
+- If a map marker covers `Dự trữ` on a node opened by Search, close the card, pan the map vertically once, and reopen the shifted node. Verify the original coordinates before gathering.
 - Read the first gathering speed percentage on `Quân Mới` only after successfully reading the node reserve. Use the first bonus slot in both icon layouts.
 - Try each numeric read up to three times and stop retrying when it succeeds. Skip the estimate when all three attempts fail.
 - Reuse the screenshots already captured by the dispatch flow, including an earlier view of the same node for reserve retries when available. Process one estimate job at a time in the background for each emulator so farming can continue while OCR runs.

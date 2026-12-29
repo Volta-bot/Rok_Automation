@@ -27,6 +27,12 @@ class SearchRetryTests(unittest.TestCase):
         self.assertEqual(ocr.call_count, 2)
         self.assertGreater(ocr.call_args.args[1][2], ocr.call_args_list[0].args[1][2])
 
+    def test_resource_coordinates_follow_the_gather_button_after_panning(self):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with patch("rok_automation.vision.screen.read_text_region", return_value=("X:1038 Y:373",)) as ocr:
+            self.assertEqual(ScreenDetector._read_resource_coordinates(frame, (802, 307, 237, 98)), (1038, 373))
+        self.assertLess(ocr.call_args.args[1][1], 100)
+
     def test_barbarian_panel_opens_search_and_switches_to_gold(self):
         screenshot = Path(__file__).parent / "fixtures" / "barbarian_search.png"
         game = MagicMock(timing=TimingConfig())

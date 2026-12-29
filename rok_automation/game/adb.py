@@ -414,9 +414,6 @@ class AdbInput:
         self.wait(self.timing.click_delay)
 
     def zoom_out_city(self) -> None:
-        self.zoom_out()
-
-    def zoom_out(self) -> None:
         """Send one short two-finger pinch to the emulator touchscreen."""
         listing = _run(self.adb_path, self.serial, ["shell", "getevent", "-pl"]).decode("utf-8", "replace")
         devices = re.split(r"(?=add device \d+: )", listing)

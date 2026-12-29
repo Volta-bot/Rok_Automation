@@ -18,11 +18,27 @@ from rok_automation.game.interface import TimingConfig
 from rok_automation.logic.gathering_time import gathering_duration
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 from rok_automation.settings import SETTINGS_PATH_ENV, set_preference
-from rok_automation.vision.gathering import read_gathering_bonus, read_node_reserve, reserve_blocked_by_marker
+from rok_automation.vision.gathering import (
+    locate_node_after_upward_pan, read_gathering_bonus, read_node_reserve, reserve_blocked_by_marker,
+)
 from rok_automation.vision.screen import ScreenDetection, ScreenState, cache_captured_frame
 
 
 class TestGatheringInputReads(unittest.TestCase):
+    def test_matches_the_centered_patch_after_an_upward_pan(self):
+        before = np.random.default_rng(42).integers(0, 255, (720, 1280), dtype=np.uint8)
+        after = np.zeros_like(before)
+        after[:590, 7:] = before[130:, :-7]
+        self.assertEqual(locate_node_after_upward_pan(before, after), (647, 230))
+        self.assertIsNone(locate_node_after_upward_pan(before, before))
+        self.assertIsNone(locate_node_after_upward_pan(before, after[:, :1200]))
+
+        smaller = cv2.resize(before[320:400, 595:685], None, fx=.9, fy=.9)
+        after.fill(0)
+        y, x = 214 - smaller.shape[0] // 2, 620 - smaller.shape[1] // 2
+        after[y:y + smaller.shape[0], x:x + smaller.shape[1]] = smaller
+        self.assertEqual(locate_node_after_upward_pan(before, after), (620, 214))
+
     def test_detects_marker_icon_and_distance_badge_over_reserve(self):
         button = (802, 430, 237, 98)
         for marker_top, blocked in ((213, True), (276, True), (318, False)):
@@ -139,9 +155,13 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         self.game.click.side_effect = click
         self.detector.detect.side_effect = lambda *_, **__: ScreenDetection(current, 1.0, "test", (1, 1, 4, 4))
 
-    def test_reopen_zooms_once_and_requires_the_original_coordinates(self):
+    def test_reopen_pans_vertically_once_and_requires_the_original_coordinates(self):
         button = (802, 430, 237, 98)
         world = ScreenDetection(ScreenState.WORLD_MAP, .99, "world")
+        self.game.screenshot.return_value = self.live
+        before = np.random.default_rng(42).integers(0, 255, (720, 1280), dtype=np.uint8)
+        after = np.zeros_like(before)
+        after[:590] = before[130:]
         for reopened_coords in ((1040, 812), (1041, 812), None):
             with self.subTest(reopened_coords=reopened_coords):
                 self.game.reset_mock()
@@ -150,10 +170,10 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
                                                        resource_coordinates=reopened_coords))
                 with patch.object(self.controller, "_wait_for_dispatch_change", side_effect=(
                     (self.live, world), reopened,
-                )) as wait:
-                    result = self.controller._reopen_node_after_zoom((1040, 812), 1280, 720)
-                self.game.zoom_out.assert_called_once_with()
-                self.assertEqual(self.game.tap.call_args_list, [call(320, 432), call(640, 360)])
+                )) as wait, patch("rok_automation.automation.controller.load_gray_frame", side_effect=(before, after)):
+                    result = self.controller._reopen_node_after_pan((1040, 812), 1280, 720)
+                self.game.drag.assert_called_once_with((426, 475), (426, 346), self.live, duration=0.55)
+                self.assertEqual(self.game.tap.call_args_list, [call(320, 432), call(640, 230)])
                 self.assertTrue(wait.call_args.kwargs["read_found_details"])
                 self.assertEqual(result, reopened if reopened_coords == (1040, 812) else None)
 
@@ -171,7 +191,7 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
             self.controller, "_set_search_level", return_value=(self.live, panel),
         ), patch.object(self.controller, "_wait_for_search_result", return_value=(self.live, node)), patch(
             "rok_automation.automation.controller.reserve_blocked_by_marker", return_value=True,
-        ), patch.object(self.controller, "_reopen_node_after_zoom", return_value=(self.live, node)) as reopen, \
+        ), patch.object(self.controller, "_reopen_node_after_pan", return_value=(self.live, node)) as reopen, \
              patch.object(self.controller, "_dispatch_army", return_value=True) as dispatch, \
              patch.object(self.controller, "_remember_farmed_node"):
             self.assertTrue(self.controller._farm_one_army(1, dict.fromkeys(Resource, 8), set()))
@@ -196,7 +216,7 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
              patch.object(self.controller, "_wait_for_search_result", side_effect=(
                  (self.live, node), (self.live, verified),
              )), patch("rok_automation.automation.controller.reserve_blocked_by_marker", return_value=True), \
-             patch.object(self.controller, "_reopen_node_after_zoom", return_value=None) as reopen, \
+             patch.object(self.controller, "_reopen_node_after_pan", return_value=None) as reopen, \
              patch.object(self.controller, "_dispatch_army", return_value=True) as dispatch, \
              patch.object(self.controller, "_remember_farmed_node"):
             self.assertTrue(self.controller._farm_one_army(1, dict.fromkeys(Resource, 8), set()))
