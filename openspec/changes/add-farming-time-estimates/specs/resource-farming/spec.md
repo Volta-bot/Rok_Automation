@@ -22,7 +22,7 @@ The worker SHALL use the node's resource type, its current `Dự trữ` amount, 
 
 - **WHEN** the worker confirms a March but the current node type, reserve, or green-pickaxe bonus was unavailable, including when automation starts after the node card was closed
 - **THEN** the worker logs one warning for that march identifying the unreadable input, and the desktop Live Log displays the warning in yellow
-- **AND** the dispatch proceeds without waiting for a replacement reading
+- **AND** the dispatch proceeds when the read attempts finish
 - **AND** farming continues for the current account and the remaining accounts in the selected run
 
 #### Scenario: A march cannot be confirmed
@@ -30,24 +30,30 @@ The worker SHALL use the node's resource type, its current `Dự trữ` amount, 
 - **WHEN** the worker cannot confirm a submitted March
 - **THEN** it does not log a gathering estimate for that submission
 
-### Requirement: Save screenshots for unreadable gathering inputs
+### Requirement: Retry reads and save failure screenshots
 
-The worker SHALL use the existing **Save Error PNGs** preference and per-instance run folder to save the full game frame used for a failed reserve or gathering speed bonus read.
+The worker SHALL make up to three attempts per numeric input and stop on success. It SHALL attempt the gathering speed bonus only after reading the node reserve. After three failed attempts, it SHALL skip the estimate and, when **Save Error PNGs** is enabled, save only the full game frame used for the final failed attempt in the existing per-instance run folder.
 
 #### Scenario: The reserve cannot be read
 
-- **WHEN** the worker attempts to read `Dự trữ` on the node details screen, the amount is unreadable, and **Save Error PNGs** is enabled
-- **THEN** the worker saves that node details frame before advancing the dispatch flow
+- **WHEN** all three attempts to read `Dự trữ` on the node details screen fail
+- **THEN** the worker skips the gathering speed read for that march and proceeds with dispatch
+- **AND** if **Save Error PNGs** is enabled, it saves only the node details frame used for the third attempt before advancing the dispatch flow
 
 #### Scenario: The gathering speed bonus cannot be read
 
-- **WHEN** the worker attempts to read the green-pickaxe percentage on `Quân Mới`, the percentage is unreadable, and **Save Error PNGs** is enabled
-- **THEN** the worker saves that troop composition frame before advancing the dispatch flow
+- **WHEN** the worker reads the reserve successfully, all three attempts to read the green-pickaxe percentage on `Quân Mới` fail, and **Save Error PNGs** is enabled
+- **THEN** the worker saves only the troop composition frame used for the third attempt before advancing the dispatch flow
 
-#### Scenario: A read has no screenshot to save
+#### Scenario: A retry succeeds
 
-- **WHEN** a required screen was never observed, such as when the worker starts after the node card was closed
-- **THEN** the worker does not export a PNG for the absent screen
+- **WHEN** either numeric input is unreadable on an earlier attempt but readable on a later attempt
+- **THEN** the worker uses that value and exports no error PNG for that input
+
+#### Scenario: The node details screen was never observed
+
+- **WHEN** the worker starts the dispatch flow after the node details screen has closed and has no reserve reading for the march
+- **THEN** the worker skips the gathering speed read and exports no gathering estimate PNG
 
 #### Scenario: Screenshot saving is disabled or unavailable
 
