@@ -17,7 +17,7 @@ from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME, error_png_enabled
 from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME, cuda_ocr_enabled
 from rok_automation.logic.resource_selector import Resource
-from rok_automation.settings import SETTINGS_PATH_ENV
+from rok_automation.settings import SETTINGS_PATH_ENV, preference_enabled
 from rok_automation.storage import write_json
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.ui.farming_presets import PresetWindow, TimedSchedule
@@ -66,6 +66,34 @@ class TestMasterController(unittest.TestCase):
             signed_in_accounts_path=self.state / "signed_in_gmail_accounts.json",
             **options,
         )
+
+    def test_estimate_farming_time_preference_is_shared_and_warning_is_yellow(self):
+        def open_estimate_preference(controller):
+            controller.settings_button.invoke()
+            window = next(widget for widget in controller.root.winfo_children()
+                          if isinstance(widget, tk.Toplevel) and widget.title() == "ROKauto Settings")
+            notebook = next(widget for widget in window.winfo_children() if isinstance(widget, ttk.Notebook))
+            preferences = window.nametowidget(notebook.tabs()[0])
+            return next(widget for widget in preferences.winfo_children()
+                        if isinstance(widget, ttk.Checkbutton) and widget.cget("text") == "Estimate Farming Time")
+
+        master_option = open_estimate_preference(self.master)
+        self.assertFalse(master_option.instate(["selected"]))
+        master_option.invoke()
+        self.assertTrue(preference_enabled("estimate_farming_time"))
+
+        single_window = tk.Toplevel(self.root)
+        single_window.withdraw()
+        single = self._create_single(single_window)
+        self.addCleanup(single.on_close)
+        single_option = open_estimate_preference(single)
+        self.assertTrue(single_option.instate(["selected"]))
+        single_option.invoke()
+        self.assertFalse(open_estimate_preference(self.master).instate(["selected"]))
+        self.assertFalse(preference_enabled("estimate_farming_time"))
+
+        single.log("[Warning] Error Farm | Army 1/5 gathering time unavailable (could not read node reserve)")
+        self.assertTrue(single.txt_console.tag_ranges("warning"))
 
     def test_dashboard_combines_live_reports_and_history_independently_of_launch_selection(self):
         first = self.state / "session_summary.json"

@@ -13,13 +13,14 @@ from rok_automation.storage import write_json
 SETTINGS_PATH_ENV = "ROK_SETTINGS_PATH"
 _SETTINGS_FILENAME = "settings.json"
 _LEGACY_PRESET_FILENAME = "farming_presets.json"
-_LEGACY_PREFERENCES = {
+_PREFERENCES = {
     "restart_rok": ("restart_rok_disabled.flag", True),
     "error_png": ("error_png.flag", False),
     "save_logs": ("save_logs.flag", False),
     "auto_heal": ("auto_heal.flag", False),
     "cuda_ocr": ("cuda_ocr.flag", False),
     "link_with_emulator": ("link_with_emulator.flag", False),
+    "estimate_farming_time": (None, False),
 }
 
 
@@ -59,8 +60,8 @@ def read_settings_document(path: Path) -> dict:
 def _read_preferences(path: Path, document: dict) -> dict:
     if "preferences" not in document:
         return {
-            name: not default if path.with_name(filename).is_file() else default
-            for name, (filename, default) in _LEGACY_PREFERENCES.items()
+            name: not default if filename is not None and path.with_name(filename).is_file() else default
+            for name, (filename, default) in _PREFERENCES.items()
         }
     preferences = document["preferences"]
     if not isinstance(preferences, dict):
@@ -69,7 +70,7 @@ def _read_preferences(path: Path, document: dict) -> dict:
 
 
 def preference_enabled(name: str) -> bool:
-    _, default = _LEGACY_PREFERENCES[name]
+    _, default = _PREFERENCES[name]
     path = settings_path()
     try:
         value = _read_preferences(path, read_settings_document(path)).get(name, default)

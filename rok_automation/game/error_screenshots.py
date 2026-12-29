@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from itertools import count
 from pathlib import Path
+from threading import Lock
 from typing import TextIO
 
 import cv2
@@ -38,6 +39,7 @@ _ERROR_PNG_KINDS = frozenset({
     "daily rewards", "vip rewards", "campaign rewards", "reward exit",
     "city res", "city zoom", "forge", "vip shop", "alliance help", "event pumpkin",
     "troop heal", "troop healing screen", "troop heal unverified", "unknown screen restart",
+    "gathering reserve", "gathering speed bonus",
 })
 
 
@@ -119,6 +121,7 @@ class _ErrorRun:
         self.started_at = started_at or datetime.now()
         self._shared_folder = shared_folder
         self._folders: dict[str, Path] = {}
+        self._write_lock = Lock()
 
     def folder_for(self, instance: str) -> Path:
         folder = self._folders.get(instance)
@@ -142,19 +145,20 @@ class _ErrorRun:
             return folder
 
     def write_png(self, instance: str, stem: str, png: bytes) -> Path:
-        first_write = instance not in self._folders
-        folder = self.folder_for(instance)
-        try:
-            return _write_unique(folder, stem, png)
-        except OSError:
-            if first_write and folder != self._shared_folder:
-                try:
-                    folder.rmdir()
-                except OSError:
-                    pass
-                else:
-                    del self._folders[instance]
-            raise
+        with self._write_lock:
+            first_write = instance not in self._folders
+            folder = self.folder_for(instance)
+            try:
+                return _write_unique(folder, stem, png)
+            except OSError:
+                if first_write and folder != self._shared_folder:
+                    try:
+                        folder.rmdir()
+                    except OSError:
+                        pass
+                    else:
+                        del self._folders[instance]
+                raise
 
 
 @contextmanager
@@ -232,19 +236,19 @@ class ErrorScreenshots:
 
     def save(
         self, kind: str, screenshot: Path | None = None, *, reason: str | None = None,
-        log_prefix: str = "[Error]",
+        log_prefix: str = "[Error]", frame: np.ndarray | None = None,
     ) -> Path | None:
         if self.instance is None or kind not in _ERROR_PNG_KINDS or not error_png_enabled():
             return None
-        frame = None
-        for source in (screenshot, getattr(self.game, "screenshot_path", None)):
-            if isinstance(source, (Path, str)):
-                try:
-                    frame = load_color_frame(source)
-                except (OSError, ValueError, cv2.error):
-                    continue
-                if frame is not None:
-                    break
+        if frame is None:
+            for source in (screenshot, getattr(self.game, "screenshot_path", None)):
+                if isinstance(source, (Path, str)):
+                    try:
+                        frame = load_color_frame(source)
+                    except (OSError, ValueError, cv2.error):
+                        continue
+                    if frame is not None:
+                        break
         has_frame = frame is not None
         try:
             if not has_frame:

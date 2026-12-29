@@ -44,7 +44,7 @@ from rok_automation.automation.session_summary import (
     gui_summary_path,
 )
 from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
-from rok_automation.settings import SETTINGS_PATH_ENV, settings_path
+from rok_automation.settings import SETTINGS_PATH_ENV, preference_enabled, set_preference, settings_path
 from rok_automation.game.adb import connect_instance_adb
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, WORKER_READY, split_log
@@ -111,6 +111,7 @@ FORGE_MATERIALS = ("Leather", "Iron", "Wood", "Bone")
 RESOURCE_OVERRIDE_CHOICES = tuple(resource.value for resource in Resource)
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
 ERROR_PNG_LABEL = "Save Error PNGs"
+ESTIMATE_FARMING_TIME_LABEL = "Estimate Farming Time"
 SAVE_LOGS_LABEL = "Save Logs"
 LINK_WITH_EMULATOR_LABEL = "Link with emulator"
 CORE_FARMING_OPTIONS = (
@@ -282,6 +283,7 @@ def build_settings_button(
         heal_option = tk.BooleanVar(window, value=auto_heal_enabled())
         save_logs_option = tk.BooleanVar(window, value=save_logs_enabled())
         link_option = tk.BooleanVar(window, value=link_with_emulator_enabled())
+        estimate_option = tk.BooleanVar(window, value=preference_enabled("estimate_farming_time"))
         portable = getattr(sys, "frozen", False)
         error_png_option.set(error_png_enabled())
         cuda_option.set(not portable and cuda_ocr_enabled())
@@ -314,6 +316,13 @@ def build_settings_button(
                 link_option.set(link_with_emulator_enabled())
                 messagebox.showerror(LINK_WITH_EMULATOR_LABEL, str(exc), parent=window)
 
+        def save_estimate_option() -> None:
+            try:
+                set_preference("estimate_farming_time", bool(estimate_option.get()))
+            except OSError as exc:
+                estimate_option.set(preference_enabled("estimate_farming_time"))
+                messagebox.showerror(ESTIMATE_FARMING_TIME_LABEL, str(exc), parent=window)
+
         ttk.Checkbutton(
             preferences, text="Restart game on unrecognized screens", variable=restart_option,
             command=save_restart_option, style="Settings.TCheckbutton",
@@ -322,6 +331,10 @@ def build_settings_button(
             preferences, text="Resume farming on the same character after the game reloads.",
             style="Settings.Description.TLabel",
         ).pack(anchor="w", padx=(22, 0), pady=(3, 15))
+        ttk.Checkbutton(
+            preferences, text=ESTIMATE_FARMING_TIME_LABEL, variable=estimate_option,
+            command=save_estimate_option, style="Settings.TCheckbutton",
+        ).pack(anchor="w")
         ttk.Checkbutton(
             preferences, text=ERROR_PNG_LABEL, variable=error_png_option,
             command=on_error_png_toggled, style="Settings.TCheckbutton",
@@ -370,6 +383,7 @@ def build_settings_button(
             heal_option.set(auto_heal_enabled())
             save_logs_option.set(save_logs_enabled())
             link_option.set(link_with_emulator_enabled())
+            estimate_option.set(preference_enabled("estimate_farming_time"))
             error_png_option.set(error_png_enabled())
             cuda_option.set(not portable and cuda_ocr_enabled())
             loading_controls.refresh()
@@ -1606,7 +1620,9 @@ class ROKAutomationApp:
         # Automatic tag detection if not explicitly given
         if not tag:
             lower = message.lower()
-            if any(k in lower for k in ("error", "failed", "exception", "traceback")):
+            if lower.startswith("[warning]"):
+                tag = "warning"
+            elif any(k in lower for k in ("error", "failed", "exception", "traceback")):
                 tag = "error"
             elif any(k in lower for k in ("connected", "success", "completed", "saved")):
                 tag = "success"

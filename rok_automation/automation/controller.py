@@ -6,8 +6,10 @@ import os
 import random
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -17,6 +19,7 @@ from rok_automation.automation.alliance_help import run_alliance_help
 from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT, MIN_SCREEN_SCANS, screen_scan_attempts
 from rok_automation.automation.context import FarmContext
 from rok_automation.automation.farming_history import GatheringDispatch, farming_history_path, record_dispatch
+from rok_automation.automation.gathering_estimate import GatheringScreen, log_gathering_estimate
 from rok_automation.automation.account_switcher import (
     AccountSwitcher,
     AccountTraversal,
@@ -87,6 +90,7 @@ from rok_automation.logic.resource_selector import (
     search_plan,
 )
 from rok_automation.performance import PerformanceStats, collect_performance, record_event
+from rok_automation.settings import preference_enabled
 from rok_automation.storage import write_json
 from rok_automation.vision.resource_bar import read_resource_bar
 from rok_automation.vision.screen import (
@@ -245,6 +249,8 @@ class FarmingController:
         self.max_armies = max_armies
         self.rng = rng or random.Random()
         self.log = log
+        self._log_lock = Lock()
+        self._estimate_executor: ThreadPoolExecutor | None = None
         self.daily_rewards = daily_rewards
         self.alliance_resource = alliance_resource
         self.farm_resources = farm_resources
@@ -303,6 +309,9 @@ class FarmingController:
                 report_failure(self.game, "progress", reason=str(exc), log=self._log)
             raise
         finally:
+            if self._estimate_executor is not None:
+                self._estimate_executor.shutdown()
+                self._estimate_executor = None
             self._reported_exception = None
 
     def _run_session(self) -> FarmContext:
@@ -2101,6 +2110,9 @@ class FarmingController:
         expected_next: tuple[ScreenState, ...] = (ScreenState.RESOURCE_FOUND,)
         pending_frame: tuple[Path, ScreenDetection] | None = None
         menu_backs = 0
+        estimate_enabled = preference_enabled("estimate_farming_time")
+        node_screen: GatheringScreen | None = None
+        troop_screen: GatheringScreen | None = None
 
         for _scan in screen_scan_attempts(deadline, clock=time.monotonic):
             if pending_frame is not None:
@@ -2177,8 +2189,11 @@ class FarmingController:
                         f"{target.resource.value} Lv{target.level} "
                         f"(+{node_yield:,} resources); node coordinates: {location}"
                     )
+                    if estimate_enabled:
+                        self._queue_gathering_estimate(army_number, node_screen, troop_screen, confirmed=True)
                     return True
                 if not marched:
+                    node_screen = None
                     if fallback_since is None:
                         fallback_since = time.monotonic()
                     elif time.monotonic() - fallback_since >= self._budget(
@@ -2217,6 +2232,10 @@ class FarmingController:
                 )
             if state is ScreenState.TROOP_COMPOSITION and not marched:
                 self._transition(FarmState.VERIFY_GATHERING)
+                if estimate_enabled and node_screen is not None:
+                    troop_screen = self._snapshot_gathering_screen(screenshot, detection.bounds)
+            elif estimate_enabled and state is ScreenState.RESOURCE_FOUND:
+                node_screen = self._snapshot_gathering_screen(screenshot, detection.bounds)
             if clicks[state] > 1:
                 self._log(f"[Troops] Retrying {template_name} (attempt {clicks[state]})")
             self.game.click(detection.bounds, screenshot)
@@ -2230,6 +2249,8 @@ class FarmingController:
             )
 
         if marched:
+            if estimate_enabled:
+                self._queue_gathering_estimate(army_number, node_screen, troop_screen, confirmed=False)
             raise UnconfirmedMarchError(
                 "March was submitted but could not be confirmed; stopping with "
                 "account progress preserved instead of dispatching again"
@@ -2237,6 +2258,41 @@ class FarmingController:
         raise FarmingError(
             f"Timed out sending troops to {target.resource.value} "
             f"Lv{target.level}; last detected screen was {last_state.value}"
+        )
+
+    @staticmethod
+    def _snapshot_gathering_screen(
+        screenshot: Path, bounds: tuple[int, int, int, int],
+    ) -> GatheringScreen | None:
+        try:
+            frame = load_color_frame(screenshot)
+        except (OSError, ValueError, cv2.error):
+            return None
+        return GatheringScreen(frame.copy(), bounds) if frame is not None else None
+
+    def _queue_gathering_estimate(
+        self,
+        army_number: int,
+        node_screen: GatheringScreen | None,
+        troop_screen: GatheringScreen | None,
+        *,
+        confirmed: bool,
+    ) -> None:
+        errors = ErrorScreenshots(self.game, self._log)
+        if self._character_errors is not None:
+            errors.account = self._character_errors.account
+            errors.position = self._character_errors.position
+            errors.gmail = self._character_errors.gmail
+        if self.context.account_name not in (None, _CURRENT_ACCOUNT_NAME):
+            errors.identify(account=account_name_without_guild(self.context.account_name))
+        account = errors.account
+        if errors.position.isdecimal():
+            account = f"{account} (position {errors.position})"
+        if self._estimate_executor is None:
+            self._estimate_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gathering-estimate")
+        self._estimate_executor.submit(
+            log_gathering_estimate, account, army_number, node_screen, troop_screen,
+            confirmed=confirmed, errors=errors, log=self._log,
         )
 
     def _wait_for_dispatch_change(
@@ -2627,4 +2683,5 @@ class FarmingController:
         self._log(separator)
 
     def _log(self, message: str, tag: str = "Farm") -> None:
-        self.log(format_log(message, tag))
+        with self._log_lock:
+            self.log(format_log(message, tag))
