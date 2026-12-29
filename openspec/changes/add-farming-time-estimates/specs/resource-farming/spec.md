@@ -22,7 +22,6 @@ The worker SHALL use the node's resource type, its current `Dự trữ` amount, 
 
 - **WHEN** the worker confirms a March but the current node type, reserve, or green-pickaxe bonus was unavailable, including when automation starts after the node card was closed
 - **THEN** the worker logs one warning for that march identifying the unreadable input, and the desktop Live Log displays the warning in yellow
-- **AND** the dispatch proceeds when the read attempts finish
 - **AND** farming continues for the current account and the remaining accounts in the selected run
 
 #### Scenario: A march cannot be confirmed
@@ -37,13 +36,13 @@ The worker SHALL make up to three attempts per numeric input and stop on success
 #### Scenario: The reserve cannot be read
 
 - **WHEN** all three attempts to read `Dự trữ` on the node details screen fail
-- **THEN** the worker skips the gathering speed read for that march and proceeds with dispatch
-- **AND** if **Save Error PNGs** is enabled, it saves only the node details frame used for the third attempt before advancing the dispatch flow
+- **THEN** the worker skips the gathering speed read for that march
+- **AND** if **Save Error PNGs** is enabled, it saves only the node details frame used for the third attempt
 
 #### Scenario: The gathering speed bonus cannot be read
 
 - **WHEN** the worker reads the reserve successfully, all three attempts to read the green-pickaxe percentage on `Quân Mới` fail, and **Save Error PNGs** is enabled
-- **THEN** the worker saves only the troop composition frame used for the third attempt before advancing the dispatch flow
+- **THEN** the worker saves only the troop composition frame used for the third attempt
 
 #### Scenario: A retry succeeds
 
@@ -59,3 +58,23 @@ The worker SHALL make up to three attempts per numeric input and stop on success
 
 - **WHEN** a reserve or bonus read fails and **Save Error PNGs** is disabled or writing the PNG fails
 - **THEN** farming and account rotation continue without an exported PNG for that read
+
+### Requirement: Process gathering estimates in the background
+
+Each emulator SHALL process gathering estimates one at a time in the background using the frames already captured during dispatch. The dispatch flow SHALL preserve those frames for estimate processing and continue normally while the estimate is pending.
+
+#### Scenario: An estimate finishes after farming has moved on
+
+- **WHEN** a march is confirmed and the estimate is still being processed as farming advances to another march or account
+- **THEN** farming continues without waiting for the estimate
+- **AND** the estimate or warning identifies the original account and march when it is logged
+
+#### Scenario: A newer capture replaces the live screenshot
+
+- **WHEN** farming captures another screen before background processing finishes
+- **THEN** the estimate and any error PNG use the original frame from the affected dispatch
+
+#### Scenario: The run finishes with pending estimates
+
+- **WHEN** the run completes normally while confirmed marches still have pending estimates
+- **THEN** the worker finishes their estimate jobs and logs the result or warning for each march before exiting

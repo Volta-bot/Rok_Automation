@@ -9,7 +9,8 @@ The dispatch log tells players when each gathering march is sent. An estimated g
 - Read the resource type and current `Dự trữ` amount from the Vietnamese world-map node details.
 - Read the departing troop's gathering speed bonus beside the green pickaxe on `Quân Mới` only after successfully reading the node reserve.
 - Try each numeric read up to three times and stop retrying when it succeeds. Skip the estimate when all three attempts fail.
-- Add the observed reserve, bonus, and estimated gathering duration to each confirmed normal march's dispatch log when the estimate can be calculated.
+- Reuse the screenshots already captured by the dispatch flow. Process one estimate job at a time in the background for each emulator so farming can continue while OCR runs.
+- Log the observed reserve, bonus, and estimated gathering duration for each confirmed normal march when the estimate is ready. Identify the account and march in the entry.
 - Show a yellow warning in the desktop Live Log when an estimate is unavailable, then continue farming and processing the remaining accounts.
 - When **Save Error PNGs** is enabled, save only the full screen used for the final failed reserve or gathering-speed read.
 
