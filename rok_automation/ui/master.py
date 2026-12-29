@@ -36,6 +36,7 @@ from rok_automation.ui.app import (
 )
 from rok_automation.ui.branding import add_window_brand
 from rok_automation.ui.preset_controls import FarmingPresetControls
+from rok_automation.ui.farming_restart import FarmingRestartRun
 from rok_automation.ui.resource_dashboard import ResourceDashboard
 from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.rounded import round_corners
@@ -67,6 +68,7 @@ class MasterController:
         self.pending: set[int] = set()
         self._pair_workers: dict[int, tuple[Popen[str], float]] | None = None
         self._launch_failed = False
+        self._farming_restart_launch: FarmingRestartRun | None = None
         self.events = queue.SimpleQueue()
         self.refreshing = False
         self.closed = False
@@ -322,13 +324,20 @@ class MasterController:
         self._launch_failed = False
         self.preset_controls.load_automatically()
         options = self.preset_controls.capture()
+        self._farming_restart_launch = FarmingRestartRun() if options["opt_farm"] else None
         for instance in selected:
             try:
                 self._open_controller(instance, options)
             except Exception as exc:
                 self._mark_launch_failed()
                 self._show_status(instance.index, f"Could not start Single Controller: {exc}", error=True)
+        self._finish_farming_restart_launch()
         self._update_controls()
+
+    def _finish_farming_restart_launch(self) -> None:
+        if not self.pending and self._farming_restart_launch is not None:
+            launch, self._farming_restart_launch = self._farming_restart_launch, None
+            launch.finish_launch()
 
     def _mark_launch_failed(self) -> None:
         self._pair_workers = None
@@ -390,6 +399,7 @@ class MasterController:
         if controller is None:
             self.pending.discard(index)
             self._mark_launch_failed()
+            self._finish_farming_restart_launch()
             self._update_controls()
             return
         with error_screenshot_run(started_at):
@@ -398,7 +408,7 @@ class MasterController:
                     controller.emulator_status_badge.config(text="Startup failed", fg=Colors.LOG_ERROR)
                     raise RuntimeError(error or "Could not connect to MuMu.")
                 controller.show_connected(serial)
-                controller.start_automation(from_master=True)
+                controller.start_automation(from_master=True, restart_run=self._farming_restart_launch)
                 process = controller._current_process
                 if not controller._is_running or process is None:
                     self._mark_launch_failed()
@@ -416,6 +426,7 @@ class MasterController:
                     controller._release_instance_lock()
                 controller.root.deiconify()
                 self.pending.remove(index)
+                self._finish_farming_restart_launch()
                 self._update_controls()
 
     def _check_pair_startup(self) -> None:

@@ -13,8 +13,15 @@ _HOURLY_RATES = {
 }
 
 
+def gathering_seconds(resource: Resource, reserve: int, bonus: Decimal) -> int:
+    return round(3600 * reserve / (_HOURLY_RATES[resource] * (1 + bonus / 100)))
+
+
 def gathering_duration(resource: Resource, reserve: int, bonus: Decimal) -> str:
-    seconds = round(3600 * reserve / (_HOURLY_RATES[resource] * (1 + bonus / 100)))
+    return format_duration(gathering_seconds(resource, reserve, bonus))
+
+
+def format_duration(seconds: int) -> str:
     hours, remainder = divmod(seconds, 3600)
     minutes, seconds = divmod(remainder, 60)
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"

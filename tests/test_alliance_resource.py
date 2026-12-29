@@ -618,6 +618,7 @@ class AllianceWorkflowTests(unittest.TestCase):
                     detector.detect.return_value = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=armies_out)
                     self.assertEqual(controller.farm_current_alliance_node(), 1)
                     send.assert_called_once_with('current account', armies_out)
+            self.assertEqual(controller._regular_dispatches, [])
             send.reset_mock()
             detector.detect.return_value = ScreenDetection(ScreenState.WORLD_MAP, 1, 'map', armies_out=5)
             self.assertEqual(controller.farm_current_alliance_node(), 0)

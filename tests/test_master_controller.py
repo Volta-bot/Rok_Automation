@@ -5,7 +5,7 @@ import tempfile
 import time
 import tkinter as tk
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tkinter import ttk
 from types import SimpleNamespace
@@ -17,7 +17,10 @@ from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.error_screenshots import ERROR_PNG_FLAG_FILENAME, error_png_enabled
 from rok_automation.game.flags import EVENT_PUMPKIN_FLAG_FILENAME, cuda_ocr_enabled
 from rok_automation.logic.resource_selector import Resource
-from rok_automation.settings import SETTINGS_PATH_ENV, preference_enabled
+from rok_automation.settings import (
+    SETTINGS_PATH_ENV, farming_restart_threshold, preference_enabled, set_farming_restart_threshold,
+    set_preference,
+)
 from rok_automation.storage import write_json
 from rok_automation.ui.app import ROKAutomationApp
 from rok_automation.ui.farming_presets import PresetWindow, TimedSchedule
@@ -94,6 +97,70 @@ class TestMasterController(unittest.TestCase):
 
         single.log("[Warning] Error Farm | Army 1/5 gathering time unavailable (could not read node reserve)")
         self.assertTrue(single.txt_console.tag_ranges("warning"))
+
+    def test_restart_threshold_is_shared_validated_and_defaults_to_ninety(self):
+        def open_threshold(controller):
+            controller.settings_button.invoke()
+            window = next(widget for widget in controller.root.winfo_children()
+                          if isinstance(widget, tk.Toplevel) and widget.title() == "ROKauto Settings")
+            notebook = next(widget for widget in window.winfo_children() if isinstance(widget, ttk.Notebook))
+            preferences = window.nametowidget(notebook.tabs()[0])
+            row = next(widget for widget in preferences.winfo_children() if isinstance(widget, ttk.Frame))
+            return tuple(widget for widget in row.winfo_children() if isinstance(widget, (ttk.Entry, ttk.Button)))
+
+        entry, save = open_threshold(self.master)
+        self.assertEqual(entry.get(), "90")
+        entry.delete(0, tk.END)
+        entry.insert(0, "75")
+        save.invoke()
+
+        single = self._create_single(tk.Toplevel(self.root), bound_instance=self.instances[0])
+        self.addCleanup(single.on_close)
+        entry, save = open_threshold(single)
+        self.assertEqual(entry.get(), "75")
+        with patch("rok_automation.ui.app.messagebox.showerror") as error:
+            for invalid in ("100", "-1", "50.5", "abc"):
+                entry.delete(0, tk.END)
+                entry.insert(0, invalid)
+                save.invoke()
+                self.assertEqual(entry.get(), "75")
+            self.assertEqual(error.call_count, 4)
+        self.assertEqual(farming_restart_threshold(), 75)
+
+    def _write_return_report(self, controller, offsets, *, run_id=None, prior_targets=0):
+        dispatched = datetime(2026, 12, 29, 9, tzinfo=UTC)
+        targets = [{"resource": "Gold", "level": 8}] * (prior_targets + len(offsets))
+        write_json(controller.session_summary_path, {
+            "status": "complete", "run_id": run_id or controller._dashboard_run_id,
+            "run_start_target_count": prior_targets, "targets": targets,
+            "gathering_returns": {
+                "enabled": True, "finalized": True,
+                "dispatches": [{
+                    "dispatched_at": dispatched.isoformat(),
+                    "expected_return_at": (dispatched + timedelta(minutes=offset)).isoformat()
+                    if offset is not None else None,
+                } for offset in offsets],
+            },
+        })
+        return dispatched
+
+    def test_standalone_restart_result_uses_the_launch_threshold_and_ignores_old_targets(self):
+        single = self._create_single(tk.Toplevel(self.root), bound_instance=self.instances[0])
+        self.addCleanup(single.on_close)
+        write_json(single.session_summary_path, {"targets": [{"resource": "Gold", "level": 8}], "status": "running"})
+        set_preference("estimate_farming_time", True)
+        set_farming_restart_threshold(50)
+        with patch.object(single, "_spawn_process", return_value=MagicMock()), patch.object(single, "_run_subprocess_worker"):
+            single.start_automation(scope="rok")
+        set_farming_restart_threshold(0)
+        started = self._write_return_report(single, (120, 140, None), prior_targets=1)
+        single._current_process = None
+        single._output_queue.put(None)
+        single._drain_output_queue()
+        line = single.txt_console.get("1.0", tk.END)
+        expected = (started + timedelta(minutes=140)).astimezone()
+        self.assertIn(f"Recommended next farming start at {expected:%Y-%m-%d %H:%M:%S %Z}", line)
+        self.assertIn("2 of 3 regular dispatch estimates succeeded (50% threshold)", line)
 
     def test_dashboard_combines_live_reports_and_history_independently_of_launch_selection(self):
         first = self.state / "session_summary.json"
@@ -330,6 +397,53 @@ class TestMasterController(unittest.TestCase):
         self.assertEqual(self.root.state(), "normal")
         self.assertIn("stopped during startup", master.rows[1].status.cget("text"))
         self.assertTrue(master.start_button.instate(["!disabled"]))
+
+    def test_master_restart_result_waits_for_both_reports_after_master_closes(self):
+        set_preference("estimate_farming_time", True)
+        set_farming_restart_threshold(60)
+        self._start_pair()
+        first, second = (self.master.controllers[index] for index in (0, 1))
+        for controller in (first, second):
+            controller._output_queue.put(WORKER_READY)
+        self._wait_until(lambda: self.master.closed)
+
+        started = self._write_return_report(first, (220, None, 80))
+        first._current_process = None
+        first._output_queue.put(None)
+        first._drain_output_queue()
+        self.assertNotIn("Recommended next farming start", first.txt_console.get("1.0", tk.END))
+        self._write_return_report(first, (1, 2, 3, 4), run_id="unrelated")
+        set_farming_restart_threshold(0)
+        self._write_return_report(second, (175, 100))
+        second._current_process = None
+        second._output_queue.put(None)
+        second._drain_output_queue()
+        expected = (started + timedelta(minutes=220)).astimezone()
+        for controller in (first, second):
+            line = controller.txt_console.get("1.0", tk.END)
+            self.assertEqual(line.count(f"Recommended next farming start at {expected:%Y-%m-%d %H:%M:%S %Z}"), 1)
+            self.assertIn("4 of 5 regular dispatch estimates succeeded (60% threshold)", line)
+
+    def test_master_restart_result_distinguishes_startup_failure_from_missing_report(self):
+        set_preference("estimate_farming_time", True)
+        for started in (False, True):
+            with self.subTest(started=started):
+                self._start_pair()
+                first, second = (self.master.controllers[index] for index in (0, 1))
+                self._write_return_report(first, (120,))
+                self._write_return_report(second, (1,), run_id="unrelated")
+                if started:
+                    second._output_queue.put(WORKER_READY)
+                for controller in (second, first):
+                    controller._current_process = None
+                    controller._output_queue.put(None)
+                    controller._drain_output_queue()
+                line = first.txt_console.get("1.0", tk.END)
+                if started:
+                    self.assertIn("Missing final dispatch count for MuMu Player instance 1", line)
+                else:
+                    self.assertIn("1 of 1 regular dispatch estimates succeeded (90% threshold)", line)
+                self.master._check_pair_startup()
 
     def test_preset_library_is_shared_with_single_controller(self):
         window = tk.Toplevel(self.root)

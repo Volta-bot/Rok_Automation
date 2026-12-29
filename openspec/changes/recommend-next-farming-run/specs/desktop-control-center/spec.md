@@ -4,7 +4,7 @@
 
 ### Requirement: Configure the farming restart threshold
 
-The Master and Single Controllers SHALL expose a **Farming Restart Threshold (%)** beside **Estimate Farming Time** under **Settings → Preferences**. The controllers SHALL share the saved setting, accept whole percentages from 0 to 99, and default to 80% when the setting is missing.
+The Master and Single Controllers SHALL expose a **Farming Restart Threshold (%)** beside **Estimate Farming Time** under **Settings → Preferences**. The controllers SHALL share the saved setting, accept whole percentages from 0 to 99, and default to 90% when the setting is missing.
 
 #### Scenario: The user saves the threshold in either controller
 

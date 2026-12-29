@@ -7,7 +7,7 @@ A farming run takes about 30–40 minutes, and individual troops can spend two t
 ## What Changes
 
 - Read the one-way march timer beneath the **HÀNH QUÂN** label on the final **Quân Mới** screen. Combine two legs of travel with the existing farming-duration estimate and the dispatch timestamp for each confirmed regular march.
-- Add a shared percentage setting under **Settings → Preferences** alongside **Estimate Farming Time**.
+- Add a shared percentage setting under **Settings → Preferences** alongside **Estimate Farming Time**, with a 90% default.
 - Report the earliest time when strictly more than that percentage of confirmed regular troops are expected to be back across the accounts and emulator instances in the run. Keep unreadable estimates in the dispatch count, exclude alliance marches, and report estimate coverage if a time cannot be calculated.
 
 ## Capabilities

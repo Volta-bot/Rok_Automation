@@ -11,6 +11,8 @@ from rok_automation.runtime import base_state_dir
 from rok_automation.storage import write_json
 
 SETTINGS_PATH_ENV = "ROK_SETTINGS_PATH"
+DEFAULT_FARMING_RESTART_THRESHOLD = 90
+_FARMING_RESTART_THRESHOLD = "farming_restart_threshold"
 _SETTINGS_FILENAME = "settings.json"
 _LEGACY_PRESET_FILENAME = "farming_presets.json"
 _PREFERENCES = {
@@ -77,6 +79,25 @@ def preference_enabled(name: str) -> bool:
     except (OSError, ValueError):
         return default
     return value if isinstance(value, bool) else default
+
+
+def farming_restart_threshold() -> int:
+    path = settings_path()
+    try:
+        value = _read_preferences(path, read_settings_document(path)).get(_FARMING_RESTART_THRESHOLD)
+    except (OSError, ValueError):
+        return DEFAULT_FARMING_RESTART_THRESHOLD
+    return value if type(value) is int and 0 <= value <= 99 else DEFAULT_FARMING_RESTART_THRESHOLD
+
+
+def set_farming_restart_threshold(value: int) -> None:
+    if type(value) is not int or not 0 <= value <= 99:
+        raise ValueError("Enter a whole percentage from 0 to 99.")
+    try:
+        with edit_settings(settings_path()) as document:
+            document["preferences"][_FARMING_RESTART_THRESHOLD] = value
+    except ValueError as exc:
+        raise OSError(str(exc)) from exc
 
 
 @contextmanager

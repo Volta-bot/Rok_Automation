@@ -44,7 +44,10 @@ from rok_automation.automation.session_summary import (
     gui_summary_path,
 )
 from rok_automation.runtime import CUDA_OCR_ENV, data_root, instance_state_dir, worker_command
-from rok_automation.settings import SETTINGS_PATH_ENV, preference_enabled, set_preference, settings_path
+from rok_automation.settings import (
+    SETTINGS_PATH_ENV, farming_restart_threshold, preference_enabled, set_farming_restart_threshold,
+    set_preference, settings_path,
+)
 from rok_automation.game.adb import connect_instance_adb
 from rok_automation.game.display import enable_dpi_awareness
 from rok_automation.game.console import TAG_COLORS, WORKER_READY, split_log
@@ -94,6 +97,7 @@ from rok_automation.logic.resource_selector import (
 )
 from rok_automation.ui.branding import add_window_brand
 from rok_automation.ui.farming_presets import FarmingPresetStore
+from rok_automation.ui.farming_restart import FarmingRestartRun
 from rok_automation.ui.help_topics import HELP_TOPICS
 from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.preset_controls import FarmingPresetControls, PresetLoadingControls
@@ -112,6 +116,7 @@ RESOURCE_OVERRIDE_CHOICES = tuple(resource.value for resource in Resource)
 _VIP_SHOP_LABEL = "Buy VIP Material Chests"
 ERROR_PNG_LABEL = "Save Error PNGs"
 ESTIMATE_FARMING_TIME_LABEL = "Estimate Farming Time"
+FARMING_RESTART_THRESHOLD_LABEL = "Farming Restart Threshold (%)"
 SAVE_LOGS_LABEL = "Save Logs"
 LINK_WITH_EMULATOR_LABEL = "Link with emulator"
 CORE_FARMING_OPTIONS = (
@@ -284,6 +289,7 @@ def build_settings_button(
         save_logs_option = tk.BooleanVar(window, value=save_logs_enabled())
         link_option = tk.BooleanVar(window, value=link_with_emulator_enabled())
         estimate_option = tk.BooleanVar(window, value=preference_enabled("estimate_farming_time"))
+        restart_threshold = tk.StringVar(window, value=str(farming_restart_threshold()))
         portable = getattr(sys, "frozen", False)
         error_png_option.set(error_png_enabled())
         cuda_option.set(not portable and cuda_ocr_enabled())
@@ -323,6 +329,16 @@ def build_settings_button(
                 estimate_option.set(preference_enabled("estimate_farming_time"))
                 messagebox.showerror(ESTIMATE_FARMING_TIME_LABEL, str(exc), parent=window)
 
+        def save_restart_threshold() -> None:
+            raw_value = restart_threshold.get().strip()
+            try:
+                if not re.fullmatch(r"[0-9]{1,2}", raw_value):
+                    raise ValueError("Enter a whole percentage from 0 to 99.")
+                set_farming_restart_threshold(int(raw_value))
+            except (ValueError, OSError) as exc:
+                messagebox.showerror(FARMING_RESTART_THRESHOLD_LABEL, str(exc), parent=window)
+            restart_threshold.set(str(farming_restart_threshold()))
+
         ttk.Checkbutton(
             preferences, text="Restart game on unrecognized screens", variable=restart_option,
             command=save_restart_option, style="Settings.TCheckbutton",
@@ -335,6 +351,17 @@ def build_settings_button(
             preferences, text=ESTIMATE_FARMING_TIME_LABEL, variable=estimate_option,
             command=save_estimate_option, style="Settings.TCheckbutton",
         ).pack(anchor="w")
+        threshold_row = ttk.Frame(preferences, style="Card.TFrame")
+        threshold_row.pack(anchor="w", padx=(22, 0), pady=(3, 10))
+        ttk.Label(threshold_row, text=FARMING_RESTART_THRESHOLD_LABEL, style="Settings.Description.TLabel").pack(
+            side=tk.LEFT, padx=(0, 8),
+        )
+        threshold_entry = ttk.Entry(threshold_row, width=4, textvariable=restart_threshold)
+        threshold_entry.pack(side=tk.LEFT)
+        threshold_entry.bind("<Return>", lambda _event: save_restart_threshold())
+        ttk.Button(threshold_row, text="Save", command=save_restart_threshold, style="Settings.TButton").pack(
+            side=tk.LEFT, padx=(8, 0),
+        )
         ttk.Checkbutton(
             preferences, text=ERROR_PNG_LABEL, variable=error_png_option,
             command=on_error_png_toggled, style="Settings.TCheckbutton",
@@ -384,6 +411,7 @@ def build_settings_button(
             save_logs_option.set(save_logs_enabled())
             link_option.set(link_with_emulator_enabled())
             estimate_option.set(preference_enabled("estimate_farming_time"))
+            restart_threshold.set(str(farming_restart_threshold()))
             error_png_option.set(error_png_enabled())
             cuda_option.set(not portable and cuda_ocr_enabled())
             loading_controls.refresh()
@@ -516,6 +544,7 @@ class ROKAutomationApp:
         self._session_targets: list[SearchTarget] = []
         self._dashboard_run_id: str | None = None
         self._dashboard_targets: list[SearchTarget] = []
+        self._farming_restart_run: FarmingRestartRun | None = None
 
         # Options state
         self.farming_options = create_farming_options(root)
@@ -2011,7 +2040,9 @@ class ROKAutomationApp:
         self._launch_utility_command([*worker_command(), "--daily-reward-only"])
 
     @error_screenshot_run()
-    def start_automation(self, scope: str = "all", *, from_master: bool = False) -> None:
+    def start_automation(
+        self, scope: str = "all", *, from_master: bool = False, restart_run: FarmingRestartRun | None = None,
+    ) -> None:
         """Compile selected options and launch the automation worker subprocess."""
         self.workspace.select(self.live_log_view)
         if self._is_running:
@@ -2129,6 +2160,7 @@ class ROKAutomationApp:
         self._active_gmail_switch = account_actions and switch_gmail
         self._active_account_tasks_only = account_actions and not farm_enabled
         if farm_enabled:
+            farming_restart = restart_run if restart_run is not None else FarmingRestartRun()
             saved = self._read_saved_farming_summary()
             if saved is not None:
                 self._session_targets = saved.current_run_targets
@@ -2138,6 +2170,12 @@ class ROKAutomationApp:
             self._dashboard_targets.clear()
             self.resource_dashboard.set_run_targets(FarmingPeriod.RUN, [])
         self._start_worker(cmd)
+        if farm_enabled and self._is_running and self._dashboard_run_id is not None:
+            self._farming_restart_run = farming_restart
+            label = f"{_emulator_label(self.selected_emulator())} instance {self._instance_index}"
+            farming_restart.register(self._dashboard_run_id, label, self._log_farming_restart)
+            if restart_run is None:
+                farming_restart.finish_launch()
 
     def _spawn_process(self, cmd: list[str]) -> subprocess.Popen[str]:
         """Start the worker subprocess and return its handle.
@@ -2360,9 +2398,9 @@ class ROKAutomationApp:
                 line = self._output_queue.get_nowait()
                 if line is None:
                     # Sentinel received: process finished
-                    self._worker_ready = False
                     if self._active_farm_scope is not None and not self._active_account_tasks_only:
                         self._sync_farming_report(self._finish_dashboard_run())
+                    self._worker_ready = False
                     if close_run_log:
                         self._close_run_log()
                     self._release_instance_lock()
@@ -2522,10 +2560,17 @@ class ROKAutomationApp:
             self.resource_dashboard.set_run_targets(FarmingPeriod.LAST_RUN, self._dashboard_targets)
         elif self._dashboard_targets:
             self.resource_dashboard.set_run_targets(FarmingPeriod.LAST_RUN, self._dashboard_targets)
+        restart_run, self._farming_restart_run = self._farming_restart_run, None
+        if restart_run is not None and run_id is not None:
+            restart_run.finish_worker(run_id, saved, started=self._worker_ready or bool(self._dashboard_targets))
         self._dashboard_run_id = None
         self._dashboard_targets = []
         self.resource_dashboard.set_run_targets(FarmingPeriod.RUN, [])
         return saved
+
+    def _log_farming_restart(self, message: str) -> None:
+        if not self._closing:
+            self.log(message)
 
     def _sync_farming_report(self, saved: SessionSummary | None) -> None:
         if saved is not None:
@@ -2645,6 +2690,8 @@ class ROKAutomationApp:
                 self._closing = False
                 return
         self._drain_output_queue()
+        if self._farming_restart_run is not None:
+            self._finish_dashboard_run()
         self._close_run_log()
         self._cancel_connection_retry()
         if self._initial_refresh_id is not None:

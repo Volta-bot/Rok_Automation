@@ -14,6 +14,7 @@ from rok_automation.vision.account_label import fold_account_text, read_text_det
 _RESERVE_LABEL = re.compile(r"d(?:u)?\s*t(?:ru?)?\b\s*:?[ \t]*")
 _RESERVE_AMOUNT = re.compile(r"(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)")
 _SPEED_BONUS = re.compile(r"[+＋]\s*([0-9]+(?:[.,][0-9]+)?)\s*[%％]")
+_MARCH_TIMER = re.compile(r"([0-9]{2})\s*:\s*([0-5][0-9])\s*:\s*([0-5][0-9])")
 _OCR_SCALES = (2.0, 2.8, 3.5)
 
 
@@ -170,4 +171,22 @@ def read_gathering_bonus(
             match = _SPEED_BONUS.fullmatch(line.strip())
             if match is not None:
                 return Decimal(match[1].replace(",", "."))
+    return None
+
+
+def read_march_seconds(frame: np.ndarray, march_button: tuple[int, int, int, int]) -> int | None:
+    """Read the one-way timer beneath the label on the March button."""
+    x, y, width, height = march_button
+    bounds = (round(x + 0.29 * width), round(y + 0.58 * height),
+              round(0.46 * width), round(0.27 * height))
+    for upscale in _OCR_SCALES:
+        try:
+            lines = read_text_region(frame, bounds, upscale=upscale, detect_text=False)
+        except Exception:
+            continue
+        for line in lines:
+            match = _MARCH_TIMER.fullmatch(line.strip())
+            if match is not None:
+                hours, minutes, seconds = map(int, match.groups())
+                return 3600 * hours + 60 * minutes + seconds
     return None

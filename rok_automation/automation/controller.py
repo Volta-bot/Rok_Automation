@@ -6,7 +6,8 @@ import os
 import random
 import sqlite3
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -48,6 +49,7 @@ from rok_automation.automation.session_summary import (
     DEFAULT_SESSION_SUMMARY_PATH,
     FARMING_RUN_ID_ENV,
     CharacterFailure,
+    RegularDispatch,
     SessionSummary,
     character_failure_lines,
     worker_summary_path,
@@ -255,6 +257,9 @@ class FarmingController:
         self.log = log
         self._log_lock = Lock()
         self._estimate_executor: ThreadPoolExecutor | None = None
+        self._regular_dispatches: list[RegularDispatch] = []
+        self._pending_returns: deque[tuple[RegularDispatch, Future[datetime | None]]] = deque()
+        self._return_estimation_enabled = False
         self.daily_rewards = daily_rewards
         self.alliance_resource = alliance_resource
         self.farm_resources = farm_resources
@@ -306,6 +311,8 @@ class FarmingController:
         """
 
         self._reported_exception = None
+        self._regular_dispatches.clear()
+        self._return_estimation_enabled = self.farm_resources and preference_enabled("estimate_farming_time")
         try:
             return self._run_session()
         except Exception as exc:
@@ -313,9 +320,7 @@ class FarmingController:
                 report_failure(self.game, "progress", reason=str(exc), log=self._log)
             raise
         finally:
-            if self._estimate_executor is not None:
-                self._estimate_executor.shutdown()
-                self._estimate_executor = None
+            self._collect_gathering_estimates(wait=True)
             self._reported_exception = None
 
     def _run_session(self) -> FarmContext:
@@ -2180,7 +2185,7 @@ class FarmingController:
         self._transition(FarmState.SEND_TROOPS)
         deadline = time.monotonic() + self._budget(_DISPATCH_TIMEOUT)
         clicks = {state: 0 for state in _DISPATCH_BUTTONS}
-        marched = False
+        dispatched_at: datetime | None = None
         fallback_since: float | None = None
         last_state = ScreenState.UNKNOWN
         expected_next: tuple[ScreenState, ...] = (ScreenState.RESOURCE_FOUND,)
@@ -2202,15 +2207,15 @@ class FarmingController:
                 screenshot = self.game.screenshot()
                 detection = self.detector.detect(
                     screenshot, read_account=False,
-                    candidate_states=_MAP_TRANSITION_STATES if marched else FARMING_SCREEN_STATES,
+                    candidate_states=_MAP_TRANSITION_STATES if dispatched_at else FARMING_SCREEN_STATES,
                     expected_states=expected_next, context_key=self._selected_resource,
                     resource_details=frozenset(),
                 )
             last_state = detection.state
 
-            if detection.state is ScreenState.MARCH_QUEUE_FULL and not marched:
+            if detection.state is ScreenState.MARCH_QUEUE_FULL and dispatched_at is None:
                 raise _MarchQueueFull
-            if marched and detection.state is not ScreenState.WORLD_MAP:
+            if dispatched_at is not None and detection.state is not ScreenState.WORLD_MAP:
                 self.game.wait(self.game.timing.poll_interval)
                 continue
             if detection.state is ScreenState.CHAT:
@@ -2252,10 +2257,13 @@ class FarmingController:
                 ScreenState.WORLD_MAP,
                 ScreenState.RESOURCE_SEARCH,
             }:
-                if marched and state is ScreenState.WORLD_MAP:
+                if dispatched_at is not None and state is ScreenState.WORLD_MAP:
                     self.context.armies_dispatched += 1
                     self.context.dispatched_targets.append(target)
                     self.session_targets.append(target)
+                    dispatch = RegularDispatch(dispatched_at)
+                    self._regular_dispatches.append(dispatch)
+                    self._return_estimation_enabled |= estimate_enabled
                     node_yield = resource_node_yield(target.resource, target.level)
                     self._save_gathering_history(target.resource, node_yield)
                     self._save_session_summary(status="running")
@@ -2272,10 +2280,10 @@ class FarmingController:
                     if estimate_enabled:
                         self._queue_gathering_estimate(
                             army_number, target.resource, node_screen, troop_screen,
-                            earlier_node=earlier_node, confirmed=True,
+                            earlier_node=earlier_node, dispatch=dispatch,
                         )
                     return True
-                if not marched:
+                if dispatched_at is None:
                     node_screen = earlier_node = None
                     if fallback_since is None:
                         fallback_since = time.monotonic()
@@ -2313,7 +2321,7 @@ class FarmingController:
                     f"{template_name} did not respond after "
                     f"{_MAX_ACTION_ATTEMPTS} clicks"
                 )
-            if state is ScreenState.TROOP_COMPOSITION and not marched:
+            if state is ScreenState.TROOP_COMPOSITION:
                 self._transition(FarmState.VERIFY_GATHERING)
                 if estimate_enabled and node_screen is not None:
                     troop_screen = self._snapshot_gathering_screen(screenshot, detection.bounds)
@@ -2323,9 +2331,9 @@ class FarmingController:
                     earlier_node, node_screen = node_screen, snapshot
             if clicks[state] > 1:
                 self._log(f"[Troops] Retrying {template_name} (attempt {clicks[state]})")
-            self.game.click(detection.bounds, screenshot)
             if state is ScreenState.TROOP_COMPOSITION:
-                marched = True
+                dispatched_at = datetime.now(UTC)
+            self.game.click(detection.bounds, screenshot)
             next_state = _NEXT_DISPATCH_STATE.get(state)
             expected_next = (next_state,) if next_state is not None else ()
             pending_frame = self._wait_for_dispatch_change(
@@ -2333,11 +2341,11 @@ class FarmingController:
                 expected_states=expected_next,
             )
 
-        if marched:
+        if dispatched_at is not None:
             if estimate_enabled:
                 self._queue_gathering_estimate(
                     army_number, target.resource, node_screen, troop_screen,
-                    earlier_node=earlier_node, confirmed=False,
+                    earlier_node=earlier_node,
                 )
             raise UnconfirmedMarchError(
                 "March was submitted but could not be confirmed; stopping with "
@@ -2366,7 +2374,7 @@ class FarmingController:
         troop_screen: GatheringScreen | None,
         *,
         earlier_node: GatheringScreen | None,
-        confirmed: bool,
+        dispatch: RegularDispatch | None = None,
     ) -> None:
         errors = ErrorScreenshots(self.game, self._log)
         if self._character_errors is not None:
@@ -2380,10 +2388,24 @@ class FarmingController:
             account = f"{account} (position {errors.position})"
         if self._estimate_executor is None:
             self._estimate_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gathering-estimate")
-        self._estimate_executor.submit(
+        future = self._estimate_executor.submit(
             log_gathering_estimate, account, army_number, resource, node_screen, troop_screen,
-            earlier_node=earlier_node, confirmed=confirmed, errors=errors, log=self._log,
+            earlier_node=earlier_node, confirmed=dispatch is not None,
+            dispatched_at=dispatch.dispatched_at if dispatch else None, errors=errors, log=self._log,
         )
+        if dispatch is not None:
+            self._pending_returns.append((dispatch, future))
+
+    def _collect_gathering_estimates(self, *, wait: bool) -> None:
+        if wait and self._estimate_executor is not None:
+            self._estimate_executor.shutdown()
+            self._estimate_executor = None
+        while self._pending_returns and self._pending_returns[0][1].done():
+            dispatch, future = self._pending_returns.popleft()
+            try:
+                dispatch.expected_return_at = future.result()
+            except Exception as exc:
+                self._log(f"[Warning] Gathering return estimate failed: {exc}")
 
     def _wait_for_dispatch_change(
         self,
@@ -2677,6 +2699,8 @@ class FarmingController:
         """Write current session yield to a JSON file for live tracking & force stop recovery."""
         if not self.farm_resources or self.session_summary_path is None:
             return
+        finalized = status != "running"
+        self._collect_gathering_estimates(wait=finalized)
         try:
             totals = calculate_farmed_resources(self.session_targets)
             grand_total = sum(totals.values())
@@ -2706,6 +2730,11 @@ class FarmingController:
                         {"resource": target.resource.value, "level": target.level}
                         for target in self._previous_run_targets
                     ],
+                    gathering_returns={
+                        "enabled": self._return_estimation_enabled,
+                        "finalized": finalized,
+                        "dispatches": [dispatch.to_dict() for dispatch in self._regular_dispatches],
+                    },
                 )
             write_json(self.session_summary_path, data)
         except (OSError, ValueError) as exc:

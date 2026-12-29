@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
@@ -68,6 +69,73 @@ class CharacterFailure:
 
 
 @dataclass
+class RegularDispatch:
+    dispatched_at: datetime
+    expected_return_at: datetime | None = None
+
+    def to_dict(self) -> dict:
+        return {
+            "dispatched_at": self.dispatched_at.isoformat(),
+            "expected_return_at": self.expected_return_at.isoformat() if self.expected_return_at else None,
+        }
+
+
+@dataclass
+class FarmingReturnReport:
+    enabled: bool
+    finalized: bool
+    dispatch_count: int
+    return_times: list[datetime]
+
+    @classmethod
+    def from_dict(cls, data: object, dispatch_count: int) -> FarmingReturnReport | None:
+        if not isinstance(data, dict):
+            return None
+        records = data.get("dispatches")
+        enabled, finalized = data.get("enabled"), data.get("finalized")
+        if not isinstance(records, list) or len(records) != dispatch_count:
+            return None
+        if type(enabled) is not bool or type(finalized) is not bool:
+            return None
+        return_times = []
+        for record in records:
+            if not isinstance(record, dict) or record.get("expected_return_at") is None:
+                continue
+            try:
+                dispatch = datetime.fromisoformat(record["dispatched_at"])
+                expected = datetime.fromisoformat(record["expected_return_at"])
+                if dispatch.utcoffset() is not None and expected.utcoffset() is not None and expected >= dispatch:
+                    return_times.append(expected.astimezone(UTC))
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+        return cls(enabled, finalized, dispatch_count, return_times)
+
+
+def farming_restart_message(
+    threshold: int, reports: dict[str, FarmingReturnReport | None], *, enabled_at_launch: bool,
+) -> str | None:
+    available = [report for report in reports.values() if report is not None]
+    if not reports or not (enabled_at_launch or any(report.enabled for report in available)):
+        return None
+    times = sorted(time for report in available for time in report.return_times)
+    missing = [name for name, report in reports.items() if report is None or not report.finalized]
+    if missing:
+        return (f"[Warning] A farming restart time could not be calculated. "
+                f"{len(times)} valid estimates available. Missing final dispatch count for {', '.join(missing)}.")
+    total = sum(report.dispatch_count for report in available)
+    coverage = f"{len(times)} of {total} regular dispatch estimates succeeded"
+    required = total * threshold // 100 + 1
+    if len(times) < required:
+        return f"[Warning] A farming restart time could not be calculated. {coverage} ({threshold}% threshold)."
+    expected = times[required - 1]
+    if expected.microsecond:
+        expected = (expected + timedelta(seconds=1)).replace(microsecond=0)
+    local = expected.astimezone()
+    return (f"[Farm] Recommended next farming start at {local:%Y-%m-%d %H:%M:%S %Z}. "
+            f"{coverage} ({threshold}% threshold).")
+
+
+@dataclass
 class SessionSummary:
     targets: list[SearchTarget] = field(default_factory=list)
     character_failures: list[CharacterFailure] = field(default_factory=list)
@@ -76,6 +144,7 @@ class SessionSummary:
     run_id: str | None = None
     run_start_target_count: int = 0
     previous_run_targets: list[SearchTarget] = field(default_factory=list)
+    gathering_returns: FarmingReturnReport | None = None
 
     @property
     def current_run_targets(self) -> list[SearchTarget]:
@@ -153,7 +222,12 @@ class SessionSummary:
                 raise ValueError("Invalid target or character failure")
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"Invalid farming summary in {path}") from exc
-        return cls(targets, failures, status, completed_target_count, run_id, run_start, previous_targets)
+        gathering_returns = (
+            FarmingReturnReport.from_dict(data.get("gathering_returns"), len(targets) - run_start)
+            if run_id is not None else None
+        )
+        return cls(targets, failures, status, completed_target_count, run_id, run_start, previous_targets,
+                   gathering_returns)
 
 
 def character_failure_lines(failures: list[CharacterFailure]) -> Iterator[str]:

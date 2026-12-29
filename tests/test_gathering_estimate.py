@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from threading import Event
@@ -9,8 +10,9 @@ from unittest.mock import Mock, call, patch
 import cv2
 import numpy as np
 
-from rok_automation.automation.controller import FarmingController
+from rok_automation.automation.controller import FarmingController, UnconfirmedMarchError
 from rok_automation.automation.gathering_estimate import GatheringScreen, log_gathering_estimate
+from rok_automation.automation.session_summary import SessionSummary
 from rok_automation.game.emulators import EmulatorInstance
 from rok_automation.game.emulators.mumu import mumu
 from rok_automation.game.error_screenshots import set_error_png_enabled
@@ -19,12 +21,30 @@ from rok_automation.logic.gathering_time import gathering_duration
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 from rok_automation.settings import SETTINGS_PATH_ENV, set_preference
 from rok_automation.vision.gathering import (
-    locate_node_after_upward_pan, read_gathering_bonus, read_node_reserve, reserve_blocked_by_marker,
+    locate_node_after_upward_pan, read_gathering_bonus, read_march_seconds, read_node_reserve,
+    reserve_blocked_by_marker,
 )
 from rok_automation.vision.screen import ScreenDetection, ScreenState, cache_captured_frame
 
 
 class TestGatheringInputReads(unittest.TestCase):
+    def test_march_timer_reads_only_the_row_beneath_the_button_label(self):
+        frame = np.zeros((642, 952, 3), dtype=np.uint8)
+        button = (612, 532, 270, 88)
+        with patch("rok_automation.vision.gathering.read_text_region", side_effect=(
+            ("24.022", "00:01:60"), ("00:00:05",),
+        )) as ocr:
+            self.assertEqual(read_march_seconds(frame, button), 5)
+            self.assertEqual(ocr.call_count, 2)
+            left, top, width, height = ocr.call_args.args[1]
+            self.assertTrue(left <= 726 and left + width >= 802)
+            self.assertTrue(577 < top <= 585 and 601 <= top + height < 610)
+        with patch("rok_automation.vision.gathering.read_text_region", side_effect=(
+            RuntimeError("OCR unavailable"), ("00:60:07",), (),
+        )) as ocr:
+            self.assertIsNone(read_march_seconds(frame, button))
+            self.assertEqual(ocr.call_count, 3)
+
     def test_matches_the_centered_patch_after_an_upward_pan(self):
         before = np.random.default_rng(42).integers(0, 255, (720, 1280), dtype=np.uint8)
         after = np.zeros_like(before)
@@ -136,6 +156,32 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         self.enterContext(patch.object(self.controller, "_save_gathering_history"))
         self.target = SearchTarget(Resource.GOLD, 8)
 
+    def test_return_uses_two_travel_legs_and_keeps_the_gathering_log_on_timer_failure(self):
+        screen = GatheringScreen(np.zeros((8, 10, 3), dtype=np.uint8), (1, 1, 4, 4))
+        dispatched_at = datetime(2026, 1, 1, 9, tzinfo=UTC)
+        errors = Mock()
+        with patch("rok_automation.automation.gathering_estimate.read_node_reserve", return_value=373_897), patch(
+            "rok_automation.automation.gathering_estimate.read_gathering_bonus", return_value=Decimal("269.5"),
+        ), patch("rok_automation.automation.gathering_estimate.read_march_seconds", side_effect=(5, None)):
+            for expected in (datetime(2026, 1, 1, 11, 11, 35, tzinfo=UTC), None):
+                result = log_gathering_estimate(
+                    "Farm", 1, Resource.GOLD, screen, screen, dispatched_at=dispatched_at,
+                    confirmed=True, errors=errors, log=self.log.append,
+                )
+                self.assertEqual(result, expected)
+        self.assertEqual(sum("02:11:25" in line for line in self.log), 2)
+        self.assertIn("could not read march timer", self.log[-1])
+        self.assertEqual(errors.save.call_args.args, ("march timer",))
+
+        with patch("rok_automation.automation.gathering_estimate.read_node_reserve", return_value=None), patch(
+            "rok_automation.automation.gathering_estimate.read_march_seconds",
+        ) as read_timer:
+            self.assertIsNone(log_gathering_estimate(
+                "Farm", 2, Resource.GOLD, screen, screen, dispatched_at=dispatched_at,
+                confirmed=True, errors=errors, log=self.log.append,
+            ))
+            read_timer.assert_not_called()
+
     def _mock_dispatch_frames(self, base):
         states = iter((ScreenState.RESOURCE_FOUND, ScreenState.NEW_TROOPS_PROMPT,
                        ScreenState.TROOP_COMPOSITION, ScreenState.WORLD_MAP))
@@ -233,8 +279,45 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
             self.assertTrue(self.controller._dispatch_army(self.target, 1, initial_node=(self.live, (1, 1, 4, 4))))
         snapshot.assert_not_called()
         self.assertIsNone(self.controller._estimate_executor)
+        self.assertEqual(len(self.controller._regular_dispatches), 1)
+        self.assertIsNone(self.controller._regular_dispatches[0].expected_return_at)
         self.assertFalse((self.folder / "error").exists())
         self.assertFalse(any("gathering time" in line for line in self.log))
+
+    def test_final_report_drains_estimates_and_counts_regular_dispatches_since_run_start(self):
+        controller = self.controller
+        controller.session_summary_path = self.folder / "report.json"
+        controller._report_run_id = "new run"
+        controller._report_run_start = 1
+        controller.session_targets = [self.target]
+        self._mock_dispatch_frames(0)
+        self.assertTrue(controller._dispatch_army(self.target, 1))
+        set_preference("estimate_farming_time", True)
+        dispatched_at = datetime(2026, 1, 1, 9, tzinfo=UTC)
+        with patch("rok_automation.automation.controller.datetime", wraps=datetime) as clock, patch(
+            "rok_automation.automation.gathering_estimate.read_node_reserve", side_effect=(373_897, None, None),
+        ), patch("rok_automation.automation.gathering_estimate.read_gathering_bonus", return_value=Decimal("269.5")), patch(
+            "rok_automation.automation.gathering_estimate.read_march_seconds", return_value=5,
+        ):
+            clock.now.return_value = dispatched_at
+            self._mock_dispatch_frames(10)
+            self.assertTrue(controller._dispatch_army(self.target, 2))
+            self._mock_dispatch_frames(20)
+            self.assertTrue(controller._dispatch_army(self.target, 3))
+            self._mock_dispatch_frames(30)
+            with patch.object(controller, "_wait_for_dispatch_change", return_value=None), patch(
+                "rok_automation.automation.controller.screen_scan_attempts", return_value=range(3),
+            ), self.assertRaises(UnconfirmedMarchError):
+                controller._dispatch_army(self.target, 4)
+            FarmingController._save_session_summary(controller, status="complete")
+
+        summary = SessionSummary.load(controller.session_summary_path)
+        self.assertEqual(len(summary.targets), 4)
+        self.assertTrue(summary.gathering_returns.enabled)
+        self.assertTrue(summary.gathering_returns.finalized)
+        self.assertEqual(summary.gathering_returns.dispatch_count, 3)
+        self.assertEqual(summary.gathering_returns.return_times, [datetime(2026, 1, 1, 11, 11, 35, tzinfo=UTC)])
+        self.assertIsNone(controller._estimate_executor)
 
     def test_slow_read_does_not_block_dispatch_and_png_uses_original_frame_and_account(self):
         set_preference("estimate_farming_time", True)
