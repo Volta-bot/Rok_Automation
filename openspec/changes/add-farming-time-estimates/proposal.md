@@ -8,7 +8,8 @@ The dispatch log tells players when each gathering march is sent. An estimated g
 
 - Read the resource type and current `Dự trữ` amount from the Vietnamese world-map node details.
 - Read the departing troop's gathering speed bonus beside the green pickaxe on `Quân Mới`.
-- Add the observed reserve, bonus, and estimated gathering duration to each confirmed normal march's dispatch log. If a required reading is missing, show that the estimate is unavailable and include any readable values.
+- Add the observed reserve, bonus, and estimated gathering duration to each confirmed normal march's dispatch log when the estimate can be calculated.
+- Show a yellow warning in the desktop Live Log when an estimate is unavailable, then continue farming and processing the remaining accounts.
 
 ## Capabilities
 

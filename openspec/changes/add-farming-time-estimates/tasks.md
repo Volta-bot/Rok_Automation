@@ -8,8 +8,8 @@
 ## 2. Calculate and log the estimate
 
 - [ ] 2.1 Implement the calculation for all four hourly rates and format the duration to the nearest second. Verify the Gold example yields `02:11:25` and that an estimate can exceed 24 hours.
-- [ ] 2.2 Add reserve, bonus, and duration to the normal march confirmation log. Verify that a confirmed dispatch logs once, a confirmed dispatch with an unreadable field shows partial readings, and an unconfirmed dispatch produces no estimate. Exercise consecutive marches to verify readings stay tied to the current dispatch.
+- [ ] 2.2 Add reserve, bonus, and duration to the normal march confirmation log. Verify that a confirmed dispatch with an unreadable field logs one yellow warning in the desktop Live Log and that an unconfirmed dispatch produces no estimate. Exercise consecutive marches to verify readings stay tied to the current dispatch.
 
 ## 3. Verify the dispatch flow
 
-- [ ] 3.1 Run `python -m unittest discover -s tests` and verify the two Vietnamese screens with the provided captures and, when available, a local MuMu farming run in 16:9.
+- [ ] 3.1 Run `python -m unittest discover -s tests` and verify the two Vietnamese screens with the provided captures and, when available, a local MuMu farming run in 16:9. Verify that an unreadable estimate on one account allows the run to finish that account's farming and continue to the remaining accounts.

@@ -14,9 +14,10 @@ Use the frames that the dispatch loop already captured and emit the result throu
 - On the final verified `Quân Mới` frame, locate the green pickaxe and read only its percentage field. The adjacent percentage, march timer, and troop load are close enough that OCR over the whole panel could pick up the wrong value. Use the existing OCR backend with a crop enlarged for the small label.
 - Keep both readings local to the current `_dispatch_army` call. Refresh node readings if the flow presents a new card, and read the departing composition before issuing March. Append the estimate to the existing dispatch entry after confirmation. Use the bounded pre-click reads only at the relevant steps to keep regular screen polling fast.
 - Put the rate table and duration calculation in `logic/`. Format the nearest whole second as `HH:MM:SS`, with hours allowed to exceed 24. The log can be produced using only the dispatch-local values and the existing logging callback.
+- Use the existing `[Warning]` log category for an unavailable estimate so the desktop Live Log renders it in yellow. For example, `[Warning] Army 3/5 gathering time unavailable (could not read node reserve)`. Leave dispatch confirmation and account rotation on their normal paths.
 
 ## Risks / Trade-offs
 
-- Small fonts or UI variants can make a field unavailable. Use the localized region and visible label or icon to select it, and show partial readings when possible.
-- A resumed flow may begin without the node card on screen. Preserve the speed bonus if readable and show the estimate as unavailable for that dispatch.
+- Small fonts or UI variants can make a field unavailable. Use the localized region and visible label or icon to select it, and name the unreadable field in the warning when the estimate is unavailable.
+- A resumed flow may begin without the node card on screen. Report the missing card in the warning for that dispatch.
 - The reserve is sampled before dispatch, and effective gathering conditions can change while the troop travels. Label the result as an estimate.

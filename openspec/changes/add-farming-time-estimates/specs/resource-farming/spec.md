@@ -4,7 +4,7 @@
 
 ### Requirement: Estimate gathering time for confirmed normal marches
 
-The worker SHALL use the node's resource type, its current `Dự trữ` amount, and the departing troop's gathering speed bonus to estimate the time to gather the full reserve. It SHALL calculate seconds as `3600 × reserve / (hourly base rate × (1 + bonus / 100))` using rates of 138,600 for Food and Wood, 103,950 for Stone, and 46,200 for Gold. It SHALL include the reserve, bonus, and duration once in the dispatch log after confirming each normal march.
+The worker SHALL use the node's resource type, its current `Dự trữ` amount, and the departing troop's gathering speed bonus to estimate the time to gather the full reserve. It SHALL calculate seconds as `3600 × reserve / (hourly base rate × (1 + bonus / 100))` using rates of 138,600 for Food and Wood, 103,950 for Stone, and 46,200 for Gold. When the estimate is available, it SHALL log the reserve, bonus, and duration once after confirming the march.
 
 #### Scenario: Both Vietnamese screens are readable
 
@@ -21,8 +21,9 @@ The worker SHALL use the node's resource type, its current `Dự trữ` amount, 
 #### Scenario: A reading is unavailable
 
 - **WHEN** the worker confirms a March but the current node type, reserve, or green-pickaxe bonus was unavailable, including when automation starts after the node card was closed
-- **THEN** the dispatch log reports the estimate as unavailable and includes whatever reserve and bonus values were readable for that march
+- **THEN** the worker logs one warning for that march identifying the unreadable input, and the desktop Live Log displays the warning in yellow
 - **AND** the dispatch proceeds without waiting for a replacement reading
+- **AND** farming continues for the current account and the remaining accounts in the selected run
 
 #### Scenario: A march cannot be confirmed
 
