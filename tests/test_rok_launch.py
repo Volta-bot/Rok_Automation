@@ -10,6 +10,7 @@ from unittest.mock import Mock, call, patch
 from rok_automation.game.adb import AdbError
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.emulators.mumu import MuMuFamily, MuMuInitializationError
+from rok_automation.game.mumu_windows import close_new_manager_windows
 from rok_automation.game.rok_launch import _launch_mumu, prepare_rok_instance, restart_rok
 from rok_automation.vision.screen import ScreenDetection, ScreenState
 
@@ -19,6 +20,10 @@ class TestRoKLaunch(unittest.TestCase):
         self.family = Mock(spec=MuMuFamily)
         self.instance = EmulatorInstance(12, "Farm", details={"adb_port": "16768"})
         self.report = Mock()
+        self.manager_windows = self.enterContext(
+            patch("rok_automation.game.rok_launch.manager_windows", return_value={(100, 200)})
+        )
+        self.close_manager = self.enterContext(patch("rok_automation.game.rok_launch.close_new_manager_windows"))
 
     @patch("rok_automation.game.rok_launch.ScreenDetector")
     @patch("rok_automation.game.rok_launch.cv2.imwrite", return_value=True)
@@ -38,8 +43,18 @@ class TestRoKLaunch(unittest.TestCase):
             ScreenDetection(ScreenState.CITY, 0.95, "city HUD"),
         ]
 
+        def launch(index):
+            self.manager_windows.assert_called_once_with()
+
+        def close(existing):
+            self.assertEqual(run.call_args.args[2], ["shell", "getprop", "sys.boot_completed"])
+            self.assertEqual(run.call_count, 2)
+
+        self.family.launch_instance.side_effect = launch
+        self.close_manager.side_effect = close
         self.assertEqual(prepare_rok_instance(self.family, self.instance, self.report), "127.0.0.1:16768")
         self.family.launch_instance.assert_called_once_with(12)
+        self.close_manager.assert_called_once_with({(100, 200)})
         find_adb.assert_called_once_with(self.family)
         self.assertEqual(connect.call_args_list, [call("adb", ["connect", "127.0.0.1:16768"], timeout=5)] * 2)
         self.assertTrue(all(command.args[1] == "127.0.0.1:16768" for command in run.call_args_list))
@@ -69,6 +84,8 @@ class TestRoKLaunch(unittest.TestCase):
         with self.assertRaisesRegex(EmulatorError, "Timed out waiting for Rise of Kingdoms"):
             prepare_rok_instance(self.family, self.instance, self.report)
 
+        self.manager_windows.assert_not_called()
+        self.close_manager.assert_not_called()
         self.assertEqual(detector.return_value.detect.call_count, 1)
         sleep.assert_called_once_with(1)
 
@@ -130,6 +147,13 @@ class TestRoKLaunch(unittest.TestCase):
         with self.assertRaisesRegex(EmulatorError, "Android startup timed out"):
             prepare_rok_instance(self.family, self.instance, self.report)
         run.assert_not_called()
+        self.close_manager.assert_called_once_with({(100, 200)})
+
+    def test_close_only_new_manager_windows(self):
+        with patch("rok_automation.game.mumu_windows.manager_windows", return_value={(100, 200), (101, 200)}), \
+             patch("rok_automation.game.mumu_windows.ctypes.WinDLL", create=True) as dll:
+            close_new_manager_windows({(100, 200)})
+        dll.return_value.PostMessageW.assert_called_once_with(101, 0x0010, 0, 0)
 
     def test_restart_force_stops_only_the_active_edition_on_the_bound_device(self):
         package = "com.lilithgame.roc.gp"

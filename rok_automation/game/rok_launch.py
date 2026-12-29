@@ -17,6 +17,7 @@ from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.emulators.mumu import MuMuFamily, MuMuInitializationError
 from rok_automation.game.frame import normalize_capture
 from rok_automation.game.mumu_ads import capture_without_mumu_ad
+from rok_automation.game.mumu_windows import close_new_manager_windows, manager_windows
 from rok_automation.game.native import AdbFrameSource, NativeInterface
 from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT
 from rok_automation.vision.screen import ScreenDetector, ScreenState
@@ -39,22 +40,13 @@ def prepare_rok_instance(
     port = int(instance.details["adb_port"])
     adb = find_adb_executable(family)
     serial = f"127.0.0.1:{port}"
-    _launch_mumu(family, instance.index, port, report)
+    existing_manager_windows = _launch_mumu(family, instance.index, port, report)
 
-    report("Waiting for Android…")
-    deadline = time.monotonic() + _BOOT_TIMEOUT
-    while time.monotonic() < deadline:
-        if family._port_is_open(port):
-            try:
-                _run_global(adb, ["connect", serial], timeout=5)
-                boot = _run(adb, serial, ["shell", "getprop", "sys.boot_completed"], timeout=5)
-                if boot.strip() == b"1":
-                    break
-            except AdbError:
-                pass
-        time.sleep(2)
-    else:
-        raise EmulatorError("Android startup timed out. Check that local ADB debugging is enabled.")
+    try:
+        _wait_for_android(family, adb, serial, port, report)
+    finally:
+        if existing_manager_windows is not None:
+            close_new_manager_windows(existing_manager_windows)
 
     with TemporaryDirectory() as folder:
         startup_dir = Path(folder)
@@ -65,6 +57,24 @@ def prepare_rok_instance(
         report("Waiting for the game…")
         _wait_for_rok_view(capture, startup_dir / "startup.png")
     return serial
+
+
+def _wait_for_android(
+    family: MuMuFamily, adb: str, serial: str, port: int, report: Callable[[str], None],
+) -> None:
+    report("Waiting for Android…")
+    deadline = time.monotonic() + _BOOT_TIMEOUT
+    while time.monotonic() < deadline:
+        if family._port_is_open(port):
+            try:
+                _run_global(adb, ["connect", serial], timeout=5)
+                boot = _run(adb, serial, ["shell", "getprop", "sys.boot_completed"], timeout=5)
+                if boot.strip() == b"1":
+                    return
+            except AdbError:
+                pass
+        time.sleep(2)
+    raise EmulatorError("Android startup timed out. Check that local ADB debugging is enabled.")
 
 
 def restart_rok(game: NativeInterface) -> None:
@@ -105,20 +115,26 @@ def _retry_rok_launch(
             wait(delay)
 
 
-def _launch_mumu(family: MuMuFamily, index: int, port: int, report: Callable[[str], None]) -> None:
+def _launch_mumu(
+    family: MuMuFamily, index: int, port: int, report: Callable[[str], None],
+) -> set[tuple[int, int]] | None:
+    """Launch MuMu if needed and return the manager windows visible before launch."""
     if family._port_is_open(port):
-        return
+        return None
     report("Waiting to open MuMu…")
+    existing_manager_windows = None
     for delay in (*_MUMU_RETRY_DELAYS, None):
         try:
             # The manager shares a host API across instances. Give each launch
             # command exclusive access while other Android guests can keep booting.
             with _MUMU_LAUNCH_LOCK:
                 if family._port_is_open(port):
-                    return
+                    return existing_manager_windows
                 report("Opening MuMu…")
+                if existing_manager_windows is None:
+                    existing_manager_windows = manager_windows()
                 family.launch_instance(index)
-            return
+            return existing_manager_windows
         except MuMuInitializationError:
             if delay is None:
                 raise
