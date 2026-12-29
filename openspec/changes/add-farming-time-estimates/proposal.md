@@ -6,6 +6,7 @@ The dispatch log tells players when each gathering march is sent. An estimated g
 
 ## What Changes
 
+- Add an off-by-default **Estimate Farming Time** checkbox to the shared preferences in Master and Single Controller. Skip estimate work when it is off.
 - Read the resource type and current `Dự trữ` amount from the Vietnamese world-map node details.
 - Read the departing troop's gathering speed bonus beside the green pickaxe on `Quân Mới` only after successfully reading the node reserve.
 - Try each numeric read up to three times and stop retrying when it succeeds. Skip the estimate when all three attempts fail.
@@ -20,6 +21,7 @@ The dispatch log tells players when each gathering march is sent. An estimated g
 
 ### Modified Capabilities
 
+- `desktop-control-center` exposes the shared **Estimate Farming Time** preference in both controllers.
 - `resource-farming` adds a log estimate for each confirmed normal gathering march.
 
 ## Impact

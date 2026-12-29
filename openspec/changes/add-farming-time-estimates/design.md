@@ -10,6 +10,8 @@ Use the frames that the dispatch loop already captured and emit the result throu
 
 ## Decisions
 
+- Add **Estimate Farming Time** to the shared Preferences panel built by `build_settings_button`. Read, save, and refresh it through the existing global settings store. A missing value defaults to off, including in settings files from older versions.
+- Check the preference as each dispatch begins. When it is off, bypass frame retention and job submission for that march. Start the estimate worker only when a job is needed. Allow existing jobs to finish if the preference changes during a run.
 - Read the resource title and the `Dự trữ` row from a small area above the verified `Thu thập` button. Using the button as the anchor accounts for card placement. Associate the reserve with its row and apply integer grouping rules specific to the card. The nominal resource yield used by reporting describes a full node and cannot represent a partially gathered reserve.
 - If the reserve is readable for the current march, locate the green pickaxe on the final verified `Quân Mới` frame and read its percentage field. The adjacent percentage, march timer, and troop load are close enough that OCR over the whole panel could pick up the wrong value. Use the existing OCR backend with a crop enlarged for the small label.
 - Keep emulator capture, screen recognition for navigation, input, and confirmation on the farming worker. At the verified node and troop steps, retain independent snapshots and the corresponding control locations before advancing the screen. The capture cache replaces the frame at the live screenshot handle on each capture.

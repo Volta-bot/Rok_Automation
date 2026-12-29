@@ -2,9 +2,23 @@
 
 ## ADDED Requirements
 
+### Requirement: Run estimates only when enabled
+
+The farming worker SHALL check the shared **Estimate Farming Time** preference when starting each normal march dispatch. When it is off, the worker SHALL proceed without retaining frames for estimating, scheduling a job, running estimate OCR, logging an estimate or warning, or saving an estimate error PNG.
+
+#### Scenario: Estimation is off while error PNGs are enabled
+
+- **WHEN** the worker dispatches a normal march with **Estimate Farming Time** off and **Save Error PNGs** on
+- **THEN** the march proceeds and no estimate job or estimate error PNG is produced
+
+#### Scenario: The preference changes during a run
+
+- **WHEN** the user toggles **Estimate Farming Time** during farming
+- **THEN** the new value applies from the next dispatch started by each worker, and already queued jobs can finish
+
 ### Requirement: Estimate gathering time for confirmed normal marches
 
-The worker SHALL use the node's resource type, its current `Dự trữ` amount, and the departing troop's gathering speed bonus to estimate the time to gather the full reserve. It SHALL calculate seconds as `3600 × reserve / (hourly base rate × (1 + bonus / 100))` using rates of 138,600 for Food and Wood, 103,950 for Stone, and 46,200 for Gold. When the estimate is available, it SHALL log the reserve, bonus, and duration once after confirming the march.
+When enabled, the worker SHALL estimate gathering the full node reserve using the node resource type, `Dự trữ` amount, and troop gathering bonus. It SHALL calculate seconds as `3600 × reserve / (hourly base rate × (1 + bonus / 100))` using rates of 138,600 for Food and Wood, 103,950 for Stone, and 46,200 for Gold. When the estimate is available, it SHALL log the reserve, bonus, and duration once after confirming the march.
 
 #### Scenario: Both Vietnamese screens are readable
 
@@ -61,7 +75,7 @@ The worker SHALL make up to three attempts per numeric input and stop on success
 
 ### Requirement: Process gathering estimates in the background
 
-Each emulator SHALL process gathering estimates one at a time in the background using the frames already captured during dispatch. The dispatch flow SHALL preserve those frames for estimate processing and continue normally while the estimate is pending.
+When estimation is enabled, each emulator SHALL process gathering estimates one at a time in the background using the frames already captured during dispatch. The dispatch flow SHALL preserve those frames for estimate processing and continue normally while the estimate is pending.
 
 #### Scenario: An estimate finishes after farming has moved on
 
