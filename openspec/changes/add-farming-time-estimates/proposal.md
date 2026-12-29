@@ -1,0 +1,23 @@
+# Proposal
+
+## Why
+
+The dispatch log tells players when each gathering march is sent. An estimated gathering duration would help players plan when to check on each troop.
+
+## What Changes
+
+- Read the resource type and current `Dự trữ` amount from the Vietnamese world-map node details.
+- Read the departing troop's gathering speed bonus beside the green pickaxe on `Quân Mới`.
+- Add the observed reserve, bonus, and estimated gathering duration to each confirmed normal march's dispatch log. If a required reading is missing, show that the estimate is unavailable and include any readable values.
+
+## Capabilities
+
+### New Capabilities
+
+### Modified Capabilities
+
+- `resource-farming` adds a log estimate for each confirmed normal gathering march.
+
+## Impact
+
+The normal dispatch controller will use targeted OCR and a calculation based on the resource's hourly rate. The output appears in the existing CLI and desktop logs. The first version covers regular world-map nodes, with their `Dự trữ` cards. Alliance resource centers use a separate flow and a shared reserve.
