@@ -55,6 +55,7 @@ from rok_automation.automation.session_summary import (
 from rok_automation.automation.states import FarmState
 from rok_automation.automation.troop_healing import TroopHealer
 from rok_automation.automation.vip_shop import BUY_VIP_MATERIAL_CHESTS, VipShopRunner
+from rok_automation.game.adb import AdbError
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.emulators import EmulatorError, EmulatorFamily, EmulatorInstance
 from rok_automation.game.error_screenshots import ErrorScreenshots, error_screenshot_run, report_failure
@@ -92,6 +93,7 @@ from rok_automation.logic.resource_selector import (
 from rok_automation.performance import PerformanceStats, collect_performance, record_event
 from rok_automation.settings import preference_enabled
 from rok_automation.storage import write_json
+from rok_automation.vision.gathering import reserve_blocked_by_marker
 from rok_automation.vision.resource_bar import read_resource_bar
 from rok_automation.vision.screen import (
     FARMING_SCREEN_STATES,
@@ -174,6 +176,7 @@ _CONTROL_READY_TIMEOUT = 2.5
 _LEVEL_SETTLE_DELAY = 0.12
 _MAX_ACTION_ATTEMPTS = 5
 _ACTION_RETRY_DELAY = 0.20
+_NODE_ZOOM_SETTLE_DELAY = 0.40
 _UNCHANGED_SEARCH_FRAMES = 3
 _RESOURCE_BUTTONS = {
     Resource.GOLD: _SEARCH_TEMPLATES / "resource_gold.png",
@@ -1447,6 +1450,8 @@ class FarmingController:
         fallback_ordered = False
         pending_result: tuple[Path, ScreenDetection] | None = None
         pending_screen: tuple[Path, ScreenDetection] | None = None
+        require_verified_search = self.resource_override is not None
+        reserve_recovery_attempted = False
         recoveries = 0
         unknown_reads = 0
         last_error = "none"
@@ -1621,7 +1626,7 @@ class FarmingController:
                     continue
 
                 if (
-                    self.resource_override is not None
+                    require_verified_search
                     and pending_result is None
                     and state in _DISPATCH_BUTTONS
                 ):
@@ -1642,7 +1647,8 @@ class FarmingController:
 
                 if state is ScreenState.RESOURCE_FOUND:
                     target = current_target()
-                    if pending_result is None:
+                    from_search = pending_result is not None
+                    if not from_search:
                         self._log("[Troops] Resource panel is open; continuing from Thu thập")
                     result = screen
                     pending_result = None
@@ -1711,6 +1717,24 @@ class FarmingController:
                         )
                         continue
 
+                    if (
+                        from_search and not reserve_recovery_attempted and coordinates is not None
+                        and screenshot is not None and result.bounds is not None
+                        and preference_enabled("estimate_farming_time")
+                    ):
+                        frame = load_color_frame(screenshot)
+                        if frame is not None and reserve_blocked_by_marker(frame, result.bounds):
+                            reserve_recovery_attempted = True
+                            self._log("[Search] Map marker covers the reserve. Zooming out and reopening the node")
+                            height, width = frame.shape[:2]
+                            pending_result = self._reopen_node_after_zoom(coordinates, width, height)
+                            if pending_result is None:
+                                require_verified_search = True
+                                recoveries += 1
+                                last_error = "Could not verify the same node after zoom"
+                                self._log(f"[Warning] {last_error}. Resuming resource search")
+                            continue
+
                     initial_node = (
                         (screenshot, result.bounds)
                         if screenshot is not None and result.bounds is not None else None
@@ -1758,6 +1782,36 @@ class FarmingController:
             f"Army {army_number}/5 did not finish within {_MAX_ARMY_STEPS} steps; "
             f"last error: {last_error}"
         )
+
+    def _reopen_node_after_zoom(
+        self, coordinates: tuple[int, int], width: int, height: int,
+    ) -> tuple[Path, ScreenDetection] | None:
+        """Reopen the search-centered node after a single World Map pinch."""
+        try:
+            self.game.tap(width // 4, round(height * 0.60))
+            closed = self._wait_for_dispatch_change(ScreenState.RESOURCE_FOUND)
+            if closed is None or closed[1].state is not ScreenState.WORLD_MAP:
+                return None
+            self.game.zoom_out()
+            self.game.wait(_NODE_ZOOM_SETTLE_DELAY)
+            after_zoom = self.detector.detect(
+                self.game.screenshot(), read_account=False, candidate_states=FARMING_SCREEN_STATES,
+                resource_details=frozenset(),
+            )
+            if after_zoom.state is not ScreenState.WORLD_MAP:
+                return None
+            self.game.tap(width // 2, height // 2)
+            reopened = self._wait_for_dispatch_change(
+                ScreenState.WORLD_MAP, expected_states=(ScreenState.RESOURCE_FOUND,),
+                read_found_details=True,
+            )
+        except (AdbError, OSError):
+            return None
+        if reopened is None or reopened[1].state is not ScreenState.RESOURCE_FOUND:
+            return None
+        if reopened[1].resource_coordinates != coordinates:
+            return None
+        return reopened
 
     def _read_first_stockpiles(self, screenshot: Path) -> dict[Resource, int | None]:
         """Keep the first stockpile read for healing for the life of this character."""

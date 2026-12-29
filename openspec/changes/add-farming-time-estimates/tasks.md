@@ -32,3 +32,9 @@ The follow-up replay read `+219%` from the saved iconless troop screen. The disp
 The slot-based reader recovered `+219%` and `+298.7%` from the two saved iconless screens at both observed March match sizes. Replaying the reference node with the amount obscured in its latest frame recovered `373897` from the earlier clear frame. The 76 targeted tests passed with isolated state and cover reusing existing captures.
 
 On MuMu #0 at 2400×1080 and 270 DPI, the standard center crop hid the City-to-World control. A full-width probe opened a Gold level 8 node and used the normal dispatch and estimate code. One march was confirmed, taking the counter from 4/5 to 5/5, and the estimate logged `03:04:31` for `525,000` Gold at `+269.5%`.
+
+## 5. Reopen a node when a marker covers its reserve
+
+- [x] 5.1 Detect the overlap before Gather, close the node card, zoom out once, and tap the map center. Verify reports from the four saved blocked captures and the clear reference. Test the same-coordinate path, missing or different coordinates, and the verified Search fallback.
+
+All 101 focused tests passed with isolated settings. The marker check flagged all four saved blocked frames and accepted the clear reference. On live MuMu #0 at 1920×1080, the close, zoom, and reopen sequence verified the same Gold node at X:1072 Y:797 and read `525000` from `Dự trữ`. The live card was clear and the test stopped before Gather.

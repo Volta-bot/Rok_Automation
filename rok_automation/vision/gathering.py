@@ -24,6 +24,34 @@ def _parse_reserve(text: str) -> int | None:
     return None
 
 
+def reserve_blocked_by_marker(frame: np.ndarray, gather_button: tuple[int, int, int, int]) -> bool:
+    """Check whether a green map marker or its distance badge overlaps the reserve."""
+    x, y, width, height = gather_button
+    left = max(0, round(x + 0.84 * width))
+    right = min(frame.shape[1], round(x + 1.58 * width))
+    top = max(0, round(y - 2.55 * height))
+    bottom = min(frame.shape[0], round(y - 1.08 * height))
+    if right <= left or bottom <= top:
+        return False
+
+    hsv = cv2.cvtColor(frame[top:bottom, left:right], cv2.COLOR_BGR2HSV)
+    green = cv2.inRange(hsv, (35, 115, 110), (86, 255, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(green)
+    reserve_top = y - 1.63 * height
+    reserve_bottom = y - 1.18 * height
+    for sx, sy, sw, sh, area in stats[1:]:
+        if not (0.07 * width <= sw <= 0.18 * width and 0.22 * height <= sh <= 0.55 * height
+                and left + sx <= x + 1.50 * width and area >= 0.45 * sw * sh):
+            continue
+        marker_top = top + sy
+        marker_bottom = marker_top + sh
+        icon = (marker_top - 0.07 * height, marker_bottom + 0.10 * height)
+        badge = (marker_bottom + 0.18 * height, marker_bottom + 0.51 * height)
+        if any(start < reserve_bottom and end > reserve_top for start, end in (icon, badge)):
+            return True
+    return False
+
+
 def _reserve_from_detections(
     detections: tuple[tuple[str, tuple[int, int, int, int], float], ...],
     gather_button: tuple[int, int, int, int],

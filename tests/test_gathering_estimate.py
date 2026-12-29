@@ -4,7 +4,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 from threading import Event
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import cv2
 import numpy as np
@@ -18,11 +18,20 @@ from rok_automation.game.interface import TimingConfig
 from rok_automation.logic.gathering_time import gathering_duration
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 from rok_automation.settings import SETTINGS_PATH_ENV, set_preference
-from rok_automation.vision.gathering import read_gathering_bonus, read_node_reserve
+from rok_automation.vision.gathering import read_gathering_bonus, read_node_reserve, reserve_blocked_by_marker
 from rok_automation.vision.screen import ScreenDetection, ScreenState, cache_captured_frame
 
 
 class TestGatheringInputReads(unittest.TestCase):
+    def test_detects_marker_icon_and_distance_badge_over_reserve(self):
+        button = (802, 430, 237, 98)
+        for marker_top, blocked in ((213, True), (276, True), (318, False)):
+            with self.subTest(marker_top=marker_top):
+                frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+                frame[180:329, 1164:1175] = (5, 200, 15)  # Territory border to the right.
+                frame[marker_top:marker_top + 39, 1113:1140] = (5, 200, 15)
+                self.assertEqual(reserve_blocked_by_marker(frame, button), blocked)
+
     def test_reserve_comes_from_the_labelled_row_and_retries_stop_on_success(self):
         frame = np.zeros((642, 1137, 3), dtype=np.uint8)
         button = (715, 381, 219, 90)
@@ -129,6 +138,73 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         self.game.screenshot.side_effect = capture
         self.game.click.side_effect = click
         self.detector.detect.side_effect = lambda *_, **__: ScreenDetection(current, 1.0, "test", (1, 1, 4, 4))
+
+    def test_reopen_zooms_once_and_requires_the_original_coordinates(self):
+        button = (802, 430, 237, 98)
+        world = ScreenDetection(ScreenState.WORLD_MAP, .99, "world")
+        for reopened_coords in ((1040, 812), (1041, 812), None):
+            with self.subTest(reopened_coords=reopened_coords):
+                self.game.reset_mock()
+                self.detector.detect.return_value = world
+                reopened = (self.live, ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "gather", button,
+                                                       resource_coordinates=reopened_coords))
+                with patch.object(self.controller, "_wait_for_dispatch_change", side_effect=(
+                    (self.live, world), reopened,
+                )) as wait:
+                    result = self.controller._reopen_node_after_zoom((1040, 812), 1280, 720)
+                self.game.zoom_out.assert_called_once_with()
+                self.assertEqual(self.game.tap.call_args_list, [call(320, 432), call(640, 360)])
+                self.assertTrue(wait.call_args.kwargs["read_found_details"])
+                self.assertEqual(result, reopened if reopened_coords == (1040, 812) else None)
+
+    def test_farming_reopens_a_blocked_search_result_once_before_dispatch(self):
+        set_preference("estimate_farming_time", True)
+        self.controller.context.preferred_resource = Resource.GOLD
+        viewport = np.zeros((720, 1280, 3), dtype=np.uint8)
+        cache_captured_frame(self.live, viewport, memory_only=True)
+        coords = (1040, 812)
+        node = ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "gather", (802, 430, 237, 98),
+                               resource_coordinates=coords)
+        panel = ScreenDetection(ScreenState.RESOURCE_SEARCH, .99, "search", (351, 419, 173, 75),
+                                preferred_resource=Resource.GOLD)
+        with patch.object(self.controller, "_read_screen", return_value=(self.live, panel)), patch.object(
+            self.controller, "_set_search_level", return_value=(self.live, panel),
+        ), patch.object(self.controller, "_wait_for_search_result", return_value=(self.live, node)), patch(
+            "rok_automation.automation.controller.reserve_blocked_by_marker", return_value=True,
+        ), patch.object(self.controller, "_reopen_node_after_zoom", return_value=(self.live, node)) as reopen, \
+             patch.object(self.controller, "_dispatch_army", return_value=True) as dispatch, \
+             patch.object(self.controller, "_remember_farmed_node"):
+            self.assertTrue(self.controller._farm_one_army(1, dict.fromkeys(Resource, 8), set()))
+
+        reopen.assert_called_once_with(coords, 1280, 720)
+        dispatch.assert_called_once_with(self.target, 1, coordinates=coords, initial_node=(self.live, node.bounds))
+
+    def test_farming_searches_again_when_reopened_node_cannot_be_verified(self):
+        set_preference("estimate_farming_time", True)
+        self.controller.context.preferred_resource = Resource.GOLD
+        cache_captured_frame(self.live, np.zeros((720, 1280, 3), dtype=np.uint8), memory_only=True)
+        button = (802, 430, 237, 98)
+        node = ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "first", button, resource_coordinates=(1040, 812))
+        other = ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "unverified", button, resource_coordinates=(1041, 812))
+        verified = ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "new search", button, resource_coordinates=(1050, 813))
+        panel = ScreenDetection(ScreenState.RESOURCE_SEARCH, .99, "search", (351, 419, 173, 75),
+                                preferred_resource=Resource.GOLD)
+        self.game.screenshot.return_value = self.live
+        with patch.object(self.controller, "_read_screen", side_effect=((self.live, panel), (self.live, other))), \
+             patch.object(self.controller, "_press_and_wait", return_value=(self.live, panel)) as open_search, \
+             patch.object(self.controller, "_set_search_level", return_value=(self.live, panel)), \
+             patch.object(self.controller, "_wait_for_search_result", side_effect=(
+                 (self.live, node), (self.live, verified),
+             )), patch("rok_automation.automation.controller.reserve_blocked_by_marker", return_value=True), \
+             patch.object(self.controller, "_reopen_node_after_zoom", return_value=None) as reopen, \
+             patch.object(self.controller, "_dispatch_army", return_value=True) as dispatch, \
+             patch.object(self.controller, "_remember_farmed_node"):
+            self.assertTrue(self.controller._farm_one_army(1, dict.fromkeys(Resource, 8), set()))
+
+        reopen.assert_called_once()
+        self.assertIs(open_search.call_args.args[1], other)
+        dispatch.assert_called_once_with(self.target, 1, coordinates=verified.resource_coordinates,
+                                         initial_node=(self.live, button))
 
     def test_disabled_dispatch_uses_no_estimate_frames_even_if_error_pngs_are_on(self):
         set_error_png_enabled(True)

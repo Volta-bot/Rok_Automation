@@ -54,6 +54,26 @@ When enabled, the worker SHALL estimate gathering the full node reserve using th
 - **WHEN** the worker cannot confirm a submitted March
 - **THEN** it does not log a gathering estimate for that submission
 
+### Requirement: Reopen a node whose reserve is covered
+
+When **Estimate Farming Time** is enabled and a map marker covers the reserve on a node centered by Search, the worker SHALL make one recovery attempt before Gather. It SHALL close the card, zoom out around the center of the map, reopen the centered node, and verify that its coordinates match the original node exactly.
+
+#### Scenario: The same node is visible after zooming
+
+- **WHEN** the reopened node shows the original X/Y coordinates
+- **THEN** the worker uses the reopened card for dispatch and estimation
+- **AND** if the reserve remains obscured, normal retries, warnings, and error PNG behavior apply
+
+#### Scenario: The node cannot be verified after zooming
+
+- **WHEN** the reopened card is missing, has unreadable coordinates, or shows different coordinates
+- **THEN** the worker resumes Search and waits for a verified search result before dispatching
+
+#### Scenario: The reserve is clear
+
+- **WHEN** the search result opens and there is no map marker covering the reserve
+- **THEN** farming proceeds without the zoom recovery
+
 ### Requirement: Retry reads and save failure screenshots
 
 The worker SHALL make up to three attempts per numeric input and stop on success. It SHALL attempt the gathering speed bonus only after reading the node reserve. After three failed attempts for a march, it SHALL skip that estimate and, when **Save Error PNGs** is enabled, save only the full game frame used for its final failed attempt in the existing per-instance run folder.
