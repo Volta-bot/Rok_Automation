@@ -2,8 +2,8 @@
 
 ## 1. Read the gathering inputs
 
-- [x] 1.1 Read the resource type and `Dự trữ` amount from the verified node card. Verify that the Vietnamese Gold example produces `373897` and that coordinates or level text cannot supply the reserve.
-- [x] 1.2 Read the bonus beside the green pickaxe from the final `Quân Mới` frame only when the current reserve is known. Verify that the supplied composition yields `269.5` when `+85%` is adjacent, that a missing pickaxe field yields no bonus, and that a failed or absent reserve read skips bonus OCR.
+- [x] 1.1 Use the resource from the dispatch target and read `Dự trữ` from the verified node card. Verify that the supplied node produces `373897` and that coordinates or level text cannot supply the reserve.
+- [x] 1.2 Read the bonus from the first slot on the final `Quân Mới` frame only when the current reserve is known. Verify that the supplied composition yields `269.5` when `+85%` is adjacent, that the saved screen without a pickaxe yields `219`, and that a failed or absent reserve read skips bonus OCR.
 - [x] 1.3 Try each numeric read up to three times on its captured frame. Verify that a success on the second or third attempt uses that value, and that three failed reserve attempts skip the bonus read.
 
 ## 2. Process and report estimates in the background
@@ -26,3 +26,5 @@
 The live 1280×720 MuMu probe stopped at the March button. From navigation start to troop composition, it took 5.47 s with one emulator running and 6.65 s with two. The estimate handoff took 0.3 ms and 0.5 ms, and the background estimate took 391 ms and 502 ms respectively. Both reads gave 373,897 Gold at +269.5%, for 02:11:25. The second emulator's march queue was full, so simultaneous estimate work was checked by replaying the supplied screenshots with both emulators running. At one replay job per second per worker, no submissions encountered pending work. Median processing was 269 ms for one worker and 462–473 ms for two workers.
 
 All 691 tests passed with an isolated state directory. The dispatch regression exercises delayed OCR output across account rotation and verifies that the saved PNG belongs to the original account and frame.
+
+The follow-up replay read `+219%` from the saved iconless troop screen. The dispatch regression also verifies that two failed bonus reads on the same account produce two distinct PNGs from their respective marches. All 694 tests passed with an isolated state directory after this follow-up.

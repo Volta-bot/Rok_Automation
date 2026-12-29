@@ -2190,7 +2190,9 @@ class FarmingController:
                         f"(+{node_yield:,} resources); node coordinates: {location}"
                     )
                     if estimate_enabled:
-                        self._queue_gathering_estimate(army_number, node_screen, troop_screen, confirmed=True)
+                        self._queue_gathering_estimate(
+                            army_number, target.resource, node_screen, troop_screen, confirmed=True,
+                        )
                     return True
                 if not marched:
                     node_screen = None
@@ -2250,7 +2252,9 @@ class FarmingController:
 
         if marched:
             if estimate_enabled:
-                self._queue_gathering_estimate(army_number, node_screen, troop_screen, confirmed=False)
+                self._queue_gathering_estimate(
+                    army_number, target.resource, node_screen, troop_screen, confirmed=False,
+                )
             raise UnconfirmedMarchError(
                 "March was submitted but could not be confirmed; stopping with "
                 "account progress preserved instead of dispatching again"
@@ -2273,6 +2277,7 @@ class FarmingController:
     def _queue_gathering_estimate(
         self,
         army_number: int,
+        resource: Resource,
         node_screen: GatheringScreen | None,
         troop_screen: GatheringScreen | None,
         *,
@@ -2291,7 +2296,7 @@ class FarmingController:
         if self._estimate_executor is None:
             self._estimate_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gathering-estimate")
         self._estimate_executor.submit(
-            log_gathering_estimate, account, army_number, node_screen, troop_screen,
+            log_gathering_estimate, account, army_number, resource, node_screen, troop_screen,
             confirmed=confirmed, errors=errors, log=self._log,
         )
 

@@ -8,13 +8,11 @@ from decimal import Decimal
 import cv2
 import numpy as np
 
-from rok_automation.logic.resource_selector import Resource, resource_for_account
 from rok_automation.vision.account_label import fold_account_text, read_text_detections, read_text_region
 
 
 _RESERVE_LABEL = re.compile(r"d(?:u)?\s*t(?:ru?)?\b\s*:?[ \t]*")
 _RESERVE_AMOUNT = re.compile(r"(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)")
-_FOOD_TITLE = re.compile(r"\b(?:nong trai|nong trang|ruong|lua|dat trong|luong thuc)\b")
 _SPEED_BONUS = re.compile(r"[+＋]\s*([0-9]+(?:[.,][0-9]+)?)\s*[%％]")
 _OCR_SCALES = (2.0, 2.8, 3.5)
 
@@ -26,20 +24,11 @@ def _parse_reserve(text: str) -> int | None:
     return None
 
 
-def _node_fields(
+def _reserve_from_detections(
     detections: tuple[tuple[str, tuple[int, int, int, int], float], ...],
     gather_button: tuple[int, int, int, int],
-) -> tuple[Resource | None, int | None]:
+) -> int | None:
     x, y, width, height = gather_button
-    resource = None
-    for text, (_, top, _, box_height), _ in detections:
-        if top + box_height / 2 < y - 1.58 * height:
-            resource = resource_for_account(text)
-            if resource is None and _FOOD_TITLE.search(fold_account_text(text)):
-                resource = Resource.FOOD
-            if resource is not None:
-                break
-
     for text, (left, top, box_width, box_height), _ in detections:
         center_y = top + box_height / 2
         if not y - 1.62 * height <= center_y <= y - 1.18 * height:
@@ -50,34 +39,32 @@ def _node_fields(
             continue
         amount = _parse_reserve(folded[label.end():])
         if amount is not None:
-            return resource, amount
+            return amount
         for value, (value_x, value_y, _, value_height), _ in detections:
             if (value_x >= max(left + box_width, x + 0.56 * width)
                     and abs(value_y + value_height / 2 - center_y) <= height * 0.13):
                 amount = _parse_reserve(value)
                 if amount is not None:
-                    return resource, amount
-    return resource, None
+                    return amount
+    return None
 
 
 def read_node_reserve(
     frame: np.ndarray, gather_button: tuple[int, int, int, int],
-) -> tuple[Resource | None, int | None]:
-    """Pair the amount with Dự trữ and read the title from above the same row."""
+) -> int | None:
+    """Read the amount on the node card's Dự trữ row."""
     x, y, width, height = gather_button
-    bounds = (round(x + 0.08 * width), round(y - 2.12 * height),
-              round(1.38 * width), round(1.19 * height))
-    resource = None
+    bounds = (round(x + 0.08 * width), round(y - 1.73 * height),
+              round(1.38 * width), round(0.64 * height))
     for upscale in _OCR_SCALES:
         try:
             detections = read_text_detections(frame, bounds, upscale=upscale)
         except Exception:
             continue
-        detected_resource, amount = _node_fields(detections, gather_button)
-        resource = resource or detected_resource
+        amount = _reserve_from_detections(detections, gather_button)
         if amount is not None:
-            return resource, amount
-    return resource, None
+            return amount
+    return None
 
 
 def _gathering_speed_bounds(
@@ -110,11 +97,13 @@ def _gathering_speed_bounds(
 def read_gathering_bonus(
     frame: np.ndarray, march_button: tuple[int, int, int, int],
 ) -> Decimal | None:
-    """Read the percentage immediately right of the green pickaxe."""
+    """Read the first bonus slot, using its pickaxe when visible."""
+    x, y, width, height = march_button
+    # The first chip keeps its position when the layout omits the icon.
+    first_slot = (round(x - 2.09 * width), round(y + 0.45 * height),
+                  round(0.43 * width), round(0.40 * height))
     for upscale, saturation in zip(_OCR_SCALES, (105, 85, 65)):
-        bounds = _gathering_speed_bounds(frame, march_button, saturation)
-        if bounds is None:
-            continue
+        bounds = _gathering_speed_bounds(frame, march_button, saturation) or first_slot
         try:
             lines = read_text_region(frame, bounds, upscale=upscale, detect_text=False)
         except Exception:

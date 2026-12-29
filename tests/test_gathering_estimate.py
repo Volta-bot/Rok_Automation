@@ -26,29 +26,25 @@ class TestGatheringInputReads(unittest.TestCase):
     def test_reserve_comes_from_the_labelled_row_and_retries_stop_on_success(self):
         frame = np.zeros((642, 1137, 3), dtype=np.uint8)
         button = (715, 381, 219, 90)
-        title = ("Trầm tích vàng Cấp độ 8", (759, 202, 258, 36), .98)
         label = ("D tr", (765, 243, 55, 26), .93)
         reserve = ("373.897", (944, 242, 73, 26), .99)
         coordinate = ("1036.816", (944, 214, 73, 26), .99)
         other_row = ("450.000", (944, 271, 73, 26), .99)
         with patch("rok_automation.vision.gathering.read_text_detections", return_value=(
-            title, label, coordinate, other_row,
+            label, coordinate, other_row,
         )) as ocr:
-            self.assertEqual(read_node_reserve(frame, button), (Resource.GOLD, None))
+            self.assertIsNone(read_node_reserve(frame, button))
             self.assertEqual(ocr.call_count, 3)
         with patch("rok_automation.vision.gathering.read_text_detections", side_effect=(
-            (), (reserve, label, title, coordinate),
+            (), (reserve, label, coordinate),
         )) as ocr:
-            self.assertEqual(read_node_reserve(frame, button), (Resource.GOLD, 373_897))
+            self.assertEqual(read_node_reserve(frame, button), 373_897)
             self.assertEqual(ocr.call_count, 2)
 
     def test_reads_only_the_percentage_by_the_leftmost_pickaxe(self):
         frame = np.zeros((620, 1025, 3), dtype=np.uint8)
         button = (585, 502, 249, 81)
         cv2.circle(frame, (188, 555), 11, (0, 190, 0), -1)
-        with patch("rok_automation.vision.gathering.read_text_region") as ocr:
-            self.assertIsNone(read_gathering_bonus(frame, button))
-            ocr.assert_not_called()
         cv2.circle(frame, (92, 555), 11, (0, 190, 0), -1)
         with patch("rok_automation.vision.gathering.read_text_region", side_effect=(
             RuntimeError("OCR unavailable"), (), ("+269,5%",),
@@ -58,6 +54,16 @@ class TestGatheringInputReads(unittest.TestCase):
             for call in ocr.call_args_list:
                 left, _, width, _ = call.args[1]
                 self.assertTrue(92 < left < left + width < 177)
+
+    def test_first_bonus_slot_reads_without_a_pickaxe_and_excludes_second_slot(self):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        button = (793, 587, 270, 88)
+        with patch("rok_automation.vision.gathering.read_text_region", return_value=("+219%",)) as ocr:
+            self.assertEqual(read_gathering_bonus(frame, button), Decimal("219"))
+        left, top, width, height = ocr.call_args.args[1]
+        self.assertLessEqual(left, 255)
+        self.assertTrue(318 <= left + width < 360)
+        self.assertTrue(top <= 634 and 655 <= top + height)
 
     def test_gathering_duration_uses_resource_rate_and_allows_long_durations(self):
         self.assertEqual(gathering_duration(Resource.GOLD, 373_897, Decimal("269.5")), "02:11:25")
@@ -120,8 +126,8 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
             if frame[0, 0, 0] == 11:
                 first_started.set()
                 allow_first_to_finish.wait(5)
-                return Resource.GOLD, None
-            return Resource.GOLD, 373_897
+                return None
+            return 373_897
 
         def run_session():
             try:
@@ -130,8 +136,9 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
                 self.assertTrue(self.controller._dispatch_army(self.target, 1))
                 self.assertTrue(first_started.wait(3))
                 self.controller.context.account_name = "New Farm"
+                self.controller.context.preferred_resource = Resource.GOLD
                 self._mock_dispatch_frames(20)
-                self.assertTrue(self.controller._dispatch_army(self.target, 2))
+                self.assertTrue(self.controller._dispatch_army(SearchTarget(Resource.FOOD, 7), 2))
                 self.assertFalse(any("gathering time" in line for line in self.log))
                 return self.controller.context
             finally:
@@ -148,11 +155,46 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         read_bonus.assert_called_once()
         self.assertEqual(read_bonus.call_args.args[0][0, 0, 0], 23)
         self.assertEqual(self.log.count("[Warning] Old Farm | Army 1/5 gathering time unavailable (could not read node reserve)"), 1)
-        self.assertIn("[Troops] New Farm | Army 2/5 estimated farming time 02:11:25 (373,897 Gold remaining, +269.5% gathering speed)", self.log)
+        self.assertIn("[Troops] New Farm | Army 2/5 estimated farming time 00:43:48 "
+                      "(373,897 Food remaining, +269.5% gathering speed)", self.log)
         (png,) = (self.folder / "error").rglob("*.png")
         self.assertIn("gathering reserve - Old Farm", png.name)
         frame = cv2.imdecode(np.frombuffer(png.read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
         np.testing.assert_array_equal(frame, np.full((8, 10, 3), 11, dtype=np.uint8))
+
+    def test_each_unreadable_march_saves_its_own_troop_png(self):
+        set_preference("estimate_farming_time", True)
+        set_error_png_enabled(True)
+        first_saved = Event()
+
+        def log(line):
+            self.log.append(line)
+            if "Saved gathering speed bonus screenshot" in line:
+                first_saved.set()
+
+        def run_session():
+            self.controller.context.account_name = "Farm"
+            self._mock_dispatch_frames(10)
+            self.assertTrue(self.controller._dispatch_army(self.target, 1))
+            self.assertTrue(first_saved.wait(3))
+            self._mock_dispatch_frames(20)
+            self.assertTrue(self.controller._dispatch_army(self.target, 2))
+            return self.controller.context
+
+        self.controller.log = log
+        with patch.object(self.controller, "_run_session", side_effect=run_session), patch(
+            "rok_automation.automation.gathering_estimate.read_node_reserve", return_value=315_000,
+        ), patch("rok_automation.automation.gathering_estimate.read_gathering_bonus", return_value=None):
+            self.controller.run()
+
+        captures = list((self.folder / "error").rglob("gathering speed bonus - *.png"))
+        self.assertEqual(len(captures), 2)
+        frames = [cv2.imdecode(np.frombuffer(capture.read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
+                  for capture in captures]
+        self.assertCountEqual([frame[0, 0, 0] for frame in frames], [13, 23])
+        for army in (1, 2):
+            self.assertIn(f"[Warning] Farm | Army {army}/5 gathering time unavailable "
+                          "(could not read gathering speed bonus)", self.log)
 
     def test_setting_change_is_read_at_the_next_dispatch(self):
         with patch.object(self.controller, "_queue_gathering_estimate") as queue:
@@ -172,17 +214,20 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         node = GatheringScreen(np.full((8, 10, 3), 11, dtype=np.uint8), (1, 1, 4, 4))
         troops = GatheringScreen(np.full((8, 10, 3), 13, dtype=np.uint8), (1, 1, 4, 4))
         errors = Mock()
-        with patch("rok_automation.automation.gathering_estimate.read_node_reserve", return_value=(Resource.GOLD, 40)), \
+        with patch("rok_automation.automation.gathering_estimate.read_node_reserve", return_value=40), \
              patch("rok_automation.automation.gathering_estimate.read_gathering_bonus", return_value=None):
-            log_gathering_estimate("Farm", 1, node, troops, confirmed=True, errors=errors, log=self.log.append)
+            log_gathering_estimate("Farm", 1, Resource.GOLD, node, troops,
+                                   confirmed=True, errors=errors, log=self.log.append)
             errors.save.assert_called_once()
             self.assertEqual(errors.save.call_args.args, ("gathering speed bonus",))
             self.assertIs(errors.save.call_args.kwargs["frame"], troops.frame)
             self.assertEqual(len(self.log), 1)
             self.log.clear()
-            log_gathering_estimate("Farm", 2, node, troops, confirmed=False, errors=errors, log=self.log.append)
+            log_gathering_estimate("Farm", 2, Resource.GOLD, node, troops,
+                                   confirmed=False, errors=errors, log=self.log.append)
             self.assertEqual(self.log, [])
         errors.reset_mock()
-        log_gathering_estimate("Farm", 3, None, troops, confirmed=True, errors=errors, log=self.log.append)
+        log_gathering_estimate("Farm", 3, Resource.GOLD, None, troops,
+                               confirmed=True, errors=errors, log=self.log.append)
         errors.save.assert_not_called()
         self.assertIn("node details screen unavailable", self.log[0])

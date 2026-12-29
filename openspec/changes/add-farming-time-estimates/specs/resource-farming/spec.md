@@ -18,23 +18,29 @@ The farming worker SHALL check the shared **Estimate Farming Time** preference w
 
 ### Requirement: Estimate gathering time for confirmed normal marches
 
-When enabled, the worker SHALL estimate gathering the full node reserve using the node resource type, `Dự trữ` amount, and troop gathering bonus. It SHALL calculate seconds as `3600 × reserve / (hourly base rate × (1 + bonus / 100))` using rates of 138,600 for Food and Wood, 103,950 for Stone, and 46,200 for Gold. When the estimate is available, it SHALL log the reserve, bonus, and duration once after confirming the march.
+When enabled, the worker SHALL estimate gathering the full node reserve using the dispatch target's resource, the `Dự trữ` amount, and the troop gathering bonus. It SHALL calculate seconds as `3600 × reserve / (hourly base rate × (1 + bonus / 100))` using rates of 138,600 for Food and Wood, 103,950 for Stone, and 46,200 for Gold. When the estimate is available, it SHALL log the reserve, bonus, and duration once after confirming the march.
 
 #### Scenario: Both Vietnamese screens are readable
 
-- **WHEN** the node details title identifies Gold and its `Dự trữ` row shows `373.897`
+- **WHEN** the dispatch targets Gold and the node's `Dự trữ` row shows `373.897`
 - **AND** the final `Quân Mới` screen shows `+269.5%` beside the leftmost green pickaxe and `+85%` beside the next icon
 - **AND** the March is confirmed
 - **THEN** the dispatch log shows a reserve of `373,897`, a bonus of `+269.5%`, and an estimated gathering time of `02:11:25` rounded to the nearest second
 
-#### Scenario: The node card shows multiple numbers
+#### Scenario: A fallback search dispatches to a different resource
 
-- **WHEN** the node details card shows the resource title or icon, map coordinates, the level, and a reserve with Vietnamese thousands separators
-- **THEN** the worker uses the resource shown on the card and reads the amount on the `Dự trữ` row as an integer with dots as grouping separators
+- **WHEN** the worker searches for Gold first and later confirms a march to a Food node with a readable `Dự trữ` amount and troop bonus
+- **THEN** the estimate uses the Food base rate from that dispatch target without requiring the node title
+- **AND** the worker reads only the amount on the `Dự trữ` row as the reserve, with dots as thousands separators
+
+#### Scenario: The first bonus slot omits the pickaxe
+
+- **WHEN** the first slot on `Quân Mới` displays `+219%` without the icon and the next slot displays `+53.5%`
+- **THEN** the worker uses `+219%` as the gathering bonus
 
 #### Scenario: A reading is unavailable
 
-- **WHEN** the worker confirms a March but the current node type, reserve, or green-pickaxe bonus was unavailable, including when automation starts after the node card was closed
+- **WHEN** the worker confirms a March but the reserve or gathering bonus was unavailable, including when automation starts after the node card was closed
 - **THEN** the worker logs one warning for that march identifying the unreadable input, and the desktop Live Log displays the warning in yellow
 - **AND** farming continues for the current account and the remaining accounts in the selected run
 
@@ -45,7 +51,7 @@ When enabled, the worker SHALL estimate gathering the full node reserve using th
 
 ### Requirement: Retry reads and save failure screenshots
 
-The worker SHALL make up to three attempts per numeric input and stop on success. It SHALL attempt the gathering speed bonus only after reading the node reserve. After three failed attempts, it SHALL skip the estimate and, when **Save Error PNGs** is enabled, save only the full game frame used for the final failed attempt in the existing per-instance run folder.
+The worker SHALL make up to three attempts per numeric input and stop on success. It SHALL attempt the gathering speed bonus only after reading the node reserve. After three failed attempts for a march, it SHALL skip that estimate and, when **Save Error PNGs** is enabled, save only the full game frame used for its final failed attempt in the existing per-instance run folder.
 
 #### Scenario: The reserve cannot be read
 
@@ -62,6 +68,12 @@ The worker SHALL make up to three attempts per numeric input and stop on success
 
 - **WHEN** either numeric input is unreadable on an earlier attempt but readable on a later attempt
 - **THEN** the worker uses that value and exports no error PNG for that input
+
+#### Scenario: Several marches have failed reads
+
+- **WHEN** two or more confirmed marches exhaust their attempts to read an estimate input and **Save Error PNGs** is enabled
+- **THEN** the worker exports each march's own failed frame as its job finishes
+- **AND** each PNG is kept as a separate file, including when the same input fails for the same account
 
 #### Scenario: The node details screen was never observed
 

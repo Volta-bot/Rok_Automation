@@ -7,6 +7,7 @@ import numpy as np
 
 from rok_automation.game.error_screenshots import ErrorScreenshots
 from rok_automation.logic.gathering_time import gathering_duration
+from rok_automation.logic.resource_selector import Resource
 from rok_automation.vision.gathering import read_gathering_bonus, read_node_reserve
 
 
@@ -19,6 +20,7 @@ class GatheringScreen:
 def log_gathering_estimate(
     account: str,
     army_number: int,
+    resource: Resource,
     node: GatheringScreen | None,
     troops: GatheringScreen | None,
     *,
@@ -33,13 +35,10 @@ def log_gathering_estimate(
     if node is None:
         warn("node details screen unavailable")
         return
-    resource, reserve = read_node_reserve(node.frame, node.button)
+    reserve = read_node_reserve(node.frame, node.button)
     if reserve is None:
         warn("could not read node reserve")
         errors.save("gathering reserve", frame=node.frame, log_prefix="[Capture]")
-        return
-    if resource is None:
-        warn("could not read node resource type")
         return
     if troops is None:
         warn("troop composition screen unavailable")
