@@ -18,7 +18,7 @@ Place a compact second row inside the existing run-control card so the timer sta
 Auto Farm Timer   00:00:00   [ Start ]  [ Set timer ]
 ```
 
-Reuse the workspace button style for the timer actions and the app's muted disabled state for **Start**. The **Start** and **Stop** labels convey the timer state directly. The normal run controls keep their existing visual hierarchy. Use fixed-width digits for the readout and show the configured duration whenever the countdown is idle.
+Reuse the workspace button style for the timer actions and the app's muted disabled state for **Start**. The **Start** and **Stop** labels convey the timer state directly. The normal run controls keep their existing visual hierarchy. Use the app's body font across the timer row, center the readout in a fixed-width column, and show the configured duration whenever the countdown is idle.
 
 Open a small branded dialog titled **Set timer**. Use the same dark card surface, text styles, spacing, and focus treatment as the preset schedule editor. Set **Hours**, **Minutes**, and **Seconds** side by side above the dialog's single action. Prefill the configured duration or zeros. Focus **Hours** on opening, follow visual order with Tab, and restore focus to **Set timer** when the dialog closes. Show input feedback beside the fields and keep the draft available for correction.
 

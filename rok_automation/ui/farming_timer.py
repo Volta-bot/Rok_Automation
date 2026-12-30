@@ -8,7 +8,7 @@ from time import monotonic_ns
 from tkinter import ttk
 
 from rok_automation.ui.branding import brand_window
-from rok_automation.ui.theme import BODY_FONT, ModernColors
+from rok_automation.ui.theme import BODY_FONT, BOLD_FONT, ModernColors
 
 
 _SECOND_NS = 1_000_000_000
@@ -34,18 +34,20 @@ class FarmingTimerControls(ttk.Frame):
         self._tick_id: str | None = None
         self._editor: tk.Toplevel | None = None
 
-        ttk.Label(self, text="Auto Farm Timer", style="CardTitle.TLabel").pack(side=tk.LEFT, padx=(0, 12))
-        self.readout = tk.Label(
-            self, font="TkFixedFont", width=10, anchor="w", bg=ModernColors.BG_CARD,
-            fg=ModernColors.TEXT_PRIMARY,
+        ttk.Label(self, text="Auto Farm Timer", style="CardTitle.TLabel", font=BOLD_FONT).grid(
+            row=0, column=0, padx=(0, 8),
         )
-        self.readout.pack(side=tk.LEFT, padx=(0, 8))
+        self.readout = ttk.Label(
+            self, style="CardDesc.TLabel", foreground=ModernColors.TEXT_PRIMARY,
+            width=len(f"{_MAX_HOURS}:59:59"), anchor="center",
+        )
+        self.readout.grid(row=0, column=1, padx=(0, 8))
         self.toggle_button = ttk.Button(
             self, style="Workspace.TButton", width=7, command=self._toggle,
         )
-        self.toggle_button.pack(side=tk.LEFT, padx=(0, 8))
+        self.toggle_button.grid(row=0, column=2, padx=(0, 8))
         self.set_button = ttk.Button(self, text="Set timer", style="Workspace.TButton", command=self._open_editor)
-        self.set_button.pack(side=tk.LEFT)
+        self.set_button.grid(row=0, column=3)
         self.refresh()
 
     def refresh(self) -> None:
