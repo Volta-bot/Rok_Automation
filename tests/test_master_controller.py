@@ -159,7 +159,8 @@ class TestMasterController(unittest.TestCase):
         single._drain_output_queue()
         line = single.txt_console.get("1.0", tk.END)
         expected = (started + timedelta(minutes=140)).astimezone()
-        self.assertIn(f"Recommended next farming start at {expected:%H:%M:%S} (wait ", line)
+        local_time = expected.strftime("%I:%M %p").lstrip("0")
+        self.assertIn(f"Recommended next farming start at {local_time} (wait ", line)
         self.assertIn("2 of 3 regular dispatch estimates succeeded (50% threshold)", line)
 
     def test_dashboard_combines_live_reports_and_history_independently_of_launch_selection(self):
@@ -419,9 +420,10 @@ class TestMasterController(unittest.TestCase):
         second._output_queue.put(None)
         second._drain_output_queue()
         expected = (started + timedelta(minutes=220)).astimezone()
+        local_time = expected.strftime("%I:%M %p").lstrip("0")
         for controller in (first, second):
             line = controller.txt_console.get("1.0", tk.END)
-            self.assertEqual(line.count(f"Recommended next farming start at {expected:%H:%M:%S} (wait "), 1)
+            self.assertEqual(line.count(f"Recommended next farming start at {local_time} (wait "), 1)
             self.assertIn("4 of 5 regular dispatch estimates succeeded (60% threshold)", line)
 
     def test_master_restart_result_distinguishes_startup_failure_from_missing_report(self):

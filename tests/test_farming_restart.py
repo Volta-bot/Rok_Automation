@@ -9,26 +9,37 @@ class TestFarmingRestart(unittest.TestCase):
     def test_exact_threshold_uses_next_sorted_time_and_handles_ties(self):
         start = datetime(2026, 12, 29, 12, tzinfo=UTC)
         tied = start + timedelta(hours=1)
+        local_time = tied.astimezone().strftime("%I:%M %p").lstrip("0")
         reports = {"MuMu 0": FarmingReturnReport(True, True, 5, [tied, start, tied, start])}
         line = farming_restart_message(60, reports, enabled_at_launch=False)
-        self.assertIn(f"start at {tied.astimezone():%H:%M:%S} ", line)
+        self.assertIn(f"start at {local_time} (wait ", line)
         self.assertIn("4 of 5", line)
 
         # Exactly 90% returning before the last timestamp does not qualify.
         reports = {"MuMu 0": FarmingReturnReport(True, True, 10, [start] * 9 + [tied])}
         line = farming_restart_message(90, reports, enabled_at_launch=True)
-        self.assertIn(f"start at {tied.astimezone():%H:%M:%S} ", line)
+        self.assertIn(f"start at {local_time} (wait ", line)
 
-    def test_recommendation_shows_remaining_wait_in_parentheses_with_a_zero_minimum(self):
+    def test_recommendation_rounds_the_time_and_wait_up_to_whole_minutes(self):
         expected = datetime(2026, 12, 29, 13, tzinfo=UTC)
-        reports = {"MuMu 0": FarmingReturnReport(True, True, 1, [expected])}
+        local_time = expected.astimezone().strftime("%I:%M %p").lstrip("0")
+        return_time = expected - timedelta(seconds=59)
+        reports = {"MuMu 0": FarmingReturnReport(True, True, 1, [return_time])}
         with patch("rok_automation.automation.session_summary.datetime") as clock:
-            for now, wait in ((expected - timedelta(seconds=4499.5), "01:15:00"),
-                              (expected + timedelta(minutes=1), "00:00:00")):
+            for now, wait in ((expected - timedelta(seconds=4441), "01:15"),
+                              (expected + timedelta(minutes=1), "00:00")):
                 with self.subTest(now=now):
                     clock.now.return_value = now
                     line = farming_restart_message(90, reports, enabled_at_launch=True)
-                    self.assertIn(f"start at {expected.astimezone():%H:%M:%S} (wait {wait})", line)
+                    self.assertIn(f"start at {local_time} (wait {wait})", line)
+
+    def test_midnight_and_noon_have_distinct_twelve_hour_labels(self):
+        for hour, label in ((0, "12:00 AM"), (12, "12:00 PM")):
+            with self.subTest(hour=hour):
+                expected = datetime(2026, 12, 29, hour).astimezone(UTC)
+                reports = {"MuMu 0": FarmingReturnReport(True, True, 1, [expected])}
+                line = farming_restart_message(90, reports, enabled_at_launch=True)
+                self.assertIn(f"start at {label} (wait ", line)
 
     def test_insufficient_coverage_and_zero_dispatches_report_valid_count(self):
         start = datetime(2026, 12, 29, 12, tzinfo=UTC)

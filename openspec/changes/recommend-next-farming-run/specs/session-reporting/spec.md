@@ -4,7 +4,7 @@
 
 ### Requirement: Recommend when to start the next farming run
 
-When **Estimate Farming Time** was enabled at launch or for a confirmed regular dispatch, the report SHALL sort valid return times and count all confirmed regular dispatches. It SHALL show the first time the return share exceeds the threshold as local `HH:MM:SS`, followed by the wait in parentheses. If too few estimates succeed, it SHALL give the valid estimate and dispatch counts and state that a restart time could not be calculated.
+When **Estimate Farming Time** was enabled for the run or a confirmed regular dispatch, the report SHALL sort valid return times and count all confirmed regular dispatches. It SHALL display the first time the return share exceeds the threshold in local 12-hour time with AM or PM, followed by the wait in parentheses. Both round up to whole minutes. If too few estimates succeed, the report SHALL give both counts and state that a restart time could not be calculated.
 
 #### Scenario: The percentage is reached exactly before it is exceeded
 
@@ -23,13 +23,13 @@ When **Estimate Farming Time** was enabled at launch or for a confirmed regular 
 
 #### Scenario: The report includes the wait until the recommended time
 
-- **WHEN** the report is produced 75 minutes before the recommended local time
-- **THEN** it displays the recommended time followed by `(wait 01:15:00)`
+- **WHEN** the threshold is exceeded at 16:00:01 and the report is produced at 14:46:59 local time
+- **THEN** it displays `4:01 PM (wait 01:15)`
 
 #### Scenario: The recommended time has already passed
 
 - **WHEN** the report is produced after the recommended time
-- **THEN** it displays the recommended time followed by `(wait 00:00:00)`
+- **THEN** it displays the recommended time followed by `(wait 00:00)`
 
 #### Scenario: The worker resumes an older checkpoint
 

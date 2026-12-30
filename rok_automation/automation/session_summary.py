@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Iterator
 
 from rok_automation.automation.gmail_switcher import GmailIdentity
-from rok_automation.logic.gathering_time import format_duration
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 from rok_automation.runtime import base_state_dir, instance_state_dir, worker_state_file
 from rok_automation.storage import write_json
@@ -130,12 +129,15 @@ def farming_restart_message(
     if len(times) < required:
         return f"[Warning] A farming restart time could not be calculated. {coverage} ({threshold}% threshold)."
     expected = times[required - 1]
-    if expected.microsecond:
-        expected = (expected + timedelta(seconds=1)).replace(microsecond=0)
+    if expected.second or expected.microsecond:
+        expected = (expected + timedelta(minutes=1)).replace(second=0, microsecond=0)
     local = expected.astimezone()
-    wait_seconds = max(0, ceil((expected - datetime.now(UTC)).total_seconds()))
-    return (f"[Farm] Recommended next farming start at {local:%H:%M:%S} "
-            f"(wait {format_duration(wait_seconds)}). "
+    local_hour = local.hour % 12 or 12
+    period = "AM" if local.hour < 12 else "PM"
+    wait_minutes = max(0, ceil((expected - datetime.now(UTC)).total_seconds() / 60))
+    hours, minutes = divmod(wait_minutes, 60)
+    return (f"[Farm] Recommended next farming start at {local_hour}:{local.minute:02d} {period} "
+            f"(wait {hours:02d}:{minutes:02d}). "
             f"{coverage} ({threshold}% threshold).")
 
 
