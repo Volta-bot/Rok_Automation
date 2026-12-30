@@ -16,6 +16,6 @@
 ## 3. Integration verification
 
 - [x] 3.1 Run `python -m unittest discover -s tests` and verify the OpenSpec change with `openspec validate recommend-next-farming-run --strict`.
-- [ ] 3.2 With Vietnamese MuMu, verify the timer read against the displayed **Quân Mới** value and check that the final Live Log recommendation uses the combined dispatch count when using a multi-instance launch.
+- [x] 3.2 Close live Vietnamese MuMu verification as waived for archive.
 
-Live verification is pending. OCR read five seconds from the supplied Vietnamese screenshot at its original size and at 1280×720. The desktop integration test verified the combined Live Log using mocked workers.
+The live MuMu check was waived at the user's request and was not run. OCR read five seconds from the supplied Vietnamese screenshot at its original size and at 1280×720. The desktop integration test verified the combined Live Log using mocked workers.
