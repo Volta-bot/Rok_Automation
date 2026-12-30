@@ -99,6 +99,7 @@ from rok_automation.logic.resource_selector import (
 from rok_automation.ui.branding import add_window_brand
 from rok_automation.ui.farming_presets import FarmingPresetStore
 from rok_automation.ui.farming_restart import FarmingRestartRun
+from rok_automation.ui.farming_timer import FarmingTimerControls
 from rok_automation.ui.help_topics import HELP_TOPICS
 from rok_automation.ui.icons import icon_image, set_button_icon
 from rok_automation.ui.preset_controls import FarmingPresetControls, PresetLoadingControls
@@ -495,6 +496,7 @@ class ROKAutomationApp:
     """Main Application Window for ROKauto."""
 
     _run_log: TextIO | None = None
+    farming_timer: FarmingTimerControls | None = None
 
     def __init__(
         self,
@@ -699,7 +701,15 @@ class ROKAutomationApp:
         actions = ttk.Frame(shell, style="Card.TFrame", padding=(12, 7))
         actions.pack(fill=tk.X, pady=(9, 8))
         round_corners(actions, round(10 * self.display_scale))
-        self._build_run_controls(actions)
+        run_buttons = ttk.Frame(actions, style="Card.TFrame")
+        run_buttons.pack(fill=tk.X)
+        self._build_run_controls(run_buttons)
+        if self._bound_instance is None:
+            self.farming_timer = FarmingTimerControls(
+                actions, start_error=self._farming_timer_start_error,
+                on_expire=lambda: self.start_automation(from_timer=True),
+            )
+            self.farming_timer.pack(anchor="w", pady=(6, 0))
         self.resource_dashboard = ResourceDashboard(shell, "Selected emulator", scale=self.display_scale)
         self.resource_dashboard.pack(fill=tk.X, pady=(0, 10))
 
@@ -939,6 +949,13 @@ class ROKAutomationApp:
         )
         self.btn_stop.grid(row=0, column=2, sticky="ew", padx=(0, 8))
         set_button_icon(self.btn_stop, "stop", ModernColors.ACTION_TEXT, ModernColors.TEXT_MUTED)
+
+    def _farming_timer_start_error(self) -> str:
+        if self._is_running:
+            return "Wait for the current run to finish."
+        if self._instance_index is None:
+            return "Select a MuMu instance first."
+        return ""
 
     def _build_farming_options(self, parent: tk.Widget) -> None:
         ttk.Label(parent, text="Core Farming Options", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 8))
@@ -1251,10 +1268,13 @@ class ROKAutomationApp:
         self.check_emulator_connection()
 
     def _bind_instance(self, instance: EmulatorInstance) -> None:
-        if self._instance_index != instance.index:
+        changed_instance = self._instance_index != instance.index
+        self._instance_index = instance.index
+        if changed_instance:
             self._emulator_link_probe = None
             self._emulator_was_running = False
-        self._instance_index = instance.index
+            if self.farming_timer is not None:
+                self.farming_timer.clear()
         if not self.preset_controls.selected_name:
             self.opt_vip_shop.set(vip_shop_enabled(self._state_path(VIP_SHOP_FLAG_FILENAME)))
             self.opt_event_pumpkin.set(event_pumpkin_enabled(self._state_path(EVENT_PUMPKIN_FLAG_FILENAME)))
@@ -2049,9 +2069,14 @@ class ROKAutomationApp:
 
     @error_screenshot_run()
     def start_automation(
-        self, scope: str = "all", *, from_master: bool = False, restart_run: FarmingRestartRun | None = None,
+        self, scope: str = "all", *, from_master: bool = False, from_timer: bool = False,
+        restart_run: FarmingRestartRun | None = None,
     ) -> None:
         """Compile selected options and launch the automation worker subprocess."""
+        if from_timer and self._closing:
+            return
+        if not from_timer and self.farming_timer is not None:
+            self.farming_timer.stop()
         self.workspace.select(self.live_log_view)
         if self._is_running:
             self.log_warning("Automation is already running.")
@@ -2061,7 +2086,14 @@ class ROKAutomationApp:
             return
         if scope not in {"all", "gmail", "rok"}:
             raise ValueError(f"Unsupported farm scope: {scope}")
-        if not from_master:
+        if from_timer:
+            try:
+                preset_name = self.preset_controls.load_for_timer()
+            except (OSError, ValueError) as exc:
+                self.log_warning(f"Auto Farm Timer could not start. {exc}")
+                return
+            self.log_info(f'Auto Farm Timer selected preset "{preset_name}".')
+        elif not from_master:
             self.preset_controls.load_automatically()
 
         # Check options
@@ -2656,6 +2688,8 @@ class ROKAutomationApp:
     def _set_running_state(self, is_running: bool) -> None:
         """Toggle UI controls based on active running state."""
         self._is_running = is_running
+        if self.farming_timer is not None:
+            self.farming_timer.refresh()
         self.instance_selector.config(state="disabled" if is_running or self._bound_instance else "readonly")
         if is_running:
             self.btn_start.config(state=tk.DISABLED)
@@ -2705,6 +2739,8 @@ class ROKAutomationApp:
             if process is not None and process.poll() is None:
                 self._closing = False
                 return
+        if self.farming_timer is not None:
+            self.farming_timer.clear(restore_focus=False)
         self._drain_output_queue()
         if self._farming_restart_run is not None:
             self._finish_dashboard_run()

@@ -246,9 +246,34 @@ class FarmingPresetControls(ttk.Frame):
             return
         timed = loading.timed
         occurrence = timed.schedule.occurrence_at(now or datetime.now()) if timed.enabled else None
+        self._load_occurrence(occurrence, presets)
+        if occurrence is None and startup and loading.startup.enabled:
+            name = loading.startup.name
+            if name is not None and name in presets:
+                self._load_saved(name, presets)
+
+    def load_for_timer(self) -> str:
+        loading, presets = self.store.read_loading()
+        occurrence = loading.timed.schedule.occurrence_at(datetime.now())
+        if occurrence is None or occurrence.name not in presets:
+            raise ValueError("Set a preset for the current time or choose a default in Settings → Preset Loading.")
+        if loading.timed.enabled:
+            self._load_occurrence(occurrence, presets, reload=True)
+        else:
+            self._load_occurrence(None, presets)
+            self._load_saved(occurrence.name, presets)
+        return occurrence.name
+
+    def _load_occurrence(
+        self, occurrence: PresetOccurrence | None, presets: dict[str, FarmingPreset], *, reload: bool = False,
+    ) -> None:
         previous = self._timed_load
         if previous is not None:
             if previous.occurrence == occurrence:
+                if reload:
+                    name = previous.occurrence.name
+                    self._timed_load = replace(previous, loaded_options=presets[name])
+                    self._load_saved(name, presets)
                 return
             self._timed_load = None
             if previous.previous_name is not None:
@@ -264,10 +289,6 @@ class FarmingPresetControls(ttk.Frame):
             name = occurrence.name
             self._timed_load = _TimedLoad(occurrence, self.selected_name, self.capture(), presets[name])
             self._load_saved(name, presets)
-        elif startup and loading.startup.enabled:
-            name = loading.startup.name
-            if name is not None and name in presets:
-                self._load_saved(name, presets)
 
     def _load_saved(self, name: str, presets: dict[str, FarmingPreset]) -> None:
         self.selector.configure(values=sorted(presets, key=str.casefold))

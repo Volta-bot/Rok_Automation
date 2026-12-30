@@ -59,6 +59,16 @@ HELP_TOPICS = (
                 "starred characters in the current Gmail. Both off farms the active character once.",
             ),
             (
+                "Auto Farm Timer",
+                "In the standalone Single Controller, select a MuMu instance, click Set timer, "
+                "and choose Hours, Minutes, and Seconds. Start timer begins one countdown. "
+                "Stop cancels it and keeps the duration for Start. To remove the duration, "
+                "open Set timer and click Clear timer. A manual automation start cancels the countdown. "
+                "When the timer expires, the app checks local time and starts with the saved "
+                "preset for that window or the default in Settings → Preset Loading. "
+                "The timer uses that schedule even when timed loading for manual starts is off.",
+            ),
+            (
                 "Gmail-only cycle",
                 "Turn off both farming options and all optional routines, leave Switch Gmail Accounts checked, "
                 "and press Start. "

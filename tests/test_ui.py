@@ -381,6 +381,9 @@ class TestROKAutomationApp(unittest.TestCase):
         controls.selector.current(0)
         controls.selector.event_generate("<<ComboboxSelected>>")
         width, height = self.root.minsize()
+        # Exercise wheel forwarding even when the options fit at the normal minimum size.
+        height = height * 3 // 4
+        self.root.minsize(width, height)
         self.root.geometry(f"{width}x{height}")
         self.root.deiconify()
         self.root.update_idletasks()
