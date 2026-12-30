@@ -125,7 +125,8 @@ def main():
     if args.case:
         print(json.dumps(run_case(args.case, args.samples), ensure_ascii=True))
         return
-    env = dict(os.environ, ROK_CUDA_OCR="0", ROK_DIRECTML_OCR="0", ROK_OCR_BACKEND="rapidocr")
+    env = dict(os.environ, ROK_CUDA_OCR="0", ROK_DIRECTML_OCR="0", ROK_OCR_BACKEND="rapidocr",
+               ROK_TEMPLATE_MATCHER="opencv")
     env.pop("ROK_VISION_ASSETS", None)
     native = dict(env, ROK_OCR_BACKEND="rust", ROK_VISION_ASSETS=str(args.assets.resolve()),
                   PYTHONPATH=str(args.wheel.resolve()))

@@ -148,7 +148,8 @@ def main():
     if args.case:
         report = run_case(args.case, args.samples, args.output.parent)
     else:
-        env = dict(os.environ, ROK_DIRECTML_OCR="0", ROK_CUDA_OCR="0", ROK_OCR_BACKEND="rapidocr")
+        env = dict(os.environ, ROK_DIRECTML_OCR="0", ROK_CUDA_OCR="0", ROK_OCR_BACKEND="rapidocr",
+                   ROK_TEMPLATE_MATCHER="opencv")
         templates = dict((p.relative_to(ROOT).as_posix(), sha256_file(p))
                          for p in sorted((ROOT / "templates").rglob("*.png")))
         report = {"settings": {"platform": platform.platform(), "machine": platform.machine(),

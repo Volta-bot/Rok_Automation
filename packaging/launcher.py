@@ -27,6 +27,7 @@ def main() -> int:
         import importlib.util
         import tkinter as tk
         import cv2
+        from _rok_vision._rok_vision import match_template
         from rok_automation.vision.account_label import _get_ocr_engine, read_text_detections, run_ocr
         from rok_automation.vision.screen import _PROJECT_ROOT
         from rok_automation.ui.app import ROKAutomationApp
@@ -50,6 +51,10 @@ def main() -> int:
         single = run_ocr(frame[7:62, 20:250], detect_text=False)
         if expected not in lines or single.txts != (expected,):
             raise RuntimeError(f"OCR self-test expected {expected!r}, got full {lines!r} and line {single.txts!r}")
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        score, location = match_template(gray, gray[16:51, 27:165])
+        if score < 0.999 or location != (27, 16):
+            raise RuntimeError(f"Rust template matcher self-test returned {score:.4f} at {location}")
         templates = list((_PROJECT_ROOT / "templates").rglob("*.png"))
         if not templates or any(cv2.imread(str(path)) is None for path in templates):
             raise RuntimeError("Missing or unreadable templates")
@@ -64,7 +69,8 @@ def main() -> int:
             raise RuntimeError("GUI could not launch its bundled worker")
         window.destroy()
         print(json.dumps({"ok": True, "templates": len(templates), "ocr": lines,
-                          "backend": engine.backend, "cpu_onnxruntime": engine.runtime_version}))
+                          "backend": engine.backend, "cpu_onnxruntime": engine.runtime_version,
+                          "template_matcher": "rust"}))
         return 0
 
     if not sys.argv[1:] and Path(sys.executable).stem.lower() != "rokauto-worker":

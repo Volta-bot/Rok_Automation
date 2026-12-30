@@ -10,6 +10,7 @@ use pyo3::exceptions::{PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 
 mod ocr;
+mod template_match;
 
 #[repr(C)]
 struct OrtApiBase {
@@ -68,6 +69,8 @@ fn probe_cpu_bundle(runtime: PathBuf, assets: Vec<PathBuf>) -> PyResult<String> 
 fn _rok_vision(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_class::<ocr::CpuOcr>()?;
+    module.add_class::<template_match::FrameMatcher>()?;
     module.add_function(wrap_pyfunction!(probe_cpu_bundle, module)?)?;
+    module.add_function(wrap_pyfunction!(template_match::match_template, module)?)?;
     Ok(())
 }

@@ -22,9 +22,9 @@ The first deliverable is the existing Windows x64 portable ZIP with offline CPU-
 
 ## 3. Port the main template matcher
 
-- [ ] 3.1 Implement normalized mean-centered template matching with a stride-aware grayscale frame view and return the winning score and location. Verify OpenCV parity for contiguous and cropped views, small and exact-size images, oversized templates, uniform images, ties, and scores near existing thresholds.
-- [ ] 3.2 Route `ScreenDetector._match_at_scale` through the Rust path with the existing resize behavior first. Compare selected scale, location, and decision for the current fixtures and moved-control cases. Run the screen-retry, search-position-cache, button-position, and farming-performance tests.
-- [ ] 3.3 Profile scale search with the Python–Rust transfer included. Port or cache resize work only where measurements support it. Verify a faster broad-scan path, preserved focused-scan latency and decisions, and template cache behavior before enabling it by default. Smoke-test the portable extension after the matcher changes.
+- [x] 3.1 Implement normalized mean-centered template matching with a stride-aware grayscale frame view and return the winning score and location. Verify OpenCV parity for contiguous and cropped views, small and exact-size images, oversized templates, uniform images, ties, and scores near existing thresholds.
+- [x] 3.2 Route `ScreenDetector._match_at_scale` through the Rust path with the existing resize behavior first. Compare selected scale, location, and decision for the current fixtures and moved-control cases. Run the screen-retry, search-position-cache, button-position, and farming-performance tests.
+- [x] 3.3 Profile scale search with the Python–Rust transfer included. Port or cache resize work only where measurements support it. Verify a faster broad-scan path, preserved focused-scan latency and decisions, and template cache behavior before enabling it by default. Smoke-test the portable extension after the matcher changes.
 
 ## 4. Port the remaining main-screen pixel operations
 

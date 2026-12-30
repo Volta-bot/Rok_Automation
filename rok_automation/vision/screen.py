@@ -21,6 +21,7 @@ from rok_automation.vision.account_label import (
     read_text_detections,
 )
 from rok_automation.vision.green_route import detect_green_incoming_route
+from rok_automation.vision.template_match import native_frame_matcher
 
 
 class ScreenState(str, Enum):
@@ -1190,6 +1191,8 @@ class ScreenDetector:
         best_match = (0, 0, 1.0)
         scale_start = round(minimum_scale * 100)
         scale_end = round(maximum_scale * 100)
+        native = native_frame_matcher()
+        matcher = native(frame) if native is not None else None
         cache_key = cls._scale_cache_key(
             frame,
             template,
@@ -1202,7 +1205,7 @@ class ScreenDetector:
                 if not scale_start <= scale_step <= scale_end:
                     continue
                 checked_steps.add(scale_step)
-                score, location = cls._match_at_scale(frame, template, scale_step)
+                score, location = cls._match_at_scale(frame, template, scale_step, matcher=matcher)
                 if score > best_score:
                     best_score = score
                     best_match = (location[0], location[1], scale_step / 100.0)
@@ -1230,7 +1233,7 @@ class ScreenDetector:
             if width > frame.shape[1] or height > frame.shape[0]:
                 continue
 
-            max_score, max_location = cls._match_at_scale(frame, template, scale_step)
+            max_score, max_location = cls._match_at_scale(frame, template, scale_step, matcher=matcher)
             if max_score > best_score:
                 best_score = max_score
                 best_match = (max_location[0], max_location[1], scale)
@@ -1267,6 +1270,8 @@ class ScreenDetector:
         frame: Any,
         template: Any,
         scale_step: int,
+        *,
+        matcher=None,
     ) -> tuple[float, tuple[int, int]]:
         scale = scale_step / 100.0
         width = max(1, round(template.shape[1] * scale))
@@ -1282,6 +1287,12 @@ class ScreenDetector:
                 interpolation=cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC,
             )
         )
+        if matcher is None:
+            native = native_frame_matcher()
+            if native is not None:
+                matcher = native(frame)
+        if matcher is not None:
+            return matcher.strongest_match(resized)
         result = cv2.matchTemplate(frame, resized, cv2.TM_CCOEFF_NORMED)
         _min_score, max_score, _min_location, max_location = cv2.minMaxLoc(result)
         return float(max_score), (int(max_location[0]), int(max_location[1]))
