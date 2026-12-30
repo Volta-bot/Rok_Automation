@@ -6,6 +6,8 @@ import os
 import cv2
 import numpy as np
 
+from rok_automation.vision.image_pixels import to_grayscale
+
 
 FEATURE_PIXELS_ENV = "ROK_FEATURE_PIXELS"
 
@@ -100,7 +102,7 @@ def feature_gray(image, *, blur=False):
     if native is not None:
         data = native.gray_feature(image, image.ndim == 3, blur)
         return np.frombuffer(data, dtype=np.uint8).reshape(image.shape[:2])
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    gray = to_grayscale(image)
     return cv2.GaussianBlur(gray, (5, 5), 0) if blur else gray
 
 

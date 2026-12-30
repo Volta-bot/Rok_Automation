@@ -15,6 +15,7 @@ from rok_automation.vision.account_label import read_text_detections
 from rok_automation.vision.alliance_resource import read_alliance_tag, resource_center_is_building
 from rok_automation.vision.button_positions import STATIC_BUTTON_POSITIONS
 from rok_automation.vision.feature_pixels import frame_match, pixel_mask, strongest_match
+from rok_automation.vision.image_pixels import read_image
 from rok_automation.game.console import format_log
 from rok_automation.game.error_screenshots import report_failure
 from rok_automation.runtime import base_state_dir, worker_state_file
@@ -279,7 +280,7 @@ class AllianceResourceFarmer:
             return cached
         # Search the actual bottom menu at realistic icon sizes, rather than
         # accepting a tiny global match on another control.
-        template = cv2.imread(str(_TEMPLATES / 'menu_shield.png'))
+        template = read_image(_TEMPLATES / 'menu_shield.png')
         fh, fw = self.frame.shape[:2]
         left, top = round(fw * .45), round(fh * .82)
         roi = self.frame[top:fh, left:round(fw * .9)]
@@ -389,8 +390,8 @@ class AllianceResourceFarmer:
         if cached:
             return cached
         """Match inside the preset column so unrelated global hits cannot win."""
-        template = cv2.imread(str(_TEMPLATES / "preset_1_button.png"))
-        other = cv2.imread(str(_TEMPLATES / "preset_2_button.png"))
+        template = read_image(_TEMPLATES / "preset_1_button.png")
+        other = read_image(_TEMPLATES / "preset_2_button.png")
         if template is None:
             return None
         fh, fw = self.frame.shape[:2]

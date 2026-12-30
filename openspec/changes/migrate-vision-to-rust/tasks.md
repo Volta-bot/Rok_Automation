@@ -42,9 +42,9 @@ The first deliverable is the existing Windows x64 portable ZIP with offline CPU-
 
 ## 6. Port capture-side pixel work and diagnostics
 
-- [ ] 6.1 Move screenshot and template PNG decoding, shared grayscale conversion, and PNG writing behind the Rust bridge. Verify cache lifetime, bounded file-frame retention, memory-only captures, and screenshot export with the memory-capture and screen tests.
-- [ ] 6.2 Port MuMu frame conversion and vertical flip, ADB PNG decoding, landscape crop and resize, and native-versus-ADB display comparison. Preserve buffer ownership and fallback behavior. Run capture-normalization, ADB, and native capture regression checks against matching and mismatched displays.
-- [ ] 6.3 Port diagnostic screenshot encoding and placeholder frames, then update remaining vision-level exception and type boundaries. Audit direct NumPy and OpenCV imports across vision, game, automation, and the launcher. Only remove dependencies whose required callers have migrated. Verify error images, launch diagnostics, and error recovery with the existing tests.
+- [x] 6.1 Move screenshot and template PNG decoding, shared grayscale conversion, and PNG writing behind the Rust bridge. Verify cache lifetime, bounded file-frame retention, memory-only captures, and screenshot export with the memory-capture and screen tests.
+- [x] 6.2 Port MuMu frame conversion and vertical flip, ADB PNG decoding, landscape crop and resize, and native-versus-ADB display comparison. Preserve buffer ownership and fallback behavior. Run capture-normalization, ADB, and native capture regression checks against matching and mismatched displays.
+- [x] 6.3 Port diagnostic screenshot encoding and placeholder frames, then update remaining vision-level exception and type boundaries. Audit direct NumPy and OpenCV imports across vision, game, automation, and the launcher. Only remove dependencies whose required callers have migrated. Verify error images, launch diagnostics, and error recovery with the existing tests.
 
 ## 7. Verify the final release
 

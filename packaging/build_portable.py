@@ -51,6 +51,7 @@ def verify_extracted_candidate(archive: Path, smoke: Path) -> None:
                LOCALAPPDATA=str(profile / "local"), XDG_CACHE_HOME=str(profile / "cache"),
                ROK_STATE_DIR=str(profile / "state"), ROK_CUDA_OCR="0", ROK_DIRECTML_OCR="0",
                ROK_SCREEN_PIXELS="rust",
+               ROK_CAPTURE_PIXELS="rust",
                PATH=os.pathsep.join((str(Path(os.environ["SystemRoot"]) / "System32"), os.environ["SystemRoot"])))
     smoke_worker(smoke / "extracted" / "ROKauto", cwd, env)
 

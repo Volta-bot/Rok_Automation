@@ -26,11 +26,11 @@ def main() -> int:
         import json
         import importlib.util
         import tkinter as tk
-        import cv2
         from _rok_vision._rok_vision import ColorFrameMatcher, match_template, viewport_card_shifts
         from rok_automation.vision.account_label import _get_ocr_engine, read_text_detections, run_ocr
         from rok_automation.vision.screen import _PROJECT_ROOT
         from rok_automation.vision.screen_pixels import native_screen_pixels
+        from rok_automation.vision.image_pixels import decode_image, diagnostic_png, native_capture_pixels, read_image, to_grayscale
         from rok_automation.ui.app import ROKAutomationApp
 
         if not getattr(sys, "frozen", False):
@@ -42,7 +42,7 @@ def main() -> int:
         if getattr(engine, "backend", None) != "rust-cpu":
             raise RuntimeError("The portable worker requires the Rust CPU OCR backend")
         fixture = _PROJECT_ROOT / "vision_assets" / "vietnamese_ocr.png"
-        frame = cv2.imread(str(fixture))
+        frame = read_image(fixture)
         if frame is None:
             raise RuntimeError(f"Missing or unreadable OCR self-test fixture {fixture}")
         height, width = frame.shape[:2]
@@ -52,7 +52,7 @@ def main() -> int:
         single = run_ocr(frame[7:62, 20:250], detect_text=False)
         if expected not in lines or single.txts != (expected,):
             raise RuntimeError(f"OCR self-test expected {expected!r}, got full {lines!r} and line {single.txts!r}")
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = to_grayscale(frame)
         score, location = match_template(gray, gray[16:51, 27:165])
         if score < 0.999 or location != (27, 16):
             raise RuntimeError(f"Rust template matcher self-test returned {score:.4f} at {location}")
@@ -62,8 +62,12 @@ def main() -> int:
         color_score, color_location = ColorFrameMatcher(frame).strongest_match(frame[16:51, 27:165])
         if color_score < 0.999 or color_location != (27, 16) or viewport_card_shifts([("card", 20)], [("card", 15)], 720) != [(0, 5)]:
             raise RuntimeError("Rust feature pixel operations self-test failed")
+        capture = native_capture_pixels()
+        diagnostic = decode_image(diagnostic_png(240, 100, ["Capture unavailable"]))
+        if capture is None or diagnostic is None or diagnostic.shape != (100, 240, 3) or diagnostic.max() <= diagnostic.min():
+            raise RuntimeError("Rust capture diagnostics self-test failed")
         templates = list((_PROJECT_ROOT / "templates").rglob("*.png"))
-        if not templates or any(cv2.imread(str(path)) is None for path in templates):
+        if not templates or any(read_image(path, grayscale=True) is None for path in templates):
             raise RuntimeError("Missing or unreadable templates")
         window = tk.Tk()
         window.withdraw()
@@ -77,7 +81,8 @@ def main() -> int:
         window.destroy()
         print(json.dumps({"ok": True, "templates": len(templates), "ocr": lines,
                           "backend": engine.backend, "cpu_onnxruntime": engine.runtime_version,
-                          "template_matcher": "rust", "screen_pixels": "rust", "feature_pixels": "available"}))
+                          "template_matcher": "rust", "screen_pixels": "rust", "feature_pixels": "available",
+                          "capture_pixels": "rust"}))
         return 0
 
     if not sys.argv[1:] and Path(sys.executable).stem.lower() != "rokauto-worker":

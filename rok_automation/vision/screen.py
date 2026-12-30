@@ -20,6 +20,7 @@ from rok_automation.vision.account_label import (
     read_text_detections,
 )
 from rok_automation.vision.green_route import detect_green_incoming_route
+from rok_automation.vision.image_pixels import Frame, read_image, to_grayscale, write_image
 from rok_automation.vision.screen_pixels import close_edges, color_row_counts, hsv_components
 from rok_automation.vision.template_match import native_frame_matcher
 
@@ -259,7 +260,7 @@ def _trim_file_frames() -> None:
 
 
 def cache_captured_frame(
-    path: str | Path, bgr_frame: Any, *, memory_only: bool = False,
+    path: str | Path, bgr_frame: Frame, *, memory_only: bool = False,
 ) -> None:
     """Store a freshly captured BGR frame in memory to avoid disk re-reads."""
 
@@ -272,61 +273,43 @@ def cache_captured_frame(
             mtime_ns, size = stat.st_mtime_ns, stat.st_size
         except OSError:
             mtime_ns, size = -1, -1
-    gray_frame = (
-        cv2.cvtColor(bgr_frame, cv2.COLOR_BGR2GRAY)
-        if bgr_frame.ndim == 3
-        else bgr_frame
-    )
+    gray_frame = to_grayscale(bgr_frame)
     _trim_file_frames()
     _FRAME_CACHE[resolved] = (mtime_ns, size, bgr_frame, gray_frame)
 
 
-def load_color_frame(path: str | Path) -> Any:
+def _load_frame_pair(path: str | Path) -> tuple[Frame, Frame] | None:
+    resolved = Path(path).resolve()
+    cached = _FRAME_CACHE.get(resolved)
+    if cached is not None and cached[0] is None:
+        return cached[2], cached[3]
+    try:
+        stat = resolved.stat()
+        mtime_ns, size = stat.st_mtime_ns, stat.st_size
+    except OSError:
+        mtime_ns, size = -2, -2
+    cached = _FRAME_CACHE.get(resolved)
+    if cached is not None and (cached[0] is None or cached[:2] == (mtime_ns, size)):
+        return cached[2], cached[3]
+    bgr = read_image(resolved)
+    if bgr is None:
+        return None
+    gray = to_grayscale(bgr)
+    _trim_file_frames()
+    _FRAME_CACHE[resolved] = (mtime_ns, size, bgr, gray)
+    return bgr, gray
+
+
+def load_color_frame(path: str | Path) -> Frame | None:
     """Load a BGR screenshot, serving from memory when unchanged on disk."""
-
-    resolved = Path(path).resolve()
-    cached = _FRAME_CACHE.get(resolved)
-    if cached is not None and cached[0] is None:
-        return cached[2]
-    try:
-        stat = resolved.stat()
-        mtime_ns, size = stat.st_mtime_ns, stat.st_size
-    except OSError:
-        mtime_ns, size = -2, -2
-    cached = _FRAME_CACHE.get(resolved)
-    if cached is not None and cached[0] == mtime_ns and cached[1] == size:
-        return cached[2]
-    bgr = cv2.imread(str(resolved), cv2.IMREAD_COLOR)
-    if bgr is None:
-        return None
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    _trim_file_frames()
-    _FRAME_CACHE[resolved] = (mtime_ns, size, bgr, gray)
-    return bgr
+    frames = _load_frame_pair(path)
+    return frames[0] if frames is not None else None
 
 
-def load_gray_frame(path: str | Path) -> Any:
+def load_gray_frame(path: str | Path) -> Frame | None:
     """Load a grayscale screenshot, serving from memory when unchanged on disk."""
-
-    resolved = Path(path).resolve()
-    cached = _FRAME_CACHE.get(resolved)
-    if cached is not None and cached[0] is None:
-        return cached[3]
-    try:
-        stat = resolved.stat()
-        mtime_ns, size = stat.st_mtime_ns, stat.st_size
-    except OSError:
-        mtime_ns, size = -2, -2
-    cached = _FRAME_CACHE.get(resolved)
-    if cached is not None and cached[0] == mtime_ns and cached[1] == size:
-        return cached[3]
-    bgr = cv2.imread(str(resolved), cv2.IMREAD_COLOR)
-    if bgr is None:
-        return None
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    _trim_file_frames()
-    _FRAME_CACHE[resolved] = (mtime_ns, size, bgr, gray)
-    return gray
+    frames = _load_frame_pair(path)
+    return frames[1] if frames is not None else None
 
 
 def save_frame(path: str | Path, destination: str | Path | None = None) -> Path:
@@ -336,18 +319,18 @@ def save_frame(path: str | Path, destination: str | Path | None = None) -> Path:
         raise FileNotFoundError(f"Could not read screenshot: {path}")
     output = Path(destination if destination is not None else path).expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(str(output), frame):
+    if not write_image(output, frame):
         raise OSError(f"Could not save screenshot: {output}")
     # The exported path is file-backed and must notice later edits on disk.
     cache_captured_frame(output, frame)
     return output
 
 
-def _load_gray_template(path: Path) -> Any:
+def _load_gray_template(path: Path) -> Frame:
     cached = _TEMPLATE_CACHE.get(path)
     if cached is not None:
         return cached
-    image_template = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    image_template = read_image(path, grayscale=True)
     if image_template is None:
         raise FileNotFoundError(f"Missing UI template: {path}")
     _TEMPLATE_CACHE[path] = image_template

@@ -9,7 +9,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-import cv2
 import numpy as np
 
 from rok_automation.game.adb import AdbError, AdbInput, _run, _run_global, find_adb_executable
@@ -22,6 +21,7 @@ from rok_automation.game.emulators import (
 from rok_automation.game.frame import normalize_capture
 from rok_automation.game.interface import TimingConfig
 from rok_automation.game.mumu_ads import capture_without_mumu_ad
+from rok_automation.vision.image_pixels import decode_image, display_pixel_difference
 from rok_automation.vision.screen import cache_captured_frame
 from rok_automation.performance import timed
 from rok_automation.runtime import data_root
@@ -54,7 +54,7 @@ class AdbFrameSource:
         data = _run(self.adb_path, self.serial, ["exec-out", "screencap", "-p"], timeout=25)
         if not data:
             raise AdbError("ADB returned an empty screenshot")
-        frame = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+        frame = decode_image(data)
         if frame is None:
             raise AdbError("ADB returned an invalid screenshot. Check that MuMu is running.")
         return frame
@@ -104,7 +104,7 @@ class FallbackFrameSource:
         if self.primary is not None:
             try:
                 return _validate_frame(self.primary.capture())
-            except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+            except (AdbError, EmulatorError, OSError, ValueError) as exc:
                 if self.log is not None:
                     self.log(f"Native capture failed ({exc}); switching to ADB screenshots")
                 failed_source = self.primary
@@ -119,14 +119,14 @@ class FallbackFrameSource:
         self._next_recovery = time.monotonic() + self._recovery_interval
         try:
             candidate = self._reopen()
-        except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+        except (AdbError, EmulatorError, OSError, ValueError) as exc:
             if self.log is not None:
                 self.log(f"Native capture retry failed ({exc}); continuing with ADB screenshots")
             return
         if self._verify is not None:
             try:
                 verified = bool(self._verify(candidate))
-            except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+            except (AdbError, EmulatorError, OSError, ValueError) as exc:
                 if self.log is not None:
                     self.log(
                         f"Recovered native capture could not be verified ({exc}); "
@@ -151,9 +151,7 @@ def _matching_displays(native_frame, adb_frame) -> bool:
     """Reject a different display, orientation or colour order before tapping."""
     if native_frame.shape != adb_frame.shape or native_frame.ndim != 3:
         return False
-    native_small = cv2.resize(native_frame, (160, 90), interpolation=cv2.INTER_AREA)
-    adb_small = cv2.resize(adb_frame, (160, 90), interpolation=cv2.INTER_AREA)
-    return float(np.mean(cv2.absdiff(native_small, adb_small))) < 25.0
+    return display_pixel_difference(native_frame, adb_frame) < 25.0
 
 
 def _verify_native_capture(native_source, adb_source) -> None:
@@ -161,7 +159,7 @@ def _verify_native_capture(native_source, adb_source) -> None:
     native_frame = _validate_frame(native_source.capture())
     try:
         adb_frame = _validate_frame(adb_source.capture())
-    except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+    except (AdbError, EmulatorError, OSError, ValueError) as exc:
         raise _AdbVerificationError(str(exc)) from exc
     if not _matching_displays(native_frame, adb_frame):
         raise EmulatorError("native and ADB frames do not match")
@@ -170,7 +168,7 @@ def _verify_native_capture(native_source, adb_source) -> None:
 def _native_capture_matches_adb(native_source, adb_source) -> bool:
     try:
         _verify_native_capture(native_source, adb_source)
-    except (AdbError, EmulatorError, OSError, ValueError, cv2.error):
+    except (AdbError, EmulatorError, OSError, ValueError):
         return False
     return True
 
@@ -230,7 +228,7 @@ class NativeInterface(AdbInput):
                 height, width = frame.shape[:2]
                 self._guest_size = (width, height)
                 return frame
-            except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+            except (AdbError, EmulatorError, OSError, ValueError) as exc:
                 if attempt:
                     raise AdbError(f"Screenshot still unavailable after recovery: {exc}") from exc
                 if getattr(self, "log", None) is not None:
@@ -326,7 +324,7 @@ def open_native_interface(
         except _AdbVerificationError as exc:
             last_error = exc
             adb_verification_failed = True
-        except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+        except (AdbError, EmulatorError, OSError, ValueError) as exc:
             last_error = exc
             adb_verification_failed = False
         else:
@@ -343,7 +341,7 @@ def open_native_interface(
         # worked, so keep it instead of degrading to ADB capture as well.
         try:
             native_source = family.open_capture(instance)
-        except (AdbError, EmulatorError, OSError, ValueError, cv2.error) as exc:
+        except (AdbError, EmulatorError, OSError, ValueError) as exc:
             last_error = exc
             native_source = None
         else:

@@ -2,9 +2,8 @@
 
 from collections import OrderedDict
 
-import cv2
-
 from rok_automation.vision.feature_pixels import pixel_difference, strongest_match
+from rok_automation.vision.image_pixels import to_grayscale
 
 
 class ButtonPositionCache:
@@ -17,7 +16,7 @@ class ButtonPositionCache:
         if min(w, h) < 12 or x < 0 or y < 0 or x + w > frame.shape[1] or y + h > frame.shape[0]:
             return
         patch = frame[y:y+h, x:x+w].copy()
-        gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if patch.ndim == 3 else patch
+        gray = to_grayscale(patch)
         if float(gray.std()) < 8:
             return
         key = (frame.shape, name)

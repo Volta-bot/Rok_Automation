@@ -9,9 +9,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 
-import cv2
-import numpy as np
-
 from rok_automation.game.adb import AdbError, AdbInput, _run, _run_global, find_adb_executable
 from rok_automation.game.emulators import EmulatorError, EmulatorInstance
 from rok_automation.game.emulators.mumu import MuMuFamily, MuMuInitializationError
@@ -20,6 +17,7 @@ from rok_automation.game.mumu_ads import capture_without_mumu_ad
 from rok_automation.game.mumu_windows import close_new_manager_windows, manager_windows
 from rok_automation.game.native import AdbFrameSource, NativeInterface
 from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT
+from rok_automation.vision.image_pixels import Frame, write_image
 from rok_automation.vision.screen import ScreenDetector, ScreenState
 
 _ROK_PACKAGES = ("com.rok.gp.vn", "com.lilithgame.roc.gp")
@@ -144,7 +142,7 @@ def _launch_mumu(
 
 def _clear_launch_ad(
     adb: str, serial: str, report: Callable[[str], None], pause_flag_path: Path,
-) -> np.ndarray:
+) -> Frame:
     source = AdbFrameSource(adb, serial)
     guest_size = (0, 0)
 
@@ -161,11 +159,11 @@ def _clear_launch_ad(
     return capture_without_mumu_ad(capture, tap, time.sleep, report)
 
 
-def _wait_for_rok_view(capture: Callable[[], np.ndarray], screenshot: Path) -> None:
+def _wait_for_rok_view(capture: Callable[[], Frame], screenshot: Path) -> None:
     detector = ScreenDetector()
     deadline = time.monotonic() + ACCOUNT_LOAD_TIMEOUT
     while time.monotonic() < deadline:
-        if not cv2.imwrite(str(screenshot), capture()):
+        if not write_image(screenshot, capture()):
             raise EmulatorError("Could not save the Rise of Kingdoms startup screenshot.")
         detected = detector.detect(screenshot, candidate_states=_READY_VIEWS, read_account=False)
         if detected.state in _READY_VIEWS:

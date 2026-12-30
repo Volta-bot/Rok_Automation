@@ -5,10 +5,8 @@ from __future__ import annotations
 import ctypes
 from pathlib import Path
 
-import cv2
-import numpy as np
-
 from rok_automation.game.emulators import EmulatorError
+from rok_automation.vision.image_pixels import Frame, upright_renderer_frame
 
 
 class MuMuFrameSource:
@@ -36,7 +34,7 @@ class MuMuFrameSource:
         if self._handle <= 0:
             raise EmulatorError("MuMu renderer connection failed")
 
-    def capture(self) -> np.ndarray:
+    def capture(self) -> Frame:
         width, height = ctypes.c_int(), ctypes.c_int()
         result = self._capture(self._handle, 0, 0, ctypes.byref(width), ctypes.byref(height), None)
         if result != 0 or not (0 < width.value <= 8192 and 0 < height.value <= 8192):
@@ -47,8 +45,8 @@ class MuMuFrameSource:
         result = self._capture(self._handle, 0, size, ctypes.byref(width), ctypes.byref(height), pixels)
         if result != 0 or (width.value, height.value) != expected:
             raise EmulatorError("MuMu renderer could not capture the display")
-        rgba = np.ctypeslib.as_array(pixels).reshape((height.value, width.value, 4))
-        return cv2.cvtColor(cv2.flip(rgba, 0), cv2.COLOR_RGBA2BGR)
+        rgba = memoryview(pixels).cast("B", (height.value, width.value, 4))
+        return upright_renderer_frame(rgba)
 
     def close(self) -> None:
         if self._handle:

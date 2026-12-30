@@ -14,15 +14,13 @@ from pathlib import Path
 from threading import Lock
 from typing import TextIO
 
-import cv2
-import numpy as np
-
 from rok_automation.game.console import safe_print
 from rok_automation.game.emulators import EmulatorFamily, EmulatorInstance
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
 from rok_automation.game.interface import GameInterface
 from rok_automation.runtime import data_root
 from rok_automation.settings import preference_enabled, set_preference
+from rok_automation.vision.image_pixels import Frame, diagnostic_png, encode_png
 from rok_automation.vision.screen import load_color_frame
 
 
@@ -105,15 +103,11 @@ def _write_unique(folder: Path, stem: str, png: bytes) -> Path:
         return path
 
 
-def _unavailable_frame(kind: str, reason: str | None) -> np.ndarray:
+def _unavailable_png(kind: str, reason: str | None) -> bytes:
     width, height = CANONICAL_CAPTURE_SIZE
-    frame = np.full((height, width, 3), 28, dtype=np.uint8)
     detail = (reason or "No frame was captured before this failure.").encode("ascii", "replace").decode()
     lines = [f"ROKauto: {kind}", "Emulator screenshot unavailable", *textwrap.wrap(detail, width=91)[:12]]
-    for row, line in enumerate(lines):
-        cv2.putText(frame, line, (48, 66 + row * 38), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.75, (235, 235, 235), 1, cv2.LINE_AA)
-    return frame
+    return diagnostic_png(width, height, lines)
 
 
 class _ErrorRun:
@@ -236,7 +230,7 @@ class ErrorScreenshots:
 
     def save(
         self, kind: str, screenshot: Path | None = None, *, reason: str | None = None,
-        log_prefix: str = "[Error]", frame: np.ndarray | None = None,
+        log_prefix: str = "[Error]", frame: Frame | None = None,
     ) -> Path | None:
         if self.instance is None or kind not in _ERROR_PNG_KINDS or not error_png_enabled():
             return None
@@ -245,20 +239,16 @@ class ErrorScreenshots:
                 if isinstance(source, (Path, str)):
                     try:
                         frame = load_color_frame(source)
-                    except (OSError, ValueError, cv2.error):
+                    except (OSError, ValueError):
                         continue
                     if frame is not None:
                         break
         has_frame = frame is not None
         try:
-            if not has_frame:
-                frame = _unavailable_frame(kind, reason)
-            ok, image = cv2.imencode(".png", frame)
-            if not ok:
-                raise OSError("PNG encoding failed")
-            path = self._run.write_png(self.instance, self._stem(kind), image.tobytes())
+            png = encode_png(frame) if frame is not None else _unavailable_png(kind, reason)
+            path = self._run.write_png(self.instance, self._stem(kind), png)
             self._files.append((kind, path))
-        except (OSError, ValueError, cv2.error) as exc:
+        except (OSError, ValueError) as exc:
             self.log(f"[Error] Could not write {kind} error PNG ({exc})")
             return None
         description = "screenshot" if has_frame else "diagnostic (no frame available)"

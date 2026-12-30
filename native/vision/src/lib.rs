@@ -9,6 +9,7 @@ use libloading::os::windows::{
 use pyo3::exceptions::{PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 
+mod capture_pixels;
 mod feature_pixels;
 mod ocr;
 mod screen_pixels;
@@ -74,6 +75,20 @@ fn _rok_vision(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<template_match::FrameMatcher>()?;
     module.add_class::<template_match::ColorFrameMatcher>()?;
     module.add_function(wrap_pyfunction!(probe_cpu_bundle, module)?)?;
+    module.add_function(wrap_pyfunction!(capture_pixels::decode_png, module)?)?;
+    module.add_function(wrap_pyfunction!(capture_pixels::encode_png, module)?)?;
+    module.add_function(wrap_pyfunction!(capture_pixels::capture_gray, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        capture_pixels::flip_renderer_frame,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(capture_pixels::capture_crop, module)?)?;
+    module.add_function(wrap_pyfunction!(capture_pixels::resize_capture, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        capture_pixels::display_difference,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(capture_pixels::diagnostic_png, module)?)?;
     module.add_function(wrap_pyfunction!(template_match::match_template, module)?)?;
     module.add_function(wrap_pyfunction!(screen_pixels::color_row_counts, module)?)?;
     module.add_function(wrap_pyfunction!(screen_pixels::hsv_components, module)?)?;

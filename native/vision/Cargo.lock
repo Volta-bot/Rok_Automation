@@ -1373,6 +1373,7 @@ dependencies = [
  "ndarray",
  "oar-ocr",
  "ort",
+ "png",
  "pyo3",
  "realfft",
  "rustfft",

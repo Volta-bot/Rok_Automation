@@ -11,6 +11,7 @@ import cv2
 
 from rok_automation.vision.account_label import read_text_region, run_ocr
 from rok_automation.vision.feature_pixels import native_feature_pixels, pixel_mask
+from rok_automation.vision.image_pixels import to_grayscale
 from rok_automation.vision.screen import TemplateHit, _load_gray_template
 
 
@@ -39,8 +40,7 @@ def _find(
     roi = frame[top:min(height, y + h), left:min(width, x + w)]
     if roi.size == 0 or y + h <= 0 or x + w <= 0:
         return None
-    if roi.ndim == 3:
-        roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    roi = to_grayscale(roi)
     native = native_feature_pixels()
     matcher = native.FrameMatcher(roi) if native is not None else None
     image = _load_gray_template(template)

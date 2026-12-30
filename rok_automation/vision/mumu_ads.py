@@ -8,6 +8,7 @@ import numpy as np
 
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
 from rok_automation.vision.feature_pixels import strongest_match
+from rok_automation.vision.image_pixels import read_image, to_grayscale
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates" / "navigation"
 
@@ -17,7 +18,7 @@ def _controls(scale: float) -> tuple[np.ndarray, np.ndarray]:
     controls = []
     for name in ("mumu_remove_ads", "mumu_ad_close"):
         path = _TEMPLATES / f"{name}.png"
-        template = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        template = read_image(path, grayscale=True)
         if template is None:
             raise FileNotFoundError(f"Missing UI template: {path}")
         if scale != 1.0:
@@ -31,7 +32,7 @@ def locate_mumu_ad_close(frame: np.ndarray) -> tuple[int, int] | None:
     if frame.shape[:2][::-1] != CANONICAL_CAPTURE_SIZE:
         return None
     left, top = 880, 38
-    roi = cv2.cvtColor(frame[top:145, left:1195], cv2.COLOR_BGR2GRAY)
+    roi = to_grayscale(frame[top:145, left:1195])
     for scale in (1.0, 0.85, 1.15):
         label, close = _controls(scale)
         score, (x, y) = strongest_match(roi, label)

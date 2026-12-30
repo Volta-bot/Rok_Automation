@@ -3,6 +3,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
+use crate::capture_pixels::live_gray;
 use crate::screen_pixels::BgrImage;
 use crate::template_match::GrayImage;
 
@@ -54,14 +55,7 @@ pub fn gray_feature<'py>(
             image
                 .data
                 .chunks_exact(3)
-                .map(|pixel| {
-                    let [b, g, r] = [
-                        u32::from(pixel[0]),
-                        u32::from(pixel[1]),
-                        u32::from(pixel[2]),
-                    ];
-                    ((3735 * b + 19235 * g + 9798 * r + (1 << 14)) >> 15) as u8
-                })
+                .map(|pixel| live_gray(pixel[0], pixel[1], pixel[2]))
                 .collect()
         });
         (image.width, image.height, gray)

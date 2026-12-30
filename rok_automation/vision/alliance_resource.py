@@ -8,6 +8,7 @@ import cv2
 
 from rok_automation.vision.account_label import read_text_detections
 from rok_automation.vision.feature_pixels import native_feature_pixels, pixel_mask
+from rok_automation.vision.image_pixels import read_image
 
 _CONSTRUCTION_MARKER = (
     Path(__file__).resolve().parents[2] / "templates" / "alliance" / "resource_construction.png"
@@ -29,7 +30,7 @@ def read_alliance_tag(frame) -> str | None:
 
 @lru_cache(maxsize=1)
 def _construction_template():
-    return cv2.imread(str(_CONSTRUCTION_MARKER))
+    return read_image(_CONSTRUCTION_MARKER)
 
 
 def _green_pixels(image):

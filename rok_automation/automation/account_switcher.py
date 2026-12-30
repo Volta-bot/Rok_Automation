@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 
 from rok_automation.game.screen_retry import ACCOUNT_LOAD_TIMEOUT, screen_scan_attempts
@@ -18,6 +17,7 @@ from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import back_out_of_unknown_menu, close_chat, close_mailbox
 from rok_automation.vision.account_label import fold_account_text, read_text_detections
 from rok_automation.vision.feature_pixels import feature_gray, native_feature_pixels, pixel_mask
+from rok_automation.vision.image_pixels import read_image
 from rok_automation.vision.screen import (
     ScreenDetector,
     ScreenState,
@@ -878,14 +878,8 @@ class AccountSwitcher:
     ) -> tuple[tuple[int, int, int, int], float, float] | None:
         """Return (yes_bounds, title_score, yes_score) if the login modal is open."""
 
-        title_template = cv2.imread(
-            str(_LOGIN_CONFIRMATION_TITLE),
-            cv2.IMREAD_GRAYSCALE,
-        )
-        yes_template = cv2.imread(
-            str(_CONFIRM_LOGIN_YES),
-            cv2.IMREAD_GRAYSCALE,
-        )
+        title_template = read_image(_LOGIN_CONFIRMATION_TITLE, grayscale=True)
+        yes_template = read_image(_CONFIRM_LOGIN_YES, grayscale=True)
         if title_template is None or yes_template is None:
             raise RuntimeError("Missing login confirmation templates")
 
@@ -1169,10 +1163,7 @@ class AccountSwitcher:
                 return best_bounds
 
         gray = feature_gray(frame)
-        template = cv2.imread(
-            str(_SELECTED_ACCOUNT_CHECK),
-            cv2.IMREAD_GRAYSCALE,
-        )
+        template = read_image(_SELECTED_ACCOUNT_CHECK, grayscale=True)
         if gray is None or template is None:
             return None
 
@@ -1447,10 +1438,7 @@ class AccountSwitcher:
         """Locate the starred-accounts bar if visible in the upper viewport."""
 
         gray = feature_gray(frame)
-        template = cv2.imread(
-            str(_STARRED_ACCOUNTS_HEADER),
-            cv2.IMREAD_GRAYSCALE,
-        )
+        template = read_image(_STARRED_ACCOUNTS_HEADER, grayscale=True)
         if gray is None or template is None:
             raise RuntimeError("Could not read the starred-accounts header images")
         height, width = gray.shape[:2]
@@ -1482,10 +1470,7 @@ class AccountSwitcher:
         """Locate the regular-accounts bar if visible in the viewport."""
 
         gray = feature_gray(frame)
-        template = cv2.imread(
-            str(_REGULAR_ACCOUNTS_HEADER),
-            cv2.IMREAD_GRAYSCALE,
-        )
+        template = read_image(_REGULAR_ACCOUNTS_HEADER, grayscale=True)
         if gray is None or template is None:
             raise RuntimeError("Could not read the regular-accounts header images")
         height, width = gray.shape[:2]

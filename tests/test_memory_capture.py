@@ -90,6 +90,9 @@ class MemoryCaptureTests(unittest.TestCase):
             cv2.imwrite(str(other), np.zeros((10, 10, 3), np.uint8))
             load_gray_frame(other)
         self.assertTrue(np.all(load_color_frame(self.path) == 99))
+        self.assertNotIn(self.path.with_name("other_0.png").resolve(), _FRAME_CACHE)
+        self.assertIn(self.path.with_name("other_9.png").resolve(), _FRAME_CACHE)
+        self.assertLessEqual(sum(entry[0] is not None for entry in _FRAME_CACHE.values()), 6)
 
     def test_cli_screenshot_exports_the_live_frame(self):
         self.game.source.capture.return_value = np.full((720, 1280, 3), 51, np.uint8)
@@ -102,7 +105,7 @@ class MemoryCaptureTests(unittest.TestCase):
 
     def test_export_failure_is_reported(self):
         cache_captured_frame(self.path, np.zeros((10, 10, 3), np.uint8), memory_only=True)
-        with patch("rok_automation.vision.screen.cv2.imwrite", return_value=False):
+        with patch("rok_automation.vision.screen.write_image", return_value=False):
             with self.assertRaises(OSError):
                 save_frame(self.path)
 

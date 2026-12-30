@@ -2,20 +2,19 @@
 
 from collections.abc import Callable
 
-import numpy as np
-
 from rok_automation.game.adb import AdbError
+from rok_automation.vision.image_pixels import Frame
 from rok_automation.vision.mumu_ads import locate_mumu_ad_close
 
 _MAX_CLOSE_ATTEMPTS = 3
 
 
 def capture_without_mumu_ad(
-    capture: Callable[[], np.ndarray],
+    capture: Callable[[], Frame],
     tap: Callable[[int, int], None],
     wait: Callable[[float], None],
     log: Callable[[str], None] | None = None,
-) -> np.ndarray:
+) -> Frame:
     """Tap only a verified X and return a fresh frame after it disappears."""
     for attempt in range(_MAX_CLOSE_ATTEMPTS + 1):
         frame = capture()

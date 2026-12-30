@@ -14,6 +14,7 @@ import numpy as np
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.vision.account_label import fold_account_text, read_text_detections, read_text_region
 from rok_automation.vision.feature_pixels import mask_components, pixel_mask, strongest_match
+from rok_automation.vision.image_pixels import read_image
 from rok_automation.vision.resource_bar import parse_resource_amount
 from rok_automation.vision.screen import ScreenDetector, TemplateHit, load_color_frame, load_gray_frame
 
@@ -57,7 +58,7 @@ class TroopHealingScreen:
 
 @lru_cache(maxsize=1)
 def _load_template() -> np.ndarray:
-    template = cv2.imread(str(_TEMPLATE_PATH), cv2.IMREAD_COLOR)
+    template = read_image(_TEMPLATE_PATH)
     if template is None:
         raise FileNotFoundError(f"Missing UI template: {_TEMPLATE_PATH}")
     return template

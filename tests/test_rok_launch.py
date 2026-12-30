@@ -26,7 +26,7 @@ class TestRoKLaunch(unittest.TestCase):
         self.close_manager = self.enterContext(patch("rok_automation.game.rok_launch.close_new_manager_windows"))
 
     @patch("rok_automation.game.rok_launch.ScreenDetector")
-    @patch("rok_automation.game.rok_launch.cv2.imwrite", return_value=True)
+    @patch("rok_automation.game.rok_launch.write_image", return_value=True)
     @patch("rok_automation.game.rok_launch._clear_launch_ad")
     @patch("rok_automation.game.rok_launch.time.sleep")
     @patch("rok_automation.game.rok_launch.find_adb_executable", return_value="adb")
@@ -75,7 +75,7 @@ class TestRoKLaunch(unittest.TestCase):
     @patch("rok_automation.game.rok_launch._run", return_value=b"1\n")
     @patch("rok_automation.game.rok_launch._start_rok")
     @patch("rok_automation.game.rok_launch._clear_launch_ad")
-    @patch("rok_automation.game.rok_launch.cv2.imwrite", return_value=True)
+    @patch("rok_automation.game.rok_launch.write_image", return_value=True)
     @patch("rok_automation.game.rok_launch.ScreenDetector")
     def test_game_readiness_timeout_prevents_handoff(self, detector, save, clear, start, run, connect, adb, sleep, clock):
         self.family._port_is_open.return_value = True

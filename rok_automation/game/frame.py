@@ -8,7 +8,7 @@ deliberately free of any emulator specifics.
 
 from __future__ import annotations
 
-from typing import Any
+from rok_automation.vision.image_pixels import Frame, native_capture_pixels, resize_capture_pixels
 
 # The UI templates and OCR region ratios are authored against a 1280x720 game
 # frame. Normalising every capture to that size keeps detection identical no
@@ -34,6 +34,9 @@ def compute_capture_crop(
     """
 
     target_width, target_height = CANONICAL_CAPTURE_SIZE
+    native = native_capture_pixels()
+    if native is not None:
+        return native.capture_crop(width, height, target_width, target_height, _ASPECT_TOLERANCE)
     if width <= 0 or height <= 0:
         return 0, 0, max(0, width), max(0, height)
 
@@ -52,7 +55,7 @@ def compute_capture_crop(
     return 0, top, width, crop_height
 
 
-def normalize_capture(frame: Any) -> Any:
+def normalize_capture(frame: Frame) -> Frame:
     """Rescale a captured game frame to the canonical detection size.
 
     The emulator renders the game at a fixed guest resolution and scales it
@@ -65,8 +68,6 @@ def normalize_capture(frame: Any) -> Any:
     first so the game content is never stretched.
     """
 
-    import cv2
-
     height, width = frame.shape[:2]
     target_width, target_height = CANONICAL_CAPTURE_SIZE
     if width == target_width and height == target_height:
@@ -77,13 +78,7 @@ def normalize_capture(frame: Any) -> Any:
         return frame
     cropped = frame[top : top + crop_height, left : left + crop_width]
 
-    scale = target_width / crop_width
     # Shrinking uses area averaging (best detail retention). Growing uses
     # bilinear rather than cubic/lanczos: those overshoot around sharp edges
     # and the ringing confuses the OCR that reads the small level label.
-    interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
-    return cv2.resize(
-        cropped,
-        (target_width, target_height),
-        interpolation=interpolation,
-    )
+    return resize_capture_pixels(cropped, target_width, target_height, area=target_width < crop_width)
