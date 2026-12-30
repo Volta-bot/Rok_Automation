@@ -24,23 +24,32 @@ def main() -> int:
 
     if sys.argv[1:] == ["--self-test"]:
         import json
-        import socket
+        import importlib.util
         import tkinter as tk
-        from unittest.mock import patch
         import cv2
-        import numpy as np
-        from rok_automation.vision.account_label import _get_ocr_engine
+        from rok_automation.vision.account_label import _get_ocr_engine, read_text_detections, run_ocr
         from rok_automation.vision.screen import _PROJECT_ROOT
         from rok_automation.ui.app import ROKAutomationApp
 
-        # Prove that OCR can initialize and infer without downloading anything.
-        with patch.object(socket.socket, "connect", side_effect=RuntimeError("Offline self-test")):
-            engine = _get_ocr_engine()
-            frame = np.full((120, 480, 3), 255, dtype=np.uint8)
-            cv2.putText(frame, "123456", (20, 80), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 3)
-            result = engine(frame)
-            if not result.txts:
-                raise RuntimeError("OCR self-test recognized no text")
+        if not getattr(sys, "frozen", False):
+            raise RuntimeError("Run the self-test from the extracted portable worker")
+        for dependency in ("rapidocr", "onnxruntime"):
+            if importlib.util.find_spec(dependency) is not None:
+                raise RuntimeError(f"Unexpected Python OCR dependency in the portable worker: {dependency}")
+        engine = _get_ocr_engine()
+        if getattr(engine, "backend", None) != "rust-cpu":
+            raise RuntimeError("The portable worker requires the Rust CPU OCR backend")
+        fixture = _PROJECT_ROOT / "vision_assets" / "vietnamese_ocr.png"
+        frame = cv2.imread(str(fixture))
+        if frame is None:
+            raise RuntimeError(f"Missing or unreadable OCR self-test fixture {fixture}")
+        height, width = frame.shape[:2]
+        rows = read_text_detections(frame, (0, 0, width, height), upscale=1.0)
+        expected = "Tài nguyên"
+        lines = [text for text, _, _ in rows]
+        single = run_ocr(frame[7:62, 20:250], detect_text=False)
+        if expected not in lines or single.txts != (expected,):
+            raise RuntimeError(f"OCR self-test expected {expected!r}, got full {lines!r} and line {single.txts!r}")
         templates = list((_PROJECT_ROOT / "templates").rglob("*.png"))
         if not templates or any(cv2.imread(str(path)) is None for path in templates):
             raise RuntimeError("Missing or unreadable templates")
@@ -54,7 +63,8 @@ def main() -> int:
         if process.returncode != 0 or "--farm" not in output:
             raise RuntimeError("GUI could not launch its bundled worker")
         window.destroy()
-        print(json.dumps({"ok": True, "templates": len(templates), "ocr": list(result.txts)}))
+        print(json.dumps({"ok": True, "templates": len(templates), "ocr": lines,
+                          "backend": engine.backend, "cpu_onnxruntime": engine.runtime_version}))
         return 0
 
     if not sys.argv[1:] and Path(sys.executable).stem.lower() != "rokauto-worker":

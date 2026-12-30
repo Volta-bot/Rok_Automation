@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 import re
+import sys
 import unicodedata
 from threading import Lock
 from typing import Any
@@ -19,10 +21,14 @@ from rok_automation.logic.resource_selector import (
     resource_for_account,
 )
 from rok_automation.runtime import CUDA_OCR_ENV, DIRECTML_OCR_ENV
+from rok_automation.vision.native_bundle import NativeCpuOcr
 
 _OCR_ENGINE: Any | None = None
 _OCR_GPU_BACKEND: str | None = None
 _OCR_LOCK = Lock()
+VISION_ASSETS_ENV = "ROK_VISION_ASSETS"
+OCR_BACKEND_ENV = "ROK_OCR_BACKEND"
+_SOURCE_VISION_ASSETS = Path(__file__).resolve().parents[2] / "build" / "vision-assets"
 
 
 def fold_account_text(text: str) -> str:
@@ -36,12 +42,18 @@ def fold_account_text(text: str) -> str:
 def _get_ocr_engine() -> Any:
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
+        if getattr(sys, "frozen", False):
+            _OCR_ENGINE = NativeCpuOcr(Path(sys._MEIPASS) / "vision_assets")
+            return _OCR_ENGINE
         gpu_backend = None
         if os.environ.get(DIRECTML_OCR_ENV) == "1":
             gpu_backend = "DirectML"
         elif os.environ.get(CUDA_OCR_ENV) == "1":
             gpu_backend = "CUDA"
-        _OCR_ENGINE = _create_ocr_engine(gpu_backend=gpu_backend)
+        if gpu_backend or os.environ.get(OCR_BACKEND_ENV) == "rapidocr":
+            _OCR_ENGINE = _create_ocr_engine(gpu_backend=gpu_backend)
+        else:
+            _OCR_ENGINE = NativeCpuOcr(Path(os.environ.get(VISION_ASSETS_ENV) or _SOURCE_VISION_ASSETS))
     return _OCR_ENGINE
 
 
@@ -52,8 +64,8 @@ def _create_ocr_engine(*, gpu_backend: str | None = None) -> Any:
         from rapidocr import OCRVersion, RapidOCR
     except ImportError as exc:
         raise RuntimeError(
-            "World-map OCR is unavailable. Install project dependencies with: "
-            "python -m pip install -e ."
+            "RapidOCR is unavailable. Install the optional comparison dependencies with: "
+            "python -m pip install -e '.[reference-ocr]'"
         ) from exc
 
     logging.getLogger("RapidOCR").disabled = True

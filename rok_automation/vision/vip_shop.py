@@ -221,7 +221,7 @@ def verify_price(frame, shop: ShopLayout, price: TemplateHit) -> bool:
 
 def _read_line(frame, area: Bounds) -> str:
     x, y, w, h = area
-    if x < 0 or y < 0 or x + w > frame.shape[1] or y + h > frame.shape[0]:
+    if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > frame.shape[1] or y + h > frame.shape[0]:
         return ""
     enlarged = cv2.resize(frame[y:y + h, x:x + w], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
     color = cv2.cvtColor(enlarged, cv2.COLOR_GRAY2BGR) if enlarged.ndim == 2 else enlarged

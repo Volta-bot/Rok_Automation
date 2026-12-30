@@ -2,6 +2,7 @@
 name = "rok-vision-native"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.95"
 publish = false
 
 [lib]
@@ -10,4 +11,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 libloading = "=0.8.9"
+image = { version = "=0.25.10", default-features = false }
+ndarray = "0.17"
+oar-ocr = { version = "=0.12.0", default-features = false }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "api-30"] }
 pyo3 = { version = "=0.27.2", features = ["extension-module", "generate-import-lib"] }

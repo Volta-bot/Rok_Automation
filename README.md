@@ -25,11 +25,21 @@ ROKauto is a Windows desktop automation tool for **Rise of Kingdoms** on **MuMu 
 - Set the game's language to Vietnamese. Use a landscape 16:9 emulator display; the project normalizes screenshots to 1280×720.
 - Enable local ADB debugging in MuMu and restart the instance if necessary. MuMu's bundled ADB is discovered automatically; alternatively put `adb` on PATH or set `ROK_ADB_PATH` to its executable.
 
-From the project directory:
+For a source checkout, put a Windows x64 Rust toolchain (Rust 1.95 or newer) on
+`PATH`. Build the CPU OCR extension for the same Python you use to run ROKauto.
+Prepare the pinned models and runtime in the separate build environment.
 
 ```powershell
 python -m pip install -e .
+python -m pip install .\native\vision
+python -m venv .venv-build
+.\.venv-build\Scripts\python.exe -m pip install -e '.[reference-ocr]'
+.\.venv-build\Scripts\python.exe packaging\build_vision_assets.py build\vision-assets
 ```
+
+Source runs look for prepared assets in `build/vision-assets`. Set `ROK_VISION_ASSETS`
+to use another prepared directory. In a development environment with the `reference-ocr`
+extra installed, set `ROK_OCR_BACKEND=rapidocr` to run the CPU reference.
 
 Start MuMu and open the game, then launch `run_gui.vbs` or `run_gui.bat`. Select a MuMu instance in the GUI before running a task. Instance names are read from MuMu; Refresh rediscovers instances. Each instance has its own saved account list and progress. The previous list and progress remain with instance #0. Open another GUI window to run a different instance; an instance can only have one active GUI worker at a time. Accounts are added manually or learned during rotation, not automatically read from Android on selection. `run.bat` offers a menu for the GUI or CLI farming.
 
@@ -54,6 +64,7 @@ History begins with the first recorded dated dispatch. Earlier run reports are a
 DirectML runs the existing OCR models on a DirectX 12 GPU in the Windows source app. From the repository root, install the worker's ONNX Runtime package separately from the CPU runtime:
 
 ```powershell
+python -m pip install -e '.[reference-ocr]'
 python -m pip install --no-deps --target .\state\directml-ort onnxruntime-directml==1.24.4
 ```
 
@@ -81,36 +92,25 @@ Packaged builds save settings, account progress, and screenshots under
 Source runs retain their existing project-local data paths. Personal state and
 screenshots are never copied into the release.
 
-To build on Windows x64 with Python 3.11 or newer:
+To build on Windows x64 with CPython 3.11 or newer and Rust 1.95 or newer on `PATH`:
 
 ```powershell
 python -m venv .venv-build
-.\.venv-build\Scripts\python.exe -m pip install -e . pyinstaller
+.\.venv-build\Scripts\python.exe -m pip install -e '.[reference-ocr]' pyinstaller maturin==1.10.2
 .\.venv-build\Scripts\python.exe packaging\build_portable.py
 ```
 
-The build initializes OCR to cache the required models (network may be needed
-on the build machine), bundles the application, and checks offline OCR, templates,
-Tk, and worker startup before producing `dist/ROKauto-windows-x64.zip` and its
-SHA-256 file. Publish the ZIP and checksum as GitHub Release assets. Keep
-generated executables, bundled dependencies, and build environments out of Git.
-Validate actual emulator operation on a Windows machine without Python before
-publishing a release. `ROKauto-worker.exe --help` exposes the existing CLI.
+The build verifies the pinned model and CPU runtime files from the build environment,
+compiles the Rust wheel for the interpreter used by PyInstaller, and runs the
+packaged worker from a fresh extraction with isolated profile and cache paths.
+It writes `dist/ROKauto-windows-x64.zip` and its SHA-256 file after the smoke tests pass.
+Use `--native-vision-candidate` for a separately named test archive.
 
-The Stage 1 Rust vision candidate uses the current CPU OCR for application
-workflows and includes a separate smoke test for the native extension and assets.
-With a Windows x64 Rust toolchain on `PATH`, build it from the same virtual
-environment used for PyInstaller:
-
-```powershell
-.\.venv-build\Scripts\python.exe -m pip install maturin==1.10.2 rapidocr==3.9.2 onnxruntime==1.30.0
-.\.venv-build\Scripts\python.exe packaging\build_portable.py --native-vision-candidate
-```
-
-The candidate was verified with Rust 1.90.0 on `x86_64-pc-windows-gnu` and
-CPython 3.11 x64. The build checks asset hashes, then verifies both worker self-tests
-from a fresh extraction with isolated profile and cache paths. It writes
-`dist/ROKauto-vision-candidate-windows-x64.zip` and its SHA-256 file.
+For the offline release check, extract the ZIP on a clean Windows x64 system with
+networking disabled and without Python, Rust, GPU inference runtimes, or OCR caches.
+Run `ROKauto-worker.exe --self-test` and launch `ROKauto.exe`. The self-test checks
+the Rust CPU backend, Vietnamese text, template reads, Tk, and worker CLI startup.
+`ROKauto-worker.exe --help` exposes the existing CLI.
 
 ## Command line usage
 

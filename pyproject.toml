@@ -11,9 +11,10 @@ requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
     "opencv-python>=4.10",
-    "rapidocr>=3.9.0",
-    "onnxruntime>=1.17",
 ]
+
+[project.optional-dependencies]
+reference-ocr = ["rapidocr==3.9.2", "onnxruntime==1.30.0"]
 
 [project.scripts]
 rok-automation = "rok_automation.__main__:main"

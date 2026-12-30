@@ -9,6 +9,8 @@ use libloading::os::windows::{
 use pyo3::exceptions::{PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 
+mod ocr;
+
 #[repr(C)]
 struct OrtApiBase {
     get_api: unsafe extern "system" fn(u32) -> *const c_void,
@@ -33,7 +35,9 @@ fn runtime_version(path: &Path) -> PyResult<String> {
         let get_base = library
             .get::<unsafe extern "system" fn() -> *const OrtApiBase>(b"OrtGetApiBase\0")
             .map_err(|error| fail(&error))?;
-        let api = get_base().as_ref().ok_or_else(|| fail(&"missing API base"))?;
+        let api = get_base()
+            .as_ref()
+            .ok_or_else(|| fail(&"missing API base"))?;
         let version = (api.get_version_string)();
         if version.is_null() {
             return Err(fail(&"missing version string"));
@@ -51,7 +55,10 @@ fn probe_cpu_bundle(runtime: PathBuf, assets: Vec<PathBuf>) -> PyResult<String> 
         File::open(&asset)
             .and_then(|mut file| file.read_exact(&mut [0]))
             .map_err(|error| {
-                PyOSError::new_err(format!("Cannot read vision asset {}: {error}", asset.display()))
+                PyOSError::new_err(format!(
+                    "Cannot read vision asset {}: {error}",
+                    asset.display()
+                ))
             })?;
     }
     runtime_version(&runtime)
@@ -60,6 +67,7 @@ fn probe_cpu_bundle(runtime: PathBuf, assets: Vec<PathBuf>) -> PyResult<String> 
 #[pymodule]
 fn _rok_vision(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    module.add_class::<ocr::CpuOcr>()?;
     module.add_function(wrap_pyfunction!(probe_cpu_bundle, module)?)?;
     Ok(())
 }

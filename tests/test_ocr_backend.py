@@ -10,7 +10,10 @@ from rok_automation.vision import account_label
 
 class TestOcrBackend(unittest.TestCase):
     def setUp(self):
-        self.env = self.enterContext(patch.dict(os.environ, {CUDA_OCR_ENV: "0", DIRECTML_OCR_ENV: "0"}))
+        self.env = self.enterContext(patch.dict(os.environ, {
+            CUDA_OCR_ENV: "0", DIRECTML_OCR_ENV: "0", "ROK_OCR_BACKEND": "rapidocr",
+            account_label.VISION_ASSETS_ENV: "",
+        }))
         self.enterContext(patch.multiple(account_label, _OCR_ENGINE=None, _OCR_GPU_BACKEND=None))
         self.factory = self.enterContext(patch("rapidocr.RapidOCR"))
         self.log = self.enterContext(patch.object(account_label, "safe_print"))

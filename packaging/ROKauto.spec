@@ -1,28 +1,20 @@
 import os
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all, copy_metadata
 
 root = Path(SPECPATH).parent
 assets = root / "rok_automation" / "ui" / "assets"
-ocr_data, ocr_bins, ocr_imports = collect_all("rapidocr")
-search_paths = [str(root)]
-native_stage = os.environ.get("ROK_NATIVE_VISION_BUILD_DIR")
-if native_stage:
-    search_paths.append(str(Path(native_stage) / "wheel"))
-    ocr_imports.append("_rok_vision")
-    for path in sorted((Path(native_stage) / "vision_assets").iterdir()):
-        if path.suffix == ".dll":
-            ocr_bins.append((str(path), "vision_assets"))
-        else:
-            ocr_data.append((str(path), "vision_assets"))
+native_stage = Path(os.environ["ROK_NATIVE_VISION_BUILD_DIR"])
+vision_files = sorted((native_stage / "vision_assets").iterdir())
 a = Analysis(
     [str(root / "packaging" / "launcher.py")],
-    pathex=search_paths,
-    binaries=ocr_bins,
-    datas=[(str(root / "templates"), "templates"), (str(assets), "rok_automation/ui/assets")]
-    + ocr_data + copy_metadata("rapidocr"),
-    hiddenimports=ocr_imports,
-    excludes=["torch", "tensorflow", "paddle", "openvino", "tensorrt", "matplotlib", "IPython", "pytest"],
+    pathex=[str(root), str(native_stage / "wheel")],
+    binaries=[(str(path), "vision_assets") for path in vision_files if path.suffix == ".dll"],
+    datas=[(str(root / "templates"), "templates"), (str(assets), "rok_automation/ui/assets"),
+           (str(root / "tests" / "fixtures" / "vietnamese_ocr.png"), "vision_assets")]
+    + [(str(path), "vision_assets") for path in vision_files if path.suffix != ".dll"],
+    hiddenimports=["_rok_vision"],
+    excludes=["rapidocr", "onnxruntime", "torch", "tensorflow", "paddle", "openvino", "tensorrt",
+              "matplotlib", "IPython", "pytest"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

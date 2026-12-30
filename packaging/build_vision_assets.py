@@ -1,5 +1,6 @@
 """Stage the exact CPU OCR files from the current Windows reference build."""
 
+import argparse
 import hashlib
 from importlib import metadata
 import json
@@ -58,3 +59,10 @@ def stage_vision_assets(destination: Path) -> dict:
     for name in ("manifest.json", "Apache-2.0.txt", "NOTICE.txt"):
         shutil.copyfile(SOURCE / name, destination / name)
     return manifest
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    stage_vision_assets(args.destination)
