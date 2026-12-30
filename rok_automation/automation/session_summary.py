@@ -6,10 +6,12 @@ import json
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from math import ceil
 from pathlib import Path
 from typing import Iterator
 
 from rok_automation.automation.gmail_switcher import GmailIdentity
+from rok_automation.logic.gathering_time import format_duration
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 from rok_automation.runtime import base_state_dir, instance_state_dir, worker_state_file
 from rok_automation.storage import write_json
@@ -131,7 +133,9 @@ def farming_restart_message(
     if expected.microsecond:
         expected = (expected + timedelta(seconds=1)).replace(microsecond=0)
     local = expected.astimezone()
-    return (f"[Farm] Recommended next farming start at {local:%Y-%m-%d %H:%M:%S %Z}. "
+    wait_seconds = max(0, ceil((expected - datetime.now(UTC)).total_seconds()))
+    return (f"[Farm] Recommended next farming start at {local:%Y-%m-%d %H:%M:%S %Z} "
+            f"(wait {format_duration(wait_seconds)}). "
             f"{coverage} ({threshold}% threshold).")
 
 
