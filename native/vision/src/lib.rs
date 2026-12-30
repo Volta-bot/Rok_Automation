@@ -10,6 +10,7 @@ use pyo3::exceptions::{PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 
 mod ocr;
+mod screen_pixels;
 mod template_match;
 
 #[repr(C)]
@@ -72,5 +73,8 @@ fn _rok_vision(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<template_match::FrameMatcher>()?;
     module.add_function(wrap_pyfunction!(probe_cpu_bundle, module)?)?;
     module.add_function(wrap_pyfunction!(template_match::match_template, module)?)?;
+    module.add_function(wrap_pyfunction!(screen_pixels::color_row_counts, module)?)?;
+    module.add_function(wrap_pyfunction!(screen_pixels::hsv_components, module)?)?;
+    module.add_function(wrap_pyfunction!(screen_pixels::close_edges, module)?)?;
     Ok(())
 }

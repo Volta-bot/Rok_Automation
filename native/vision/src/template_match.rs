@@ -12,15 +12,15 @@ const NO_MATCH: Match = (-1.0, (0, 0));
 const DIRECT_PRODUCTS: usize = 1_000_000;
 
 #[derive(Clone, Copy)]
-struct GrayView<'a> {
+pub(crate) struct GrayView<'a> {
     data: &'a [u8],
-    width: usize,
-    height: usize,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
     stride: usize,
 }
 
 impl GrayView<'_> {
-    fn row(&self, y: usize) -> &[u8] {
+    pub(crate) fn row(&self, y: usize) -> &[u8] {
         let start = y * self.stride;
         &self.data[start..start + self.width]
     }
@@ -36,19 +36,17 @@ impl GrayView<'_> {
     }
 }
 
-struct GrayImage {
+pub(crate) struct GrayImage {
     data: Vec<u8>,
     width: usize,
     height: usize,
 }
 
 impl GrayImage {
-    fn from_python(py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Self> {
+    pub(crate) fn from_python(py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Self> {
         let buffer = PyBuffer::<u8>::get(image)?;
         let &[height, width] = buffer.shape() else {
-            return Err(PyValueError::new_err(
-                "Template matching expects a 2D grayscale uint8 image",
-            ));
+            return Err(PyValueError::new_err("Expected a 2D grayscale uint8 image"));
         };
         let data = if width == 0 || height == 0 {
             Vec::new()
@@ -79,7 +77,7 @@ impl GrayImage {
         })
     }
 
-    fn view(&self) -> GrayView<'_> {
+    pub(crate) fn view(&self) -> GrayView<'_> {
         GrayView {
             data: &self.data,
             width: self.width,

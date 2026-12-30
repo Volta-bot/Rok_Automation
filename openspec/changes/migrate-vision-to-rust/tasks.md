@@ -28,9 +28,9 @@ The first deliverable is the existing Windows x64 portable ZIP with offline CPU-
 
 ## 4. Port the remaining main-screen pixel operations
 
-- [ ] 4.1 Migrate loading logos, march-queue signatures, and cyan-button text matching in `screen.py`. Verify loading precedence, queue and dispatch detection, and `UNKNOWN` behavior on ambiguous and negative cases.
-- [ ] 4.2 Port search-slider component detection, VIP reward color masks, confirmation-dialog masks, and close-control edge images. Run the search, VIP, mailbox, scout popup, and unknown-menu tests. Verify level, bounds, positive and negative cases, and equivalent click decisions.
-- [ ] 4.3 Verify broad, targeted, and fast-only scans together on local MuMu using Vietnamese text and normalized 1280×720 landscape captures. Confirm delayed-menu rescans, stale-position fallback, and dispatch confirmation from fresh frames.
+- [x] 4.1 Migrate loading logos, march-queue signatures, and cyan-button text matching in `screen.py`. Verify loading precedence, queue and dispatch detection, and `UNKNOWN` behavior on ambiguous and negative cases.
+- [x] 4.2 Port search-slider component detection, VIP reward color masks, confirmation-dialog masks, and close-control edge images. Run the search, VIP, mailbox, scout popup, and unknown-menu tests. Verify level, bounds, positive and negative cases, and equivalent click decisions.
+- [x] 4.3 Verify broad, targeted, and fast-only scans together on local MuMu using Vietnamese text and normalized 1280×720 landscape captures. Confirm delayed-menu rescans, stale-position fallback, and dispatch confirmation from fresh frames.
 
 ## 5. Port feature detectors by workflow
 

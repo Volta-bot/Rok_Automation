@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import AbstractSet, Any
 
 import cv2
-import numpy as np
 from rok_automation.performance import timed
 from rok_automation.logic.resource_selector import MAX_RESOURCE_LEVEL, RESOURCE_LEVELS, Resource
 from rok_automation.vision.account_label import (
@@ -21,6 +20,7 @@ from rok_automation.vision.account_label import (
     read_text_detections,
 )
 from rok_automation.vision.green_route import detect_green_incoming_route
+from rok_automation.vision.screen_pixels import close_edges, color_row_counts, hsv_components
 from rok_automation.vision.template_match import native_frame_matcher
 
 
@@ -590,7 +590,7 @@ class ScreenDetector:
         area = frame[:round(height * .055), round(width * .90):]
         if area.size == 0:
             return 0.0
-        sample = cv2.resize(area, (128, 40), interpolation=cv2.INTER_AREA)
+        sample = area if area.shape == (40, 128) else cv2.resize(area, (128, 40), interpolation=cv2.INTER_AREA)
         score, _ = cls._match_at_scale(sample, _load_gray_template(_GATHERING / "march_queue_header.png"), 100)
         return score
 
@@ -601,9 +601,11 @@ class ScreenDetector:
         area = frame[round(height * .17):round(height * .25), round(width * .89):round(width * .95)]
         if area.size == 0:
             return False
-        sample = cv2.resize(area, (77, 58), interpolation=cv2.INTER_AREA)
+        sample = area if area.shape == (58, 77) else cv2.resize(area, (77, 58), interpolation=cv2.INTER_AREA)
+        native = native_frame_matcher()
+        matcher = native(sample) if native is not None else None
         for name in ("march_list_blue.png", "march_list_gold.png"):
-            score, _ = cls._match_at_scale(sample, _load_gray_template(_GATHERING / name), 100)
+            score, _ = cls._match_at_scale(sample, _load_gray_template(_GATHERING / name), 100, matcher=matcher)
             if score >= 0.85:
                 return True
         return False
@@ -701,12 +703,10 @@ class ScreenDetector:
         track = frame[top:bottom, left:px]
         if not track.size:
             return None
-        hsv = cv2.cvtColor(track, cv2.COLOR_BGR2HSV)
-        blue = cv2.inRange(hsv, (80, 38, 135), (114, 255, 255))
-        _, _, stats, centers = cv2.connectedComponentsWithStats(blue)
+        components = hsv_components(track, (80, 38, 135), (114, 255, 255))
         handles = [
             cx + left
-            for (_, _, width, height, area), (cx, cy) in zip(stats[1:], centers[1:])
+            for width, height, area, cx, cy in components
             if mw * .25 <= width <= mw * .95
             and mh * .65 <= height <= mh * 1.25
             and area >= width * height * .5
@@ -753,8 +753,8 @@ class ScreenDetector:
         sample = frame[round(h * .17):round(h * .30):4, round(w * .40):round(w * .60):4]
         if not sample.size:
             return None
-        gold = cv2.inRange(sample, (0, 120, 210), (155, 220, 255))
-        if cv2.countNonZero(gold) < gold.size * .35:
+        gold = color_row_counts(sample, (0, 120, 210), (155, 220, 255))
+        if sum(gold) < sample.shape[0] * sample.shape[1] * .35:
             return None
 
         scale = min(w / 1280, h / 720)
@@ -907,9 +907,9 @@ class ScreenDetector:
         cyan_area = color[top:bottom:8, middle:round(frame_width * 0.86):8]
         if not red_area.size or not cyan_area.size:
             return None
-        red = cv2.inRange(red_area, (0, 0, 130), (120, 145, 255))
-        cyan = cv2.inRange(cyan_area, (130, 95, 0), (255, 255, 115))
-        if not np.any((np.count_nonzero(red, axis=1) >= 6) & (np.count_nonzero(cyan, axis=1) >= 6)):
+        red = color_row_counts(red_area, (0, 0, 130), (120, 145, 255))
+        cyan = color_row_counts(cyan_area, (130, 95, 0), (255, 255, 115))
+        if not any(red_count >= 6 and cyan_count >= 6 for red_count, cyan_count in zip(red, cyan)):
             return None
 
         decline = cls._locate_in_frame(
@@ -957,11 +957,7 @@ class ScreenDetector:
 
     @staticmethod
     def _edge_magnitude(gray: Any) -> Any:
-        # The absolute gradient gives a light or dark X the same profile.
-        blurred = cv2.GaussianBlur(gray, (3, 3), 0.65)
-        dx = cv2.Sobel(blurred, cv2.CV_32F, 1, 0)
-        dy = cv2.Sobel(blurred, cv2.CV_32F, 0, 1)
-        return cv2.convertScaleAbs(cv2.magnitude(dx, dy), alpha=0.25)
+        return close_edges(gray)
 
     @classmethod
     def _locate_in_frame(
@@ -1114,8 +1110,9 @@ class ScreenDetector:
             ] = (hit_bounds[0], hit_bounds[1], width, height, scale_step)
         return TemplateHit(score, hit_bounds)
 
-    @staticmethod
+    @classmethod
     def _verify_blue_button_text(
+        cls,
         frame: Any,
         template: Any,
         bounds: tuple[int, int, int, int],
@@ -1132,11 +1129,13 @@ class ScreenDetector:
         if patch.size == 0:
             return False
         tpl_h, tpl_w = template.shape[:2]
-        resized_patch = cv2.resize(
-            patch,
-            (tpl_w, tpl_h),
-            interpolation=cv2.INTER_AREA if width < tpl_w else cv2.INTER_LINEAR,
-        )
+        resized_patch = patch
+        if patch.shape != template.shape:
+            resized_patch = cv2.resize(
+                patch,
+                (tpl_w, tpl_h),
+                interpolation=cv2.INTER_AREA if width < tpl_w else cv2.INTER_LINEAR,
+            )
         y0, y1 = int(tpl_h * 0.22), int(tpl_h * 0.78)
         x0, x1 = int(tpl_w * 0.14), int(tpl_w * 0.86)
         inner_tpl = template[y0:y1, x0:x1]
@@ -1144,13 +1143,10 @@ class ScreenDetector:
             max(0, y0 - 4) : min(tpl_h, y1 + 4),
             max(0, x0 - 4) : min(tpl_w, x1 + 4),
         ]
-        if (
-            search_patch.shape[0] < inner_tpl.shape[0]
-            or search_patch.shape[1] < inner_tpl.shape[1]
-        ):
+        if not inner_tpl.size:
             return False
-        res = cv2.matchTemplate(search_patch, inner_tpl, cv2.TM_CCOEFF_NORMED)
-        return float(res.max()) >= 0.56
+        score, _ = cls._match_at_scale(search_patch, inner_tpl, 100)
+        return score >= 0.56
 
     @staticmethod
     def identify_active_search_resource(
