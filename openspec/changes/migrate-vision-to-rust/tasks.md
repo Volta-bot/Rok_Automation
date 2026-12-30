@@ -4,11 +4,11 @@ The first deliverable is the existing Windows x64 portable ZIP with offline CPU-
 
 ## 1. Establish the baseline and prove Windows x64 packaging
 
-- [ ] 1.1 Run the current Windows x64 portable build and its worker self-test. Record the archive layout, version report, ZIP size, bundled executables, data paths, and self-test result as the packaging baseline.
-- [ ] 1.2 Build a repeatable CPU comparison using the existing PNG fixtures, synthetic edge cases, and scrubbed Vietnamese screenshots as needed. Record expected state, click bounds, parsed OCR values, and baseline cold, median, and slow-case timings for line OCR, full OCR, focused scans, and broad scans. Record physical RAM and private committed memory separately. Verify repeated runs use the same inputs and settings.
-- [ ] 1.3 Set up `native/vision/` as a CPU-only PyO3 extension and add the Windows x64 maturin build step. Verify the resulting wheel imports using the same Python ABI that PyInstaller bundles.
-- [ ] 1.4 Prepare the current PP-OCRv6 detection and recognition files, line-orientation model, exact character dictionary, required CPU inference library, and notices. Pin the bundle inputs and verify the build fails clearly if a file cannot be resolved.
-- [ ] 1.5 Extend `packaging/ROKauto.spec` and `packaging/build_portable.py` to collect the extension, CPU library when needed, assets, and their version information. Build a candidate archive and verify that the extracted worker loads the extension and opens the packaged assets without the development working directory or model cache.
+- [x] 1.1 Run the current Windows x64 portable build and its worker self-test. Record the archive layout, version report, ZIP size, bundled executables, data paths, and self-test result as the packaging baseline.
+- [x] 1.2 Build a repeatable CPU comparison using the existing PNG fixtures, synthetic edge cases, and scrubbed Vietnamese screenshots as needed. Record expected state, click bounds, parsed OCR values, and baseline cold, median, and slow-case timings for line OCR, full OCR, focused scans, and broad scans. Record physical RAM and private committed memory separately. Verify repeated runs use the same inputs and settings.
+- [x] 1.3 Set up `native/vision/` as a CPU-only PyO3 extension and add the Windows x64 maturin build step. Verify the resulting wheel imports using the same Python ABI that PyInstaller bundles.
+- [x] 1.4 Prepare the current PP-OCRv6 detection and recognition files, line-orientation model, exact character dictionary, required CPU inference library, and notices. Pin the bundle inputs and verify the build fails clearly if a file cannot be resolved.
+- [x] 1.5 Extend `packaging/ROKauto.spec` and `packaging/build_portable.py` to collect the extension, CPU library when needed, assets, and their version information. Build a candidate archive and verify that the extracted worker loads the extension and opens the packaged assets without the development working directory or model cache.
 
 ## 2. Ship CPU-only Rust OCR in the portable ZIP
 

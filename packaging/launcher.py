@@ -13,6 +13,15 @@ def main() -> int:
         if stream is not None:
             stream.reconfigure(encoding="utf-8", errors="replace", write_through=True, line_buffering=True)
 
+    if sys.argv[1:] == ["--vision-package-self-test"]:
+        import json
+        from rok_automation.vision.native_bundle import probe_packaged_vision
+
+        if not getattr(sys, "frozen", False):
+            raise RuntimeError("Run the native vision package self-test from the extracted portable worker")
+        print(json.dumps(probe_packaged_vision(Path(sys._MEIPASS))))
+        return 0
+
     if sys.argv[1:] == ["--self-test"]:
         import json
         import socket

@@ -1,0 +1,65 @@
+use std::ffi::{c_char, c_void, CStr};
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use libloading::os::windows::{
+    Library, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+};
+use pyo3::exceptions::{PyOSError, PyRuntimeError};
+use pyo3::prelude::*;
+
+#[repr(C)]
+struct OrtApiBase {
+    get_api: unsafe extern "system" fn(u32) -> *const c_void,
+    get_version_string: unsafe extern "system" fn() -> *const c_char,
+}
+
+fn runtime_version(path: &Path) -> PyResult<String> {
+    let fail = |error: &dyn std::fmt::Display| {
+        PyRuntimeError::new_err(format!(
+            "Cannot load CPU ONNX Runtime at {}: {error}",
+            path.display()
+        ))
+    };
+    // The pinned ONNX Runtime DLL exports OrtGetApiBase. Its version string is
+    // owned by that DLL, so copy it before dropping the library handle.
+    unsafe {
+        let library = Library::load_with_flags(
+            path,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+        )
+        .map_err(|error| fail(&error))?;
+        let get_base = library
+            .get::<unsafe extern "system" fn() -> *const OrtApiBase>(b"OrtGetApiBase\0")
+            .map_err(|error| fail(&error))?;
+        let api = get_base().as_ref().ok_or_else(|| fail(&"missing API base"))?;
+        let version = (api.get_version_string)();
+        if version.is_null() {
+            return Err(fail(&"missing version string"));
+        }
+        Ok(CStr::from_ptr(version)
+            .to_str()
+            .map_err(|error| fail(&error))?
+            .to_owned())
+    }
+}
+
+#[pyfunction]
+fn probe_cpu_bundle(runtime: PathBuf, assets: Vec<PathBuf>) -> PyResult<String> {
+    for asset in assets {
+        File::open(&asset)
+            .and_then(|mut file| file.read_exact(&mut [0]))
+            .map_err(|error| {
+                PyOSError::new_err(format!("Cannot read vision asset {}: {error}", asset.display()))
+            })?;
+    }
+    runtime_version(&runtime)
+}
+
+#[pymodule]
+fn _rok_vision(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    module.add_function(wrap_pyfunction!(probe_cpu_bundle, module)?)?;
+    Ok(())
+}

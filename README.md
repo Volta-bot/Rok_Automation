@@ -97,6 +97,21 @@ generated executables, bundled dependencies, and build environments out of Git.
 Validate actual emulator operation on a Windows machine without Python before
 publishing a release. `ROKauto-worker.exe --help` exposes the existing CLI.
 
+The Stage 1 Rust vision candidate uses the current CPU OCR for application
+workflows and includes a separate smoke test for the native extension and assets.
+With a Windows x64 Rust toolchain on `PATH`, build it from the same virtual
+environment used for PyInstaller:
+
+```powershell
+.\.venv-build\Scripts\python.exe -m pip install maturin==1.10.2 rapidocr==3.9.2 onnxruntime==1.30.0
+.\.venv-build\Scripts\python.exe packaging\build_portable.py --native-vision-candidate
+```
+
+The candidate was verified with Rust 1.90.0 on `x86_64-pc-windows-gnu` and
+CPython 3.11 x64. The build checks asset hashes, then verifies both worker self-tests
+from a fresh extraction with isolated profile and cache paths. It writes
+`dist/ROKauto-vision-candidate-windows-x64.zip` and its SHA-256 file.
+
 ## Command line usage
 
 Command-line runs use the same per-instance state folders as the desktop. Instance #0 uses `state/` and other instances use `state/instances/<index>/`. `ROK_STATE_DIR` and `--gmail-state` can override these defaults.

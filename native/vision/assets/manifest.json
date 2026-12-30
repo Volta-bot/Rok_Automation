@@ -1,0 +1,23 @@
+{
+  "versions": {
+    "rapidocr": "3.9.2",
+    "onnxruntime": "1.30.0"
+  },
+  "models": {
+    "detection": "PP-OCRv6_det_small.onnx",
+    "recognition": "PP-OCRv6_rec_small.onnx",
+    "orientation": "ch_ppocr_mobile_v2.0_cls_mobile.onnx"
+  },
+  "dictionary": "ppocrv6_dict.txt",
+  "runtime": "onnxruntime.dll",
+  "files": {
+    "PP-OCRv6_det_small.onnx": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
+    "PP-OCRv6_rec_small.onnx": "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
+    "ch_ppocr_mobile_v2.0_cls_mobile.onnx": "e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c",
+    "ppocrv6_dict.txt": "f7aa897ca828a4c7c9e2739c30f9161a33306d532f020bcdb91dcfb664a5507e",
+    "onnxruntime.dll": "44741724166ad61c8c82885e394793807f2cf5707c83b9e33c2d78d75c6e7650",
+    "onnxruntime_providers_shared.dll": "fabb99add45aa1a0386c80bc63e92479c5f56e9e95ab98c85fb7ad21c4092ce0",
+    "ONNX-Runtime-LICENSE.txt": "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674",
+    "ONNX-Runtime-ThirdPartyNotices.txt": "c53a76501ef60db6f865f20599f220761201ac4057683acefdab37d861b86622"
+  }
+}

@@ -1,0 +1,17 @@
+ROKauto OCR model and runtime attribution
+
+The PP-OCRv6 small detector, PP-OCRv6 small recognizer, and legacy
+ch_ppocr_mobile_v2.0_cls line-orientation model originate from PaddleOCR.
+Baidu and the applicable PaddleOCR rights holders own the model weights.
+RapidOCR converted the models to ONNX and supplied the binaries used here
+in its 3.9.2 distribution. The models are distributed under Apache-2.0.
+ROKauto bundles those ONNX files verbatim. ppocrv6_dict.txt is the recognition
+model's embedded character metadata exported verbatim as UTF-8. The decoder
+adds its own blank and space symbols when constructing the label table.
+
+PaddleOCR license: https://github.com/PaddlePaddle/PaddleOCR/blob/main/LICENSE
+RapidOCR attribution: https://rapidai.github.io/RapidOCRDocs/main/en/model_licenses/
+Model source release: https://www.modelscope.cn/models/RapidAI/RapidOCR/files?revision=v3.9.2
+
+ONNX Runtime 1.30.0 CPU binaries are from the Microsoft onnxruntime Windows
+x64 wheel. Its license and third-party notices are included alongside them.

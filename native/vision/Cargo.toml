@@ -1,0 +1,13 @@
+[package]
+name = "rok-vision-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "_rok_vision"
+crate-type = ["cdylib"]
+
+[dependencies]
+libloading = "=0.8.9"
+pyo3 = { version = "=0.27.2", features = ["extension-module", "generate-import-lib"] }
