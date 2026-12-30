@@ -4,27 +4,59 @@
 
 ### Requirement: Arm a one-shot Auto Farm Timer
 
-The standalone Single Controller SHALL let the user arm a single countdown for the selected MuMu instance while the controller is idle. The run controls SHALL display the remaining duration and offer cancellation while the timer is armed.
+The standalone Single Controller SHALL offer one countdown for the selected MuMu instance while the controller is idle. Its persistent run controls SHALL show the timer in `HH:MM:SS` with adjacent **Start** and **Set timer** buttons. **Start** SHALL be greyed out until a duration is set and SHALL change to **Stop** while the countdown is active.
 
-#### Scenario: Set a countdown
+#### Scenario: Show the timer when no duration is set
 
-- **WHEN** the user arms the timer with a positive `HH:MM:SS` duration and an idle, selected instance
-- **THEN** the timer counts down from that duration and makes one launch attempt at expiry
-- **AND** a later launch requires the user to arm another timer
+- **WHEN** the standalone controller opens with no duration set or the user clears the timer
+- **THEN** the display reads `00:00:00`, **Start** is greyed out, and **Set timer** can open the timer editor
 
-#### Scenario: Invalid duration or unavailable run controls
+#### Scenario: Start a configured countdown
 
-- **WHEN** the duration is empty, malformed, or zero, or the controller has an active worker or no selected instance
-- **THEN** the timer cannot be armed and the controller indicates why
+- **WHEN** the user starts a timer with a positive duration and an idle, selected instance
+- **THEN** the display counts down from that duration in `HH:MM:SS` and the toggle reads **Stop**
+- **AND** expiry makes one launch attempt and returns the toggle to **Start**
+
+#### Scenario: Stop and restart a countdown
+
+- **WHEN** the user presses **Stop** during the countdown
+- **THEN** the timer cancels its launch attempt, shows the configured duration, and returns to **Start**
+- **AND** pressing **Start** again begins a full countdown from the configured duration
 
 #### Scenario: View Master or a Single Controller opened by Master
 
 - **WHEN** the user opens Master Controller or a Single Controller launched by Master
 - **THEN** its run controls omit the Auto Farm Timer
 
+### Requirement: Edit an Auto Farm Timer duration
+
+**Set timer** SHALL open a compact dialog styled like the Single Controller, with labeled **Hours**, **Minutes**, and **Seconds** inputs and a single action button below them. The button SHALL show **Start timer** for a new or edited duration and **Clear timer** when the inputs match a configured duration.
+
+#### Scenario: Set or replace a countdown
+
+- **WHEN** the user chooses hours, minutes, and seconds and clicks **Start timer** with a positive valid duration and an idle, selected instance
+- **THEN** the dialog closes and the selected duration starts immediately as the only active countdown
+
+#### Scenario: Clear a configured timer
+
+- **WHEN** the user opens **Set timer** with a duration configured and clicks **Clear timer**
+- **THEN** the dialog closes, any pending countdown is canceled, and the configured duration is removed
+
+#### Scenario: Reject an invalid duration or unavailable start
+
+- **WHEN** the user clicks **Start timer** with blank or malformed input, a zero duration, minutes or seconds outside `00`–`59`, an active worker, or no selected instance
+- **THEN** the dialog stays open and identifies the problem beside the inputs or action
+- **AND** any previously configured or pending timer is preserved
+
+#### Scenario: Use or dismiss the editor with the keyboard
+
+- **WHEN** the user opens **Set timer** and navigates with the keyboard
+- **THEN** focus starts in **Hours** and moves through **Minutes**, **Seconds**, and the action in that order with visible focus indicators
+- **AND** Escape closes the dialog, discards unsubmitted edits, and returns focus to **Set timer**
+
 ### Requirement: Cancel a pending Auto Farm Timer
 
-The standalone Single Controller SHALL cancel an armed timer when the user cancels it, invokes a manual automation start, changes the selected instance, or closes the controller. A canceled timer SHALL be cleared immediately and SHALL never launch a worker.
+The standalone Single Controller SHALL cancel an armed timer immediately when the user stops or clears it, invokes a manual automation start, changes the selected instance, or closes the controller. A canceled countdown SHALL never launch a worker.
 
 #### Scenario: Start manually before expiry
 
@@ -34,9 +66,9 @@ The standalone Single Controller SHALL cancel an armed timer when the user cance
 
 #### Scenario: Cancel, change instance, or close
 
-- **WHEN** the user cancels the timer, selects a different MuMu instance, or closes the controller
+- **WHEN** the user stops or clears the timer, selects a different MuMu instance, or closes the controller
 - **THEN** neither the original instance nor another instance starts from the old timer
-- **AND** reopening the controller starts with the timer idle
+- **AND** changing the selected instance or reopening the controller leaves the timer with no duration set
 
 ### Requirement: Resolve the saved preset at timer expiry
 
