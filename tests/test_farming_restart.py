@@ -11,13 +11,13 @@ class TestFarmingRestart(unittest.TestCase):
         tied = start + timedelta(hours=1)
         reports = {"MuMu 0": FarmingReturnReport(True, True, 5, [tied, start, tied, start])}
         line = farming_restart_message(60, reports, enabled_at_launch=False)
-        self.assertIn(f"{tied.astimezone():%Y-%m-%d %H:%M:%S %Z}", line)
+        self.assertIn(f"start at {tied.astimezone():%H:%M:%S} ", line)
         self.assertIn("4 of 5", line)
 
         # Exactly 90% returning before the last timestamp does not qualify.
         reports = {"MuMu 0": FarmingReturnReport(True, True, 10, [start] * 9 + [tied])}
         line = farming_restart_message(90, reports, enabled_at_launch=True)
-        self.assertIn(f"{tied.astimezone():%Y-%m-%d %H:%M:%S %Z}", line)
+        self.assertIn(f"start at {tied.astimezone():%H:%M:%S} ", line)
 
     def test_recommendation_shows_remaining_wait_in_parentheses_with_a_zero_minimum(self):
         expected = datetime(2026, 12, 29, 13, tzinfo=UTC)
@@ -28,7 +28,7 @@ class TestFarmingRestart(unittest.TestCase):
                 with self.subTest(now=now):
                     clock.now.return_value = now
                     line = farming_restart_message(90, reports, enabled_at_launch=True)
-                    self.assertIn(f"{expected.astimezone():%Y-%m-%d %H:%M:%S %Z} (wait {wait})", line)
+                    self.assertIn(f"start at {expected.astimezone():%H:%M:%S} (wait {wait})", line)
 
     def test_insufficient_coverage_and_zero_dispatches_report_valid_count(self):
         start = datetime(2026, 12, 29, 12, tzinfo=UTC)

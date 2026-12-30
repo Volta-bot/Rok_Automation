@@ -4,7 +4,7 @@
 
 ### Requirement: Recommend when to start the next farming run
 
-If **Estimate Farming Time** was enabled at launch or for a confirmed regular dispatch, the report SHALL sort the valid return timestamps and use all confirmed regular dispatches as the denominator. It SHALL give the earliest local date and time when the expected return share exceeds the threshold and show the remaining wait in parentheses. If too few estimates succeed, it SHALL give the valid estimate and dispatch counts and state that a restart time could not be calculated.
+When **Estimate Farming Time** was enabled at launch or for a confirmed regular dispatch, the report SHALL sort valid return times and count all confirmed regular dispatches. It SHALL show the first time the return share exceeds the threshold as local `HH:MM:SS`, followed by the wait in parentheses. If too few estimates succeed, it SHALL give the valid estimate and dispatch counts and state that a restart time could not be calculated.
 
 #### Scenario: The percentage is reached exactly before it is exceeded
 

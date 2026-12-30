@@ -134,7 +134,7 @@ def farming_restart_message(
         expected = (expected + timedelta(seconds=1)).replace(microsecond=0)
     local = expected.astimezone()
     wait_seconds = max(0, ceil((expected - datetime.now(UTC)).total_seconds()))
-    return (f"[Farm] Recommended next farming start at {local:%Y-%m-%d %H:%M:%S %Z} "
+    return (f"[Farm] Recommended next farming start at {local:%H:%M:%S} "
             f"(wait {format_duration(wait_seconds)}). "
             f"{coverage} ({threshold}% threshold).")
 
