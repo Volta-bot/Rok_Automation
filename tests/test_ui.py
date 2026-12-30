@@ -13,6 +13,7 @@ import unittest
 from concurrent.futures import Future, wait
 from datetime import UTC, datetime
 from pathlib import Path
+from tkinter import font as tkfont
 from tkinter import ttk
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -283,6 +284,17 @@ class TestROKAutomationApp(unittest.TestCase):
         self.assertEqual(self.app.workspace.select(), str(self.app.options_view))
         self.assertEqual(str(self.app.btn_start.cget("state")), tk.NORMAL)
         self.assertEqual(str(self.app.btn_stop.cget("state")), tk.DISABLED)
+
+    def test_single_controller_starts_larger_with_more_readable_live_log_text(self) -> None:
+        self.root.deiconify()
+        self.app.workspace.select(self.app.live_log_view)
+        self.root.update_idletasks()
+        scale = self.app.display_scale
+        self.assertEqual(self.root.winfo_width(), min(round(1280 * scale), self.root.winfo_screenwidth() * 9 // 10))
+        self.assertEqual(self.root.winfo_height(), min(round(900 * scale), self.root.winfo_screenheight() * 9 // 10))
+        self.assertTrue(self.app.txt_console.winfo_viewable())
+        console_font = tkfont.Font(root=self.root, font=self.app.txt_console.cget("font"))
+        self.assertEqual(console_font.cget("size"), 14)
 
     def test_preset_round_trip_captures_only_farming_options(self) -> None:
         app = self.app

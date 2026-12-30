@@ -533,10 +533,10 @@ class ROKAutomationApp:
         self._report_adb_probe = False
         self._help_window: tk.Toplevel | None = None
         self.root.title("Rise of Kingdoms Automation — ROKauto")
-        width = round(1060 * display_scale)
-        height = round(740 * display_scale)
+        width = min(round(1280 * display_scale), self.root.winfo_screenwidth() * 9 // 10)
+        height = min(round(900 * display_scale), self.root.winfo_screenheight() * 9 // 10)
         self.root.geometry(f"{width}x{height}")
-        self.root.minsize(round(880 * display_scale), round(640 * display_scale))
+        self.root.minsize(min(round(880 * display_scale), width), min(round(720 * display_scale), height))
         self.root.configure(bg=ModernColors.BG_DARK)
 
         # Process & Thread state
@@ -1639,8 +1639,8 @@ class ROKAutomationApp:
         available = tkfont.families(self.root)
         for preferred in ("Cascadia Code", "Consolas", "Courier New"):
             if preferred in available:
-                return (preferred, 12)
-        return ("Courier", 12)
+                return (preferred, 14)
+        return ("Courier", 14)
 
     def log_raw(self, message: str, tag: str | None = None) -> None:
         """Append raw line to console text widget."""

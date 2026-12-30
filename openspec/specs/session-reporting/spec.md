@@ -181,17 +181,22 @@ Historical reporting SHALL sum recorded estimated yield by resource and in total
 
 ### Requirement: Recommend when to start the next farming run
 
-When **Estimate Farming Time** was enabled for the run or a confirmed regular dispatch, the report SHALL sort valid return times and count all confirmed regular dispatches. It SHALL display the first time the return share exceeds the threshold in local 12-hour time with AM or PM, followed by the wait in parentheses. Both round up to whole minutes. If too few estimates succeed, the report SHALL give both counts and state that a restart time could not be calculated.
+With **Estimate Farming Time** enabled for the run or for a confirmed dispatch, the report SHALL sort valid return times and use their count as the denominator. It SHALL display the first time the return share exceeds the threshold in local 12-hour time with AM or PM, followed by the wait in parentheses. Both round up to whole minutes. If no estimates are valid, it SHALL give the dispatch count and state that a restart time could not be calculated.
 
 #### Scenario: The percentage is reached exactly before it is exceeded
 
-- **WHEN** five regular marches were confirmed, four have valid estimates, and the threshold is 60%
+- **WHEN** five regular marches have valid estimates and the threshold is 60%
 - **THEN** the fourth earliest expected return is the recommendation, because three returning troops are exactly 60%
 
-#### Scenario: One of the inputs was unreadable
+#### Scenario: Some dispatches have no estimate
 
-- **WHEN** five regular marches were confirmed, three have valid estimates, and the threshold is 60%
-- **THEN** the report states that three of five estimates succeeded and a restart time could not be calculated
+- **WHEN** 164 regular marches were confirmed, 163 have valid estimates, and the threshold is 90%
+- **THEN** the recommendation uses the 147th earliest estimated return and reports that 147 of 163 estimated returns are needed, with 164 regular dispatches total
+
+#### Scenario: No dispatches have valid estimates
+
+- **WHEN** regular marches were confirmed but none have valid estimates
+- **THEN** the report gives the dispatch count and states that a restart time could not be calculated
 
 #### Scenario: Several troops return at the same time
 
@@ -216,7 +221,7 @@ When **Estimate Farming Time** was enabled for the run or a confirmed regular di
 #### Scenario: A regular farming run dispatches no troops
 
 - **WHEN** a regular farming run starts with estimation enabled and confirms no regular dispatches
-- **THEN** the report states that zero of zero estimates succeeded and a restart time could not be calculated
+- **THEN** the report states that there are no valid estimates, zero troops were sent to regular nodes, and a restart time could not be calculated
 
 #### Scenario: Estimation stays off
 

@@ -264,6 +264,12 @@ The Single Controller SHALL use dark graphite surfaces with blue and teal accent
 - **WHEN** the user invokes Start in Single Controller or Master opens a Single Controller to start farming
 - **THEN** Single Controller selects Live Log so startup output is visible
 
+#### Scenario: The user views the Live Log at the startup window size
+
+- **WHEN** the Single Controller opens directly or through Master
+- **THEN** it requests a 1280×900 window at standard DPI and scales it for the display, capping it at 90% of the screen width and height
+- **AND** the Live Log uses 14-point monospace text for the output
+
 #### Scenario: The user configures a run
 
 - **WHEN** the user opens Automation Options with the keyboard or mouse

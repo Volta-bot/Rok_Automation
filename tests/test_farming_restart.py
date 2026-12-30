@@ -13,12 +13,21 @@ class TestFarmingRestart(unittest.TestCase):
         reports = {"MuMu 0": FarmingReturnReport(True, True, 5, [tied, start, tied, start])}
         line = farming_restart_message(60, reports, enabled_at_launch=False)
         self.assertIn(f"start at {local_time} (wait ", line)
-        self.assertIn("4 of 5", line)
+        self.assertIn("Need 3 of 4 estimated returns to exceed 60% (5 sent to regular nodes)", line)
 
         # Exactly 90% returning before the last timestamp does not qualify.
         reports = {"MuMu 0": FarmingReturnReport(True, True, 10, [start] * 9 + [tied])}
         line = farming_restart_message(90, reports, enabled_at_launch=True)
         self.assertIn(f"start at {local_time} (wait ", line)
+
+    def test_missing_estimates_do_not_raise_the_required_return_count(self):
+        start = datetime(2026, 12, 29, 12, tzinfo=UTC)
+        times = [start + timedelta(minutes=offset) for offset in range(163)]
+        reports = {"MuMu 0": FarmingReturnReport(True, True, 164, list(reversed(times)))}
+        line = farming_restart_message(90, reports, enabled_at_launch=True)
+        expected = times[146].astimezone().strftime("%I:%M %p").lstrip("0")
+        self.assertIn(f"start at {expected} (wait ", line)
+        self.assertIn("Need 147 of 163 estimated returns to exceed 90% (164 sent to regular nodes)", line)
 
     def test_recommendation_rounds_the_time_and_wait_up_to_whole_minutes(self):
         expected = datetime(2026, 12, 29, 13, tzinfo=UTC)
@@ -41,14 +50,13 @@ class TestFarmingRestart(unittest.TestCase):
                 line = farming_restart_message(90, reports, enabled_at_launch=True)
                 self.assertIn(f"start at {label} (wait ", line)
 
-    def test_insufficient_coverage_and_zero_dispatches_report_valid_count(self):
-        start = datetime(2026, 12, 29, 12, tzinfo=UTC)
-        for count, times in ((5, [start] * 3), (0, [])):
+    def test_no_valid_estimates_reports_dispatch_count_without_recommending_a_time(self):
+        for count in (5, 0):
             with self.subTest(count=count):
-                reports = {"MuMu 0": FarmingReturnReport(True, True, count, times)}
+                reports = {"MuMu 0": FarmingReturnReport(True, True, count, [])}
                 line = farming_restart_message(60, reports, enabled_at_launch=True)
                 self.assertIn("restart time could not be calculated", line)
-                self.assertIn(f"{len(times)} of {count}", line)
+                self.assertIn(f"No valid return estimates ({count} sent to regular nodes)", line)
                 self.assertNotIn("(wait", line)
 
     def test_estimation_off_for_entire_run_produces_no_message(self):

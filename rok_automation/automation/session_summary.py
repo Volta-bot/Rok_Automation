@@ -124,10 +124,11 @@ def farming_restart_message(
         return (f"[Warning] A farming restart time could not be calculated. "
                 f"{len(times)} valid estimates available. Missing final dispatch count for {', '.join(missing)}.")
     total = sum(report.dispatch_count for report in available)
-    coverage = f"{len(times)} of {total} regular dispatch estimates succeeded"
-    required = total * threshold // 100 + 1
-    if len(times) < required:
-        return f"[Warning] A farming restart time could not be calculated. {coverage} ({threshold}% threshold)."
+    estimate_count = len(times)
+    if not estimate_count:
+        return (f"[Warning] A farming restart time could not be calculated. "
+                f"No valid return estimates ({total} sent to regular nodes).")
+    required = estimate_count * threshold // 100 + 1
     expected = times[required - 1]
     if expected.second or expected.microsecond:
         expected = (expected + timedelta(minutes=1)).replace(second=0, microsecond=0)
@@ -138,7 +139,8 @@ def farming_restart_message(
     hours, minutes = divmod(wait_minutes, 60)
     return (f"[Farm] Recommended next farming start at {local_hour}:{local.minute:02d} {period} "
             f"(wait {hours:02d}:{minutes:02d}). "
-            f"{coverage} ({threshold}% threshold).")
+            f"Need {required} of {estimate_count} estimated returns to exceed {threshold}% "
+            f"({total} sent to regular nodes).")
 
 
 @dataclass
