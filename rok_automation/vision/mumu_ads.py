@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from rok_automation.game.frame import CANONICAL_CAPTURE_SIZE
+from rok_automation.vision.feature_pixels import strongest_match
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates" / "navigation"
 
@@ -33,7 +34,7 @@ def locate_mumu_ad_close(frame: np.ndarray) -> tuple[int, int] | None:
     roi = cv2.cvtColor(frame[top:145, left:1195], cv2.COLOR_BGR2GRAY)
     for scale in (1.0, 0.85, 1.15):
         label, close = _controls(scale)
-        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(roi, label, cv2.TM_CCOEFF_NORMED))
+        score, (x, y) = strongest_match(roi, label)
         if score < 0.88:
             continue
         # Search beside the verified label. The template includes the X
@@ -44,7 +45,7 @@ def locate_mumu_ad_close(frame: np.ndarray) -> tuple[int, int] | None:
         neighbor = roi[close_top:y + height + 7, close_left:close_left + width + round(20 * scale)]
         if neighbor.shape[0] < height or neighbor.shape[1] < width:
             continue
-        _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(neighbor, close, cv2.TM_CCOEFF_NORMED))
+        score, (dx, dy) = strongest_match(neighbor, close)
         if score >= 0.88:
             return left + close_left + dx + width // 2, top + close_top + dy + height // 2
     return None

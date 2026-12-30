@@ -7,6 +7,7 @@ from pathlib import Path
 import cv2
 
 from rok_automation.vision.account_label import read_text_detections
+from rok_automation.vision.feature_pixels import native_feature_pixels, pixel_mask
 
 _CONSTRUCTION_MARKER = (
     Path(__file__).resolve().parents[2] / "templates" / "alliance" / "resource_construction.png"
@@ -32,7 +33,7 @@ def _construction_template():
 
 
 def _green_pixels(image):
-    return cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), (42, 120, 135), (85, 255, 255))
+    return pixel_mask(image, (42, 120, 135), (85, 255, 255), hsv=True)
 
 
 def resource_center_is_building(frame) -> bool:
@@ -43,11 +44,17 @@ def resource_center_is_building(frame) -> bool:
     template = _construction_template()
     if template is None or cv2.countNonZero(mask) < 35:
         return False
+    native = native_feature_pixels()
+    matcher = native.FrameMatcher(mask) if native is not None else None
     # The source capture is 622px tall. Allow for changes in UI scale and cropping.
     for factor in (1, 1.05, .95, 1.1, .9, 1.15, .85, 1.2, .8):
         scale = h / 622 * factor
         marker = _green_pixels(cv2.resize(template, None, fx=scale, fy=scale))
-        scores = cv2.matchTemplate(mask, marker, cv2.TM_CCORR_NORMED)
-        if cv2.minMaxLoc(scores)[1] >= .84:
+        if matcher is None:
+            scores = cv2.matchTemplate(mask, marker, cv2.TM_CCORR_NORMED)
+            score = cv2.minMaxLoc(scores)[1]
+        else:
+            score, _ = matcher.strongest_correlation(marker)
+        if score >= .84:
             return True
     return False

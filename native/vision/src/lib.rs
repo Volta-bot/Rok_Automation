@@ -9,6 +9,7 @@ use libloading::os::windows::{
 use pyo3::exceptions::{PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 
+mod feature_pixels;
 mod ocr;
 mod screen_pixels;
 mod template_match;
@@ -71,10 +72,23 @@ fn _rok_vision(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_class::<ocr::CpuOcr>()?;
     module.add_class::<template_match::FrameMatcher>()?;
+    module.add_class::<template_match::ColorFrameMatcher>()?;
     module.add_function(wrap_pyfunction!(probe_cpu_bundle, module)?)?;
     module.add_function(wrap_pyfunction!(template_match::match_template, module)?)?;
     module.add_function(wrap_pyfunction!(screen_pixels::color_row_counts, module)?)?;
     module.add_function(wrap_pyfunction!(screen_pixels::hsv_components, module)?)?;
     module.add_function(wrap_pyfunction!(screen_pixels::close_edges, module)?)?;
+    module.add_function(wrap_pyfunction!(screen_pixels::pixel_mask, module)?)?;
+    module.add_function(wrap_pyfunction!(screen_pixels::mask_components, module)?)?;
+    module.add_function(wrap_pyfunction!(feature_pixels::pixel_difference, module)?)?;
+    module.add_function(wrap_pyfunction!(feature_pixels::close_mask, module)?)?;
+    module.add_function(wrap_pyfunction!(feature_pixels::line_segments, module)?)?;
+    module.add_function(wrap_pyfunction!(feature_pixels::route_score, module)?)?;
+    module.add_function(wrap_pyfunction!(feature_pixels::gray_feature, module)?)?;
+    module.add_function(wrap_pyfunction!(feature_pixels::external_contours, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        feature_pixels::viewport_card_shifts,
+        module
+    )?)?;
     Ok(())
 }

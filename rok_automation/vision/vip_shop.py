@@ -10,6 +10,7 @@ from pathlib import Path
 import cv2
 
 from rok_automation.vision.account_label import read_text_region, run_ocr
+from rok_automation.vision.feature_pixels import native_feature_pixels, pixel_mask
 from rok_automation.vision.screen import TemplateHit, _load_gray_template
 
 
@@ -40,6 +41,8 @@ def _find(
         return None
     if roi.ndim == 3:
         roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    native = native_feature_pixels()
+    matcher = native.FrameMatcher(roi) if native is not None else None
     image = _load_gray_template(template)
     best = None
     candidates = []
@@ -48,8 +51,11 @@ def _find(
         if tw > roi.shape[1] or th > roi.shape[0]:
             continue
         scaled = image if scale == 1.0 else cv2.resize(image, (tw, th), interpolation=cv2.INTER_LINEAR)
-        scores = cv2.matchTemplate(roi, scaled, cv2.TM_CCOEFF_NORMED)
-        _, score, _, (px, py) = cv2.minMaxLoc(scores)
+        if matcher is None:
+            scores = cv2.matchTemplate(roi, scaled, cv2.TM_CCOEFF_NORMED)
+            _, score, _, (px, py) = cv2.minMaxLoc(scores)
+        else:
+            score, (px, py) = matcher.strongest_match(scaled)
         if score < threshold:
             continue
         hit = TemplateHit(score, (left + px, top + py, tw, th))
@@ -57,8 +63,11 @@ def _find(
         if best is None or score > best.confidence:
             best = hit
         # Remove overlapping placements and check for a second credible control.
-        scores[max(0, py - th + 1):py + th, max(0, px - tw + 1):px + tw] = -1
-        _, score, _, (px, py) = cv2.minMaxLoc(scores)
+        if matcher is None:
+            scores[max(0, py - th + 1):py + th, max(0, px - tw + 1):px + tw] = -1
+            _, score, _, (px, py) = cv2.minMaxLoc(scores)
+        else:
+            score, (px, py) = matcher.strongest_separate_match(scaled, (px, py))
         if score >= threshold:
             candidates.append(TemplateHit(score, (left + px, top + py, tw, th)))
     if best is None or any(_separate(best, hit) and hit.confidence >= best.confidence - 0.04
@@ -201,8 +210,7 @@ def _is_blue_tier(frame, shop: ShopLayout, artwork: TemplateHit) -> bool:
     height, width = frame.shape[:2]
     if x < 0 or y < 0 or x + w > width or y + h > height:
         return False
-    hsv = cv2.cvtColor(frame[y:y + h, x:x + w], cv2.COLOR_BGR2HSV)
-    blue = cv2.inRange(hsv, (86, 110, 52), (120, 255, 255))
+    blue = pixel_mask(frame[y:y + h, x:x + w], (86, 110, 52), (120, 255, 255), hsv=True)
     return cv2.countNonZero(blue) >= w * h * 0.72
 
 

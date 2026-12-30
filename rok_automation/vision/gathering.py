@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from rok_automation.vision.account_label import fold_account_text, read_text_detections, read_text_region
+from rok_automation.vision.feature_pixels import mask_components, pixel_mask, strongest_match
 
 
 _RESERVE_LABEL = re.compile(r"d(?:u)?\s*t(?:ru?)?\b\s*:?[ \t]*")
@@ -35,12 +36,10 @@ def reserve_blocked_by_marker(frame: np.ndarray, gather_button: tuple[int, int, 
     if right <= left or bottom <= top:
         return False
 
-    hsv = cv2.cvtColor(frame[top:bottom, left:right], cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(hsv, (35, 115, 110), (86, 255, 255))
-    _, _, stats, _ = cv2.connectedComponentsWithStats(green)
+    green = pixel_mask(frame[top:bottom, left:right], (35, 115, 110), (86, 255, 255), hsv=True)
     reserve_top = y - 1.63 * height
     reserve_bottom = y - 1.18 * height
-    for sx, sy, sw, sh, area in stats[1:]:
+    for sx, sy, sw, sh, area, _, _ in mask_components(green):
         if not (0.07 * width <= sw <= 0.18 * width and 0.22 * height <= sh <= 0.55 * height
                 and left + sx <= x + 1.50 * width and area >= 0.45 * sw * sh):
             continue
@@ -76,8 +75,7 @@ def locate_node_after_upward_pan(before: np.ndarray, after: np.ndarray) -> tuple
         right = cx + horizontal_slack + tw - tw // 2
         top = cy - max_shift - th // 2
         bottom = cy - min_shift + th - th // 2
-        scores = cv2.matchTemplate(after[top:bottom, left:right], template, cv2.TM_CCOEFF_NORMED)
-        _, score, _, (mx, my) = cv2.minMaxLoc(scores)
+        score, (mx, my) = strongest_match(after[top:bottom, left:right], template)
         if score >= best_score:
             best_score = score
             best_point = left + mx + tw // 2, top + my + th // 2
@@ -140,11 +138,10 @@ def _first_bonus_slot(
     bottom = min(frame.shape[0], round(y + 0.94 * height))
     if right <= left or bottom <= top:
         return None
-    pale_blue = cv2.inRange(frame[top:bottom, left:right], (218, 194, 145), (255, 255, 247))
-    _, _, stats, _ = cv2.connectedComponentsWithStats(pale_blue)
+    pale_blue = pixel_mask(frame[top:bottom, left:right], (218, 194, 145), (255, 255, 247))
     slots = [
         (sx, sy, sw, sh)
-        for sx, sy, sw, sh, area in stats[1:]
+        for sx, sy, sw, sh, area, _, _ in mask_components(pale_blue)
         if (0.20 * width <= sw <= 0.40 * width and 0.15 * height <= sh <= 0.35 * height
             and sx + sw < right - left and area >= 0.45 * sw * sh)
     ]

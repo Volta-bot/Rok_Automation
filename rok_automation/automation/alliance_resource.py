@@ -14,6 +14,7 @@ import cv2
 from rok_automation.vision.account_label import read_text_detections
 from rok_automation.vision.alliance_resource import read_alliance_tag, resource_center_is_building
 from rok_automation.vision.button_positions import STATIC_BUTTON_POSITIONS
+from rok_automation.vision.feature_pixels import frame_match, pixel_mask, strongest_match
 from rok_automation.game.console import format_log
 from rok_automation.game.error_screenshots import report_failure
 from rok_automation.runtime import base_state_dir, worker_state_file
@@ -284,13 +285,14 @@ class AllianceResourceFarmer:
         roi = self.frame[top:fh, left:round(fw * .9)]
         best_score, best_bounds = -1, None
         if template is not None:
+            match = frame_match(roi)
             for step in range(65, 201, 3):
                 scale = step / 100
                 w, h = round(template.shape[1] * scale), round(template.shape[0] * scale)
                 if w > roi.shape[1] or h > roi.shape[0]:
                     continue
                 resized = cv2.resize(template, (w, h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
-                _, score, _, point = cv2.minMaxLoc(cv2.matchTemplate(roi, resized, cv2.TM_CCOEFF_NORMED))
+                score, point = match(resized)
                 if score > best_score:
                     best_score = score
                     best_bounds = (left + point[0], top + point[1], w, h)
@@ -355,9 +357,8 @@ class AllianceResourceFarmer:
         if not bounds:
             return False
         x, y, w, h = bounds
-        hsv = cv2.cvtColor(self.frame[y:y+h, x:x+w], cv2.COLOR_BGR2HSV)
-        return bool(((hsv[:, :, 0] > 80) & (hsv[:, :, 0] < 115)
-                     & (hsv[:, :, 1] > 90) & (hsv[:, :, 2] > 100)).mean() > .2)
+        crop = self.frame[y:y+h, x:x+w]
+        return bool(crop.size and pixel_mask(crop, (81, 91, 101), (114, 255, 255), hsv=True).mean() > 255 * .2)
 
     def _deployment_signature(self):
         fh, fw = self.frame.shape[:2]
@@ -398,6 +399,7 @@ class AllianceResourceFarmer:
         # make the buttons look flush with the right edge.
         left, top = round(fw * .78), round(fh * .24)
         roi = self.frame[top:round(fh * .52), left:round(fw * .99)]
+        match = frame_match(roi)
         best_score, best_bounds = -1, None
         for step in range(40, 161, 2):
             scale = step / 100
@@ -406,8 +408,7 @@ class AllianceResourceFarmer:
                 if min(w, h) < 12 or w > roi.shape[1] or h > roi.shape[0]:
                     continue
                 resized = cv2.resize(template, (w, h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
-                scores = cv2.matchTemplate(roi, resized, cv2.TM_CCOEFF_NORMED)
-                _, score, _, point = cv2.minMaxLoc(scores)
+                score, point = match(resized)
                 if score > best_score:
                     best_score = score
                     best_bounds = (left + point[0], top + point[1], w, h)
@@ -415,7 +416,7 @@ class AllianceResourceFarmer:
             x, y, w, h = best_bounds
             patch = self.frame[y:y + h, x:x + w]
             alternate = cv2.resize(other, (w, h), interpolation=cv2.INTER_AREA if w < other.shape[1] else cv2.INTER_LINEAR)
-            other_score = float(cv2.matchTemplate(patch, alternate, cv2.TM_CCOEFF_NORMED)[0, 0])
+            other_score, _ = strongest_match(patch, alternate)
             if best_score - other_score < .02:
                 self.log("Troop preset #1 could not be distinguished from preset #2")
                 return None

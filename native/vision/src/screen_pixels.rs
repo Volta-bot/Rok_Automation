@@ -5,22 +5,43 @@ use pyo3::types::PyBytes;
 
 use crate::template_match::{GrayImage, GrayView};
 
-struct BgrImage {
-    data: Vec<u8>,
-    width: usize,
-    height: usize,
+pub(crate) struct BgrImage {
+    pub(crate) data: Vec<u8>,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
 }
 
 impl BgrImage {
-    fn from_python(py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Self> {
+    pub(crate) fn from_python(py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Self> {
         let buffer = PyBuffer::<u8>::get(image)?;
         let &[height, width, 3] = buffer.shape() else {
             return Err(PyValueError::new_err(
                 "Expected a 3-channel BGR uint8 image",
             ));
         };
+        let data = if width == 0 || height == 0 {
+            Vec::new()
+        } else if !buffer.is_c_contiguous()
+            && buffer.strides()[1..] == [3, 1]
+            && buffer.suboffsets().is_none()
+        {
+            let mut data = vec![0; buffer.len_bytes()];
+            for (y, row) in data.chunks_exact_mut(width * 3).enumerate() {
+                // The exporter keeps the pinned logical BGR row alive.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        buffer.get_ptr(&[y, 0, 0]).cast::<u8>(),
+                        row.as_mut_ptr(),
+                        row.len(),
+                    );
+                }
+            }
+            data
+        } else {
+            buffer.to_vec(py)?
+        };
         Ok(Self {
-            data: buffer.to_vec(py)?,
+            data,
             width,
             height,
         })
@@ -69,8 +90,18 @@ fn hsv(pixel: &[u8]) -> [u8; 3] {
     // Match 8-bit OpenCV HSV quantization. Hue wraps over 180 steps.
     const SHIFT: i32 = 12;
     const HALF: i32 = 1 << (SHIFT - 1);
-    let saturation_divisor = ((255 << SHIFT) + value / 2) / value;
-    let hue_divisor = ((180 << SHIFT) + 3 * delta) / (6 * delta);
+    const fn divisors(scale: i32, factor: i32) -> [i32; 256] {
+        let mut table = [0; 256];
+        let mut index = 1;
+        while index < table.len() {
+            let denominator = index as i32 * factor;
+            table[index] = ((scale << SHIFT) + denominator / 2) / denominator;
+            index += 1;
+        }
+        table
+    }
+    const SATURATION: [i32; 256] = divisors(255, 1);
+    const HUE: [i32; 256] = divisors(180, 6);
     let sector = if value == red {
         green - blue
     } else if value == green {
@@ -78,12 +109,58 @@ fn hsv(pixel: &[u8]) -> [u8; 3] {
     } else {
         red - green + 4 * delta
     };
-    let hue = ((sector * hue_divisor + HALF) >> SHIFT).rem_euclid(180);
-    let saturation = (delta * saturation_divisor + HALF) >> SHIFT;
+    let hue = ((sector * HUE[delta as usize] + HALF) >> SHIFT).rem_euclid(180);
+    let saturation = (delta * SATURATION[value as usize] + HALF) >> SHIFT;
     [hue as u8, saturation as u8, value as u8]
 }
 
 type Component = (usize, usize, usize, f64, f64);
+pub(crate) type BoundedComponent = (usize, usize, usize, usize, usize, f64, f64);
+
+#[pyfunction]
+pub fn pixel_mask<'py>(
+    py: Python<'py>,
+    image: &Bound<'_, PyAny>,
+    ranges: Vec<([u8; 3], [u8; 3])>,
+    use_hsv: bool,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let image = BgrImage::from_python(py, image)?;
+    let mask: Vec<u8> = py.detach(|| {
+        image
+            .data
+            .chunks_exact(3)
+            .map(|pixel| {
+                let color = if use_hsv {
+                    hsv(pixel)
+                } else {
+                    [pixel[0], pixel[1], pixel[2]]
+                };
+                if ranges
+                    .iter()
+                    .any(|&(lower, upper)| in_range(&color, lower, upper))
+                {
+                    255
+                } else {
+                    0
+                }
+            })
+            .collect()
+    });
+    Ok(PyBytes::new(py, &mask))
+}
+
+#[pyfunction]
+pub fn mask_components(py: Python<'_>, mask: &Bound<'_, PyAny>) -> PyResult<Vec<BoundedComponent>> {
+    let mask = GrayImage::from_python(py, mask)?;
+    Ok(py.detach(|| {
+        let image = mask.view();
+        let pixels = (0..image.height)
+            .flat_map(|y| image.row(y))
+            .map(|&p| p != 0)
+            .collect();
+        connected_components(pixels, image.width, image.height)
+    }))
+}
 
 #[pyfunction]
 pub fn hsv_components(
@@ -100,10 +177,13 @@ pub fn hsv_components(
             .map(|pixel| in_range(&hsv(pixel), lower, upper))
             .collect();
         connected_components(mask, image.width, image.height)
+            .into_iter()
+            .map(|(_, _, width, height, area, cx, cy)| (width, height, area, cx, cy))
+            .collect()
     }))
 }
 
-fn connected_components(mut mask: Vec<bool>, width: usize, height: usize) -> Vec<Component> {
+fn connected_components(mut mask: Vec<bool>, width: usize, height: usize) -> Vec<BoundedComponent> {
     let mut components = Vec::new();
     let mut pending = Vec::new();
     for start in 0..mask.len() {
@@ -133,6 +213,8 @@ fn connected_components(mut mask: Vec<bool>, width: usize, height: usize) -> Vec
             }
         }
         components.push((
+            left,
+            top,
             right - left + 1,
             bottom - top + 1,
             area,

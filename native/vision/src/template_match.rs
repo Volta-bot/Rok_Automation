@@ -7,6 +7,8 @@ use pyo3::prelude::*;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};
 
+use crate::screen_pixels::BgrImage;
+
 type Match = (f32, (usize, usize));
 const NO_MATCH: Match = (-1.0, (0, 0));
 const DIRECT_PRODUCTS: usize = 1_000_000;
@@ -208,7 +210,26 @@ impl FrameMatcher {
 
     fn strongest_match(&mut self, py: Python<'_>, template: &Bound<'_, PyAny>) -> PyResult<Match> {
         let template = GrayImage::from_python(py, template)?;
-        Ok(py.detach(|| self.match_frame(template.view())))
+        Ok(py.detach(|| self.match_frame(template.view(), None, true)))
+    }
+
+    fn strongest_separate_match(
+        &mut self,
+        py: Python<'_>,
+        template: &Bound<'_, PyAny>,
+        excluded: (usize, usize),
+    ) -> PyResult<Match> {
+        let template = GrayImage::from_python(py, template)?;
+        Ok(py.detach(|| self.match_frame(template.view(), Some(excluded), true)))
+    }
+
+    fn strongest_correlation(
+        &mut self,
+        py: Python<'_>,
+        template: &Bound<'_, PyAny>,
+    ) -> PyResult<Match> {
+        let template = GrayImage::from_python(py, template)?;
+        Ok(py.detach(|| self.match_frame(template.view(), None, false)))
     }
 }
 
@@ -222,7 +243,12 @@ pub fn match_template(
 }
 
 impl FrameMatcher {
-    fn match_frame(&mut self, template: GrayView<'_>) -> Match {
+    fn match_frame(
+        &mut self,
+        template: GrayView<'_>,
+        excluded: Option<(usize, usize)>,
+        centered: bool,
+    ) -> Match {
         let frame = self.frame.view();
         if template.width == 0
             || template.height == 0
@@ -231,30 +257,59 @@ impl FrameMatcher {
         {
             return NO_MATCH;
         }
+        let overlaps = |x: usize, y: usize| {
+            excluded.is_some_and(|(px, py)| {
+                x.abs_diff(px) < template.width && y.abs_diff(py) < template.height
+            })
+        };
+        let out_width = frame.width - template.width + 1;
+        let out_height = frame.height - template.height + 1;
         let pixels = template.width * template.height;
         let count = pixels as f64;
         let moments = template.moments();
-        if moments.is_uniform(pixels) {
-            return (1.0, (0, 0));
+        if !centered && moments.squares == 0 {
+            return first_unexcluded(out_width, out_height, overlaps, 0.0);
         }
-        let template_mean = moments.sum as f64 / count;
-        let template_norm = moments.variance(count).sqrt();
-        let out_width = frame.width - template.width + 1;
-        let out_height = frame.height - template.height + 1;
+        if centered && moments.is_uniform(pixels) {
+            return first_unexcluded(out_width, out_height, overlaps, 1.0);
+        }
+        let template_mean = if centered {
+            moments.sum as f64 / count
+        } else {
+            0.0
+        };
+        let template_norm = if centered {
+            moments.variance(count)
+        } else {
+            moments.squares as f64
+        }
+        .sqrt();
+        let window_norm = |values: Moments| {
+            let norm = if centered {
+                standard_deviation(values, count)
+            } else {
+                (values.squares as f64).sqrt()
+            };
+            norm * template_norm
+        };
         if out_width == 1 && out_height == 1 {
+            if overlaps(0, 0) {
+                return NO_MATCH;
+            }
             let values = frame.moments();
-            let norm = standard_deviation(values, count) * template_norm;
+            let norm = window_norm(values);
             return (
                 score_window(frame, template, 0, 0, values, template_mean, norm),
                 (0, 0),
             );
         }
         let integral = self.integral.get_or_insert_with(|| Integral::new(frame));
-        if integral
-            .window(0, 0, frame.width, frame.height)
-            .is_uniform(frame.width * frame.height)
+        if centered
+            && integral
+                .window(0, 0, frame.width, frame.height)
+                .is_uniform(frame.width * frame.height)
         {
-            return (0.0, (0, 0));
+            return first_unexcluded(out_width, out_height, overlaps, 0.0);
         }
         let frequency =
             if out_width.saturating_mul(out_height).saturating_mul(pixels) > DIRECT_PRODUCTS {
@@ -268,14 +323,22 @@ impl FrameMatcher {
         let mut best = NO_MATCH;
         if let Some(frequency) = frequency {
             frequency.correlate(template, template_mean);
+            let fft_offset = if centered {
+                0.0
+            } else {
+                128.0 * moments.sum as f64
+            };
             for y in 0..out_height {
                 for (x, &numerator) in frequency.next_row(y).iter().take(out_width).enumerate() {
+                    if overlaps(x, y) {
+                        continue;
+                    }
                     let values = integral.window(x, y, template.width, template.height);
-                    let norm = standard_deviation(values, count) * template_norm;
+                    let norm = window_norm(values);
                     let estimate = if norm == 0.0 {
                         0.0
                     } else {
-                        f64::from(numerator) / norm
+                        (f64::from(numerator) + fft_offset) / norm
                     };
                     // FFT roundoff can shuffle equal peaks. Rescore contenders with the
                     // integer dot product, so equal scores retain their scan order.
@@ -291,12 +354,137 @@ impl FrameMatcher {
         } else {
             for y in 0..out_height {
                 for x in 0..out_width {
+                    if overlaps(x, y) {
+                        continue;
+                    }
                     let values = integral.window(x, y, template.width, template.height);
-                    let norm = standard_deviation(values, count) * template_norm;
+                    let norm = window_norm(values);
                     let score = score_window(frame, template, x, y, values, template_mean, norm);
                     if score > best.0 {
                         best = (score, (x, y));
                     }
+                }
+            }
+        }
+        best
+    }
+}
+
+fn first_unexcluded(
+    width: usize,
+    height: usize,
+    overlaps: impl Fn(usize, usize) -> bool,
+    score: f32,
+) -> Match {
+    for y in 0..height {
+        for x in 0..width {
+            if !overlaps(x, y) {
+                return (score, (x, y));
+            }
+        }
+    }
+    NO_MATCH
+}
+
+fn split_color(image: &BgrImage) -> [GrayImage; 3] {
+    std::array::from_fn(|channel| GrayImage {
+        data: image
+            .data
+            .chunks_exact(3)
+            .map(|pixel| pixel[channel])
+            .collect(),
+        width: image.width,
+        height: image.height,
+    })
+}
+
+#[pyclass]
+pub struct ColorFrameMatcher {
+    channels: [GrayImage; 3],
+    integral: Option<[Integral; 3]>,
+    frequency: Option<[FrequencyMatch; 3]>,
+}
+
+#[pymethods]
+impl ColorFrameMatcher {
+    #[new]
+    fn new(py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let image = BgrImage::from_python(py, image)?;
+        Ok(py.detach(|| Self {
+            channels: split_color(&image),
+            integral: None,
+            frequency: None,
+        }))
+    }
+
+    fn strongest_match(&mut self, py: Python<'_>, template: &Bound<'_, PyAny>) -> PyResult<Match> {
+        let template = BgrImage::from_python(py, template)?;
+        Ok(py.detach(|| self.match_frame(&split_color(&template))))
+    }
+}
+
+impl ColorFrameMatcher {
+    fn match_frame(&mut self, planes: &[GrayImage; 3]) -> Match {
+        let (w, h) = (planes[0].width, planes[0].height);
+        let frame = self.channels.each_ref().map(GrayImage::view);
+        if w == 0 || h == 0 || w > frame[0].width || h > frame[0].height {
+            return NO_MATCH;
+        }
+        let template = planes.each_ref().map(GrayImage::view);
+        let pixels = w * h;
+        let count = pixels as f64;
+        let moments = template.map(|plane| plane.moments());
+        if moments.iter().all(|plane| plane.is_uniform(pixels)) {
+            return (1.0, (0, 0));
+        }
+        let means = moments.map(|plane| plane.sum as f64 / count);
+        let template_variance = moments.iter().map(|m| m.variance(count)).sum::<f64>();
+        let out_width = frame[0].width - w + 1;
+        let out_height = frame[0].height - h + 1;
+        let integral = self
+            .integral
+            .get_or_insert_with(|| frame.map(Integral::new));
+        let mut frequency =
+            if out_width.saturating_mul(out_height).saturating_mul(pixels) > DIRECT_PRODUCTS {
+                let frequency = self
+                    .frequency
+                    .get_or_insert_with(|| frame.map(FrequencyMatch::new));
+                for (channel, work) in frequency.iter_mut().enumerate() {
+                    work.correlate(template[channel], means[channel]);
+                }
+                Some(frequency)
+            } else {
+                None
+            };
+        let mut best = NO_MATCH;
+        for y in 0..out_height {
+            let estimates = frequency
+                .as_mut()
+                .map(|work| work.each_mut().map(|plane| plane.next_row(y)));
+            for x in 0..out_width {
+                let values = integral.each_ref().map(|plane| plane.window(x, y, w, h));
+                let variance = values.iter().map(|m| m.variance(count)).sum::<f64>();
+                let sum_squares = values.iter().map(|m| m.squares).sum::<u64>() as f64;
+                let score = if variance <= (10.0 * f64::from(f32::EPSILON) * sum_squares).min(0.5) {
+                    0.0
+                } else {
+                    let norm = (variance * template_variance).sqrt();
+                    if let Some(rows) = &estimates {
+                        let estimate = rows.iter().map(|row| f64::from(row[x])).sum::<f64>() / norm;
+                        if estimate + 0.00002 < f64::from(best.0) {
+                            continue;
+                        }
+                    }
+                    let covariance = (0..3)
+                        .map(|ch| {
+                            dot(frame[ch], template[ch], x, y) as f64
+                                - values[ch].sum as f64 * means[ch]
+                        })
+                        .sum::<f64>();
+                    (covariance / norm).clamp(-1.0, 1.0) as f32
+                };
+                if score > best.0 {
+                    best = (score, (x, y));
                 }
             }
         }

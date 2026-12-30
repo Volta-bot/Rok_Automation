@@ -96,6 +96,7 @@ from rok_automation.performance import PerformanceStats, collect_performance, re
 from rok_automation.settings import preference_enabled
 from rok_automation.storage import write_json
 from rok_automation.vision.gathering import locate_node_after_upward_pan, reserve_blocked_by_marker
+from rok_automation.vision.feature_pixels import feature_gray, pixel_difference
 from rok_automation.vision.resource_bar import read_resource_bar
 from rok_automation.vision.screen import (
     FARMING_SCREEN_STATES,
@@ -2625,19 +2626,19 @@ class FarmingController:
             target_width = max(1, round(before_region.shape[1] * 0.5))
             target_height = max(1, round(before_region.shape[0] * 0.5))
             before_small = cv2.resize(
-                cv2.cvtColor(before_region, cv2.COLOR_BGR2GRAY),
+                feature_gray(before_region),
                 (target_width, target_height),
                 interpolation=cv2.INTER_AREA,
             )
             after_small = cv2.resize(
-                cv2.cvtColor(after_region, cv2.COLOR_BGR2GRAY),
+                feature_gray(after_region),
                 (target_width, target_height),
                 interpolation=cv2.INTER_AREA,
             )
-            before_small = cv2.GaussianBlur(before_small, (5, 5), 0)
-            after_small = cv2.GaussianBlur(after_small, (5, 5), 0)
-            difference = cv2.absdiff(before_small, after_small)
-            changed_fractions.append(float((difference > 24).mean()))
+            before_small = feature_gray(before_small, blur=True)
+            after_small = feature_gray(after_small, blur=True)
+            _, changed_fraction = pixel_difference(before_small, after_small, 24)
+            changed_fractions.append(changed_fraction)
 
         # Camera movement changes substantial portions of multiple map strips;
         # small unit and ambient animations should remain below these bounds.

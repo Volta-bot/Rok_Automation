@@ -17,6 +17,7 @@ from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.interface import GameInterface
 from rok_automation.game.popups import back_out_of_unknown_menu, close_chat, close_mailbox
 from rok_automation.vision.account_label import fold_account_text, read_text_detections
+from rok_automation.vision.feature_pixels import feature_gray, native_feature_pixels, pixel_mask
 from rok_automation.vision.screen import (
     ScreenDetector,
     ScreenState,
@@ -889,11 +890,7 @@ class AccountSwitcher:
             raise RuntimeError("Missing login confirmation templates")
 
         frame_height, frame_width = frame.shape[:2]
-        gray = (
-            cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            if frame.ndim == 3
-            else frame
-        )
+        gray = feature_gray(frame)
         title_left = round(frame_width * 0.28)
         title_top = round(frame_height * 0.12)
         title_crop = gray[
@@ -1163,12 +1160,7 @@ class AccountSwitcher:
                 roi = frame[ry1:ry2, rx1:rx2]
                 if roi.size == 0:
                     continue
-                hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-                green_mask = cv2.inRange(
-                    hsv,
-                    np.array((35, 90, 90), dtype=np.uint8),
-                    np.array((88, 255, 255), dtype=np.uint8),
-                )
+                green_mask = pixel_mask(roi, (35, 90, 90), (88, 255, 255), hsv=True)
                 ratio = float(np.mean(green_mask > 0))
                 if ratio > best_ratio:
                     best_ratio = ratio
@@ -1176,11 +1168,7 @@ class AccountSwitcher:
             if best_ratio >= 0.045 and best_bounds is not None:
                 return best_bounds
 
-        gray = (
-            cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            if frame.ndim == 3
-            else frame
-        )
+        gray = feature_gray(frame)
         template = cv2.imread(
             str(_SELECTED_ACCOUNT_CHECK),
             cv2.IMREAD_GRAYSCALE,
@@ -1205,12 +1193,7 @@ class AccountSwitcher:
             ]
             if patch.size == 0:
                 return None
-            hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
-            green_mask = cv2.inRange(
-                hsv,
-                np.array((35, 90, 90), dtype=np.uint8),
-                np.array((88, 255, 255), dtype=np.uint8),
-            )
+            green_mask = pixel_mask(patch, (35, 90, 90), (88, 255, 255), hsv=True)
             if float(np.mean(green_mask > 0)) < 0.15:
                 return None
 
@@ -1314,27 +1297,13 @@ class AccountSwitcher:
         if not before_cards or not after_cards:
             return 0
 
-        pairs: list[tuple[int, int]] = []
-        for before_idx, (before_name, before_bounds) in enumerate(before_cards):
-            before_key = _casefolded_account_key(before_name)
-            before_y = before_bounds[1] + before_bounds[3] / 2
-            best_pair: tuple[float, int, int] | None = None
-            for after_idx, (after_name, after_bounds) in enumerate(after_cards):
-                if (before_idx % 2) != (after_idx % 2):
-                    continue
-                if _casefolded_account_key(after_name) != before_key:
-                    continue
-                after_y = after_bounds[1] + after_bounds[3] / 2
-                dy = round(before_y - after_y)
-                slot_shift = before_idx - after_idx
-                # Prefer matching the card instance whose vertical movement
-                # matches the slot shift (each row is ~0.188 * height).
-                expected_dy = (slot_shift / 2.0) * (height * 0.188)
-                err = abs(dy - expected_dy)
-                if best_pair is None or err < best_pair[0]:
-                    best_pair = (err, slot_shift, dy)
-            if best_pair is not None:
-                pairs.append((best_pair[1], best_pair[2]))
+        before = [(_casefolded_account_key(name), bounds[1] + bounds[3] / 2) for name, bounds in before_cards]
+        after = [(_casefolded_account_key(name), bounds[1] + bounds[3] / 2) for name, bounds in after_cards]
+        native = native_feature_pixels()
+        if native is not None:
+            pairs = native.viewport_card_shifts(before, after, height)
+        else:
+            pairs = self._reference_viewport_card_shifts(before, after, height)
 
         if pairs:
             median_slot_shift = round(
@@ -1354,11 +1323,29 @@ class AccountSwitcher:
                 return 2 * rows if toward_list_end else -2 * rows
             return 0
 
-        before_keys = [_casefolded_account_key(name) for name, _ in before_cards]
-        after_keys = [_casefolded_account_key(name) for name, _ in after_cards]
+        before_keys = [name for name, _ in before]
+        after_keys = [name for name, _ in after]
         if before_keys != after_keys:
             return len(before_cards) if toward_list_end else -len(before_cards)
         return 0
+
+    @staticmethod
+    def _reference_viewport_card_shifts(before, after, height):
+        pairs = []
+        for before_index, (key, y) in enumerate(before):
+            best = None
+            for after_index, (after_key, after_y) in enumerate(after):
+                if before_index % 2 != after_index % 2 or key != after_key:
+                    continue
+                slots = before_index - after_index
+                dy = round(y - after_y)
+                # Match repeated names where the movement agrees with the row shift.
+                error = abs(dy - slots / 2.0 * (height * 0.188))
+                if best is None or error < best[0]:
+                    best = (error, slots, dy)
+            if best is not None:
+                pairs.append((best[1], best[2]))
+        return pairs
 
     @staticmethod
     def _list_viewport_gray(frame: Any) -> Any:
@@ -1367,9 +1354,7 @@ class AccountSwitcher:
             round(height * 0.18) : round(height * 0.85),
             round(width * 0.13) : round(width * 0.85),
         ]
-        if crop.ndim == 3:
-            crop = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-        return cv2.GaussianBlur(crop, (5, 5), 0)
+        return feature_gray(crop, blur=True)
 
     def _visible_account_signature(
         self,
@@ -1461,11 +1446,7 @@ class AccountSwitcher:
     ) -> tuple[int, int, int, int] | None:
         """Locate the starred-accounts bar if visible in the upper viewport."""
 
-        gray = (
-            cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            if frame.ndim == 3
-            else frame
-        )
+        gray = feature_gray(frame)
         template = cv2.imread(
             str(_STARRED_ACCOUNTS_HEADER),
             cv2.IMREAD_GRAYSCALE,
@@ -1500,11 +1481,7 @@ class AccountSwitcher:
     ) -> tuple[int, int, int, int] | None:
         """Locate the regular-accounts bar if visible in the viewport."""
 
-        gray = (
-            cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            if frame.ndim == 3
-            else frame
-        )
+        gray = feature_gray(frame)
         template = cv2.imread(
             str(_REGULAR_ACCOUNTS_HEADER),
             cv2.IMREAD_GRAYSCALE,

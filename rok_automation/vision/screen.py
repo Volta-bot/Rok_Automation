@@ -1110,9 +1110,8 @@ class ScreenDetector:
             ] = (hit_bounds[0], hit_bounds[1], width, height, scale_step)
         return TemplateHit(score, hit_bounds)
 
-    @classmethod
+    @staticmethod
     def _verify_blue_button_text(
-        cls,
         frame: Any,
         template: Any,
         bounds: tuple[int, int, int, int],
@@ -1145,8 +1144,12 @@ class ScreenDetector:
         ]
         if not inner_tpl.size:
             return False
-        score, _ = cls._match_at_scale(search_patch, inner_tpl, 100)
-        return score >= 0.56
+        native = native_frame_matcher()
+        if native is not None:
+            score, _ = native(search_patch).strongest_match(inner_tpl)
+            return score >= 0.56
+        scores = cv2.matchTemplate(search_patch, inner_tpl, cv2.TM_CCOEFF_NORMED)
+        return float(scores.max()) >= 0.56
 
     @staticmethod
     def identify_active_search_resource(

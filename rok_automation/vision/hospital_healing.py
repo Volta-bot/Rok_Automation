@@ -13,6 +13,7 @@ import numpy as np
 
 from rok_automation.logic.resource_selector import Resource
 from rok_automation.vision.account_label import fold_account_text, read_text_detections, read_text_region
+from rok_automation.vision.feature_pixels import mask_components, pixel_mask, strongest_match
 from rok_automation.vision.resource_bar import parse_resource_amount
 from rok_automation.vision.screen import ScreenDetector, TemplateHit, load_color_frame, load_gray_frame
 
@@ -62,16 +63,15 @@ def _load_template() -> np.ndarray:
     return template
 
 
-def _red_mask(hsv: np.ndarray) -> np.ndarray:
-    return (
-        ((hsv[:, :, 0] <= 10) | (hsv[:, :, 0] >= 170))
-        & (hsv[:, :, 1] >= 120)
-        & (hsv[:, :, 2] >= 90)
+def _red_mask(frame: np.ndarray) -> np.ndarray:
+    return pixel_mask(
+        frame, (0, 120, 90), (10, 255, 255), hsv=True,
+        second_range=((170, 120, 90), (180, 255, 255)),
     )
 
 
-def _white_mask(hsv: np.ndarray) -> np.ndarray:
-    return (hsv[:, :, 1] <= 55) & (hsv[:, :, 2] >= 125)
+def _white_mask(frame: np.ndarray) -> np.ndarray:
+    return pixel_mask(frame, (0, 0, 125), (180, 55, 255), hsv=True)
 
 
 def locate_hospital_healing(screenshot: Path) -> TemplateHit | None:
@@ -93,16 +93,14 @@ def locate_hospital_healing(screenshot: Path) -> TemplateHit | None:
         return None
     chat_right = round(frame_width * _CHAT_HUD_RIGHT) - left
     chat_top = round(frame_height * _CHAT_HUD_TOP) - top
-    hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
-    mask = _red_mask(hsv).astype(np.uint8)
+    mask = _red_mask(area)
     if chat_top < mask.shape[0] and chat_right > 0:
+        mask = mask.copy()
         mask[max(0, chat_top):, :chat_right] = 0
 
-    count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
     base_height, base_width = template.shape[:2]
     best: TemplateHit | None = None
-    for index in range(1, count):
-        rx, ry, rw, rh, _ = stats[index]
+    for rx, ry, rw, rh, _, _, _ in mask_components(mask):
         if rw < 6 or rh < 6 or rw > 42 or rh > 42:
             continue
         if not 0.65 <= rw / rh <= 1.5:
@@ -121,14 +119,13 @@ def locate_hospital_healing(screenshot: Path) -> TemplateHit | None:
                 continue
             interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
             resized = cv2.resize(template, (width, height), interpolation=interpolation)
-            scores = cv2.matchTemplate(roi, resized, cv2.TM_CCOEFF_NORMED)
-            _, score, _, (mx, my) = cv2.minMaxLoc(scores)
+            score, (mx, my) = strongest_match(roi, resized)
             if score < _MIN_CONFIDENCE:
                 continue
-            patch_hsv = cv2.cvtColor(roi[my:my + height, mx:mx + width], cv2.COLOR_BGR2HSV)
+            patch = roi[my:my + height, mx:mx + width]
             if (
-                _red_mask(patch_hsv).mean() < _MIN_RED_FRACTION
-                or _white_mask(patch_hsv).mean() < _MIN_WHITE_FRACTION
+                np.count_nonzero(_red_mask(patch)) / (width * height) < _MIN_RED_FRACTION
+                or np.count_nonzero(_white_mask(patch)) / (width * height) < _MIN_WHITE_FRACTION
             ):
                 continue
             hit = TemplateHit(

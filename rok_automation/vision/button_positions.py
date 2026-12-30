@@ -4,6 +4,8 @@ from collections import OrderedDict
 
 import cv2
 
+from rok_automation.vision.feature_pixels import pixel_difference, strongest_match
+
 
 class ButtonPositionCache:
     def __init__(self, limit=128):
@@ -35,10 +37,10 @@ class ButtonPositionCache:
         pad = 8
         left, top = max(0, x-pad), max(0, y-pad)
         roi = frame[top:min(frame.shape[0], y+h+pad), left:min(frame.shape[1], x+w+pad)]
-        _, score, _, point = cv2.minMaxLoc(cv2.matchTemplate(roi, template, cv2.TM_CCOEFF_NORMED))
+        score, point = strongest_match(roi, template, default="auto")
         px, py = left + point[0], top + point[1]
         patch = frame[py:py+h, px:px+w]
-        if score < .97 or float(cv2.absdiff(patch, template).mean()) > 12:
+        if score < .97 or pixel_difference(patch, template, default="auto")[0] > 12:
             del self.entries[key]
             return None
         bounds = (px, py, w, h)

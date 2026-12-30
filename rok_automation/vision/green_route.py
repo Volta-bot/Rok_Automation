@@ -5,8 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-import cv2
 import numpy as np
+
+from rok_automation.vision.feature_pixels import mask_components, mask_lines, native_feature_pixels, pixel_mask
 
 
 @dataclass(frozen=True)
@@ -45,24 +46,17 @@ def detect_green_incoming_route(
         target_x = frame_width * target_center[0]
         target_y = frame_height * target_center[1]
 
-    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-    # March-route dots are vivid green. Keep saturation high to exclude map
-    # foliage and terrain, which triggered false positives with a broad mask.
-    green_mask = cv2.inRange(
-        hsv,
-        np.array((43, 185, 125), dtype=np.uint8),
-        np.array((82, 255, 255), dtype=np.uint8),
-    )
-
     # Exclude the edge HUD and chat region; the route itself may enter this
     # area, but its arrow marker and enough of the dotted trail remain visible.
     roi_left = round(frame_width * 0.10)
     roi_right = round(frame_width * 0.92)
     roi_top = round(frame_height * 0.12)
     roi_bottom = round(frame_height * 0.90)
-    roi = green_mask[roi_top:roi_bottom, roi_left:roi_right]
-    if roi.size == 0:
+    crop = frame[roi_top:roi_bottom, roi_left:roi_right]
+    if crop.size == 0:
         return GreenRouteDetection(False, 0.0, "map search area is empty")
+    # Saturation excludes foliage and terrain from the route mask.
+    roi = pixel_mask(crop, (43, 185, 125), (82, 255, 255), hsv=True)
 
     min_dimension = min(frame_width, frame_height)
     scale = min_dimension / 1111.0
@@ -72,14 +66,9 @@ def detect_green_incoming_route(
     marker_min_area = max(18, round(frame_area * 0.000035))
     marker_max_area = max(marker_min_area + 1, round(frame_area * 0.002))
 
-    component_count, _labels, stats, centers = cv2.connectedComponentsWithStats(
-        roi, connectivity=8
-    )
     marker_candidates: list[tuple[float, float, int]] = []
     dot_candidates: list[tuple[float, float]] = []
-    for component_index in range(1, component_count):
-        x, y, width, height, area = stats[component_index]
-        center_x, center_y = centers[component_index]
+    for _, _, width, height, area, center_x, center_y in mask_components(roi):
         dot_max_side = max(8, round(22 * scale))
         if (
             3 <= area <= max(90, round(frame_area * 0.0003))
@@ -106,32 +95,39 @@ def detect_green_incoming_route(
     close_size = max(3, round(9 * scale))
     if close_size % 2 == 0:
         close_size += 1
-    closed = cv2.morphologyEx(
-        roi,
-        cv2.MORPH_CLOSE,
-        cv2.getStructuringElement(
-            cv2.MORPH_ELLIPSE, (close_size, close_size)
-        ),
-    )
     line_threshold = max(8, round(16 * scale))
     min_line_length = max(18, round(min_dimension * 0.08))
     max_line_gap = max(8, round(min_dimension * 0.03))
-    lines = cv2.HoughLinesP(
-        closed,
-        rho=1,
-        theta=np.pi / 180,
-        threshold=line_threshold,
-        minLineLength=min_line_length,
-        maxLineGap=max_line_gap,
-    )
-    if lines is None:
+    lines = mask_lines(roi, close_size, line_threshold, min_line_length, max_line_gap)
+    if not lines:
         return GreenRouteDetection(
             False,
             0.0,
             "no elongated green dotted trail",
         )
 
-    target = np.array((target_x, target_y), dtype=np.float32)
+    global_lines = [(x1 + roi_left, y1 + roi_top, x2 + roi_left, y2 + roi_top) for x1, y1, x2, y2 in lines]
+    native = native_feature_pixels()
+    scorer = native.route_score if native is not None else _reference_route_score
+    best_score = scorer(
+        (target_x, target_y), marker_candidates, dot_candidates, global_lines,
+        min_dimension, min_line_length, marker_min_area,
+    )
+    if best_score >= 0.35:
+        return GreenRouteDetection(
+            True,
+            best_score,
+            "green dotted march route points toward the selected resource",
+        )
+    return GreenRouteDetection(
+        False,
+        best_score,
+        "no green dotted route aligned with the selected resource",
+    )
+
+
+def _reference_route_score(target, marker_candidates, dot_candidates, lines, min_dimension, min_line_length, marker_min_area):
+    target = np.array(target, dtype=np.float32)
     max_target_distance = min_dimension * 0.24
     max_marker_line_gap = min_dimension * 0.04
     max_line_offset = min_dimension * 0.06
@@ -147,10 +143,10 @@ def detect_green_incoming_route(
         ):
             continue
 
-        for line in lines[:, 0, :]:
+        for line in lines:
             x1, y1, x2, y2 = (float(value) for value in line)
-            first = np.array((x1 + roi_left, y1 + roi_top), dtype=np.float32)
-            second = np.array((x2 + roi_left, y2 + roi_top), dtype=np.float32)
+            first = np.array((x1, y1), dtype=np.float32)
+            second = np.array((x2, y2), dtype=np.float32)
             # Use the endpoint closest to the arrow marker as the trail's
             # beginning; dots should extend away from the selected resource.
             near, far = (
@@ -222,14 +218,4 @@ def detect_green_incoming_route(
             )
             best_score = max(best_score, score)
 
-    if best_score >= 0.35:
-        return GreenRouteDetection(
-            True,
-            best_score,
-            "green dotted march route points toward the selected resource",
-        )
-    return GreenRouteDetection(
-        False,
-        best_score,
-        "no green dotted route aligned with the selected resource",
-    )
+    return best_score

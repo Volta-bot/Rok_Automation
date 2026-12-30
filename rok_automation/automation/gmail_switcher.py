@@ -34,6 +34,7 @@ from rok_automation.automation.account_switcher import AccountSwitcher, capture_
 from rok_automation.game.console import safe_print, format_log
 from rok_automation.game.interface import GameInterface
 from rok_automation.vision.account_label import fold_account_text, read_text_detections
+from rok_automation.vision.feature_pixels import external_contours, feature_gray, pixel_mask
 from rok_automation.vision.screen import ScreenDetector, load_gray_frame
 
 
@@ -69,6 +70,11 @@ _USER_CENTER_LINGER = 6.0
 # on reference screenshots: Lilith UI >= 0.97 low-saturation, RoK <= 0.12.
 _LILITH_LOW_SAT_RATIO = 0.80
 _LILITH_BRIGHT_RATIO = 0.60
+
+
+def _lilith_red_mask(frame):
+    return pixel_mask(frame, (0, 120, 140), (12, 255, 255), hsv=True,
+                      second_range=((170, 120, 140), (180, 255, 255)))
 
 # Normalized label bounds of the settings-menu "Tài khoản" button, per frame
 # size, so later switches verify one small crop instead of OCR-ing the menu.
@@ -1308,10 +1314,9 @@ class GmailSwitcher:
         template = load_gray_frame(_MENU_CLOSE_TEMPLATE)
         if template is None:
             raise RuntimeError("Could not load the menu close-button template")
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
         left, right = round(width * 0.65), round(width * 0.99)
         bottom = round(height * 0.20)
-        region = gray[:bottom, left:right]
+        region = feature_gray(frame[:bottom, left:right])
         score, (x, y, scale) = ScreenDetector._best_scale_match(
             region, template, maximum_scale=1.35
         )
@@ -1352,9 +1357,8 @@ class GmailSwitcher:
         small = cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA)
         if small.ndim == 2:
             return False
-        hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-        low_saturation = float(np.mean(hsv[..., 1] < 28))
-        bright = float(np.mean(hsv[..., 2] > 120))
+        low_saturation = float(np.mean(pixel_mask(small, (0, 0, 0), (180, 27, 255), hsv=True) > 0))
+        bright = float(np.mean(pixel_mask(small, (0, 0, 121), (180, 255, 255), hsv=True) > 0))
         return (
             low_saturation >= _LILITH_LOW_SAT_RATIO
             and bright >= _LILITH_BRIGHT_RATIO
@@ -1386,10 +1390,7 @@ class GmailSwitcher:
             cx, cy, cw, ch = cached
             patch = frame[cy : cy + ch, cx : cx + cw]
             if patch.size > 0:
-                hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
-                mask = cv2.inRange(hsv, (0, 120, 140), (12, 255, 255)) | cv2.inRange(
-                    hsv, (170, 120, 140), (180, 255, 255)
-                )
+                mask = _lilith_red_mask(patch)
                 if float(np.mean(mask > 0)) > 0.40:
                     return cached
 
@@ -1398,15 +1399,10 @@ class GmailSwitcher:
         crop = frame[ry0:ry1, rx0:rx1]
         if crop.size == 0:
             return None
-        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-        mask = cv2.inRange(hsv, (0, 120, 140), (12, 255, 255)) | cv2.inRange(
-            hsv, (170, 120, 140), (180, 255, 255)
-        )
+        mask = _lilith_red_mask(crop)
         if float(np.mean(mask > 0)) < 0.10:
             return None
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        for c in contours:
-            bx, by, bw, bh = cv2.boundingRect(c)
+        for bx, by, bw, bh, _ in external_contours(mask):
             if bw > width * 0.15 and bh > height * 0.03:
                 hit = (rx0 + bx, ry0 + by, bw, bh)
                 _POPUP_LOGIN_CACHE[(height, width)] = hit
@@ -1496,13 +1492,8 @@ class GmailSwitcher:
         crop = frame[top:bottom, left:right]
         if crop.size == 0:
             return None
-        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-        mask = cv2.inRange(hsv, (0, 120, 140), (12, 255, 255)) | cv2.inRange(
-            hsv, (170, 120, 140), (180, 255, 255)
-        )
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        for contour in sorted(contours, key=cv2.contourArea, reverse=True):
-            x, y, w, h = cv2.boundingRect(contour)
+        mask = _lilith_red_mask(crop)
+        for x, y, w, h, _ in sorted(external_contours(mask), key=lambda contour: contour[4], reverse=True):
             if w >= width * 0.12 and h >= height * 0.04:
                 return (left + x, top + y, w, h)
         return None

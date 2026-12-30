@@ -27,7 +27,7 @@ def main() -> int:
         import importlib.util
         import tkinter as tk
         import cv2
-        from _rok_vision._rok_vision import match_template
+        from _rok_vision._rok_vision import ColorFrameMatcher, match_template, viewport_card_shifts
         from rok_automation.vision.account_label import _get_ocr_engine, read_text_detections, run_ocr
         from rok_automation.vision.screen import _PROJECT_ROOT
         from rok_automation.vision.screen_pixels import native_screen_pixels
@@ -59,6 +59,9 @@ def main() -> int:
         pixels = native_screen_pixels()
         if pixels is None or not any(pixels.close_edges(gray[:20, ::2])):
             raise RuntimeError("Rust screen pixel operations self-test failed")
+        color_score, color_location = ColorFrameMatcher(frame).strongest_match(frame[16:51, 27:165])
+        if color_score < 0.999 or color_location != (27, 16) or viewport_card_shifts([("card", 20)], [("card", 15)], 720) != [(0, 5)]:
+            raise RuntimeError("Rust feature pixel operations self-test failed")
         templates = list((_PROJECT_ROOT / "templates").rglob("*.png"))
         if not templates or any(cv2.imread(str(path)) is None for path in templates):
             raise RuntimeError("Missing or unreadable templates")
@@ -74,7 +77,7 @@ def main() -> int:
         window.destroy()
         print(json.dumps({"ok": True, "templates": len(templates), "ocr": lines,
                           "backend": engine.backend, "cpu_onnxruntime": engine.runtime_version,
-                          "template_matcher": "rust", "screen_pixels": "rust"}))
+                          "template_matcher": "rust", "screen_pixels": "rust", "feature_pixels": "available"}))
         return 0
 
     if not sys.argv[1:] and Path(sys.executable).stem.lower() != "rokauto-worker":
