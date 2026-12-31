@@ -97,20 +97,20 @@ The desktop app SHALL make its built-in help available from the Help control and
 
 ### Requirement: Keep secondary actions in Settings
 
-The Single and Master Controllers SHALL open a dedicated Settings window from the gear button. Settings SHALL group global preferences, preset loading, and available secondary actions with clear labels. Preferences and preset loading SHALL be global settings shared across all instances and both controllers, while actions such as diagnostics, tests, and account skips SHALL act on the selected instance.
+Both controllers SHALL open Settings from the gear button and group preferences, preset loading, and secondary actions with clear labels. They SHALL use one configuration file for global preferences, preset loading, and saved farming presets. Diagnostics, tests, and account skips SHALL act on the selected instance.
 
 #### Scenario: The user opens Settings in the Single Controller
 
 - **WHEN** the user clicks the gear button in the Single Controller header
-- **THEN** Preferences includes automatic game restart, Save Error PNGs, and the CUDA OCR preference
-- **AND** those preferences are global settings shared across all instances
+- **THEN** Preferences includes automatic game restart, Save Error PNGs, the CUDA OCR preference, and Link with emulator
+- **AND** Link with emulator is off until the user enables it
 - **AND** Quick Tools & Diagnostics includes screenshots, screen detection, stockpile checks, and account skips
 - **AND** Test Actions includes the standalone tests for supported optional routines
 
 #### Scenario: The user opens Settings in the Master Controller
 
 - **WHEN** the user clicks the gear button in the Master Controller header
-- **THEN** Preferences exposes the same global settings for all farming workers, including Save Error PNGs
+- **THEN** Preferences exposes the shared settings, including Save Error PNGs and Link with emulator
 
 #### Scenario: The Settings window is already open
 
@@ -131,6 +131,17 @@ The Single and Master Controllers SHALL open a dedicated Settings window from th
 
 - **WHEN** the user changes preset loading in Settings in either controller
 - **THEN** the app saves the global setting and both controllers use it for startup and timed preset loading
+
+#### Scenario: The user changes Link with emulator
+
+- **WHEN** the user enables or disables Link with emulator in either controller
+- **THEN** the shared preference is persisted and applies to open and future Single Controllers and their respective MuMu instances
+
+#### Scenario: The user upgrades with existing settings
+
+- **WHEN** an installation with saved presets, preset loading options, or legacy preference flags opens Settings
+- **THEN** both controllers use the existing values
+- **AND** the next save stores those values in the shared configuration file
 
 ### Requirement: Expose the Alliance Help setting
 
@@ -325,3 +336,303 @@ The Master and Single Controllers SHALL expose a **Farming Restart Threshold (%)
 
 - **WHEN** the user changes the threshold after a run starts
 - **THEN** that run uses the threshold saved at launch and the next run uses the new value
+
+### Requirement: Apply a named farming preset from Automation Options
+
+The Single Controller SHALL place a read-only **Settings Preset** dropdown above **Core Farming Options** and **Additional Automation Options**. Selecting a saved name SHALL apply its saved options immediately. Presets SHALL contain only the checkboxes in those sections and the selected Override Resource and Auto Forge Material values, including when those checkboxes are off.
+
+#### Scenario: Switch between different farming setups
+
+- **GIVEN** two presets with different farming options and dropdown values
+- **WHEN** the user selects a different preset using the mouse or keyboard
+- **THEN** both sections immediately show the selected preset's values, replacing unsaved edits to those options
+- **AND** emulator selection, account data and progress, and preferences outside those sections retain their current values
+- **AND** the selection starts no run and invokes no quick farming action
+
+#### Scenario: Select a preset during a run
+
+- **WHEN** the user selects a preset in the Single Controller during a run
+- **THEN** the changed options take effect at the same checkpoints or next start as equivalent manual edits
+
+#### Scenario: Open a Single Controller with saved presets available
+
+- **WHEN** the user opens a Single Controller with automatic startup loading off or without a saved startup choice
+- **THEN** the saved names are available for selection and the form starts with its regular initial or launch-provided options
+
+### Requirement: Configure automatic preset loading
+
+Settings SHALL expose mutually exclusive startup and timed loading in a **Preset Loading** tab shared with Master. The timed section SHALL provide an **Edit time window** button as its only schedule editor control. Both modes SHALL remain selectable when a saved preset exists, and their assigned presets SHALL follow renames.
+
+#### Scenario: Open a standalone Single Controller with startup loading enabled
+
+- **WHEN** the user opens a standalone Single Controller with an available startup preset selected and automatic loading enabled
+- **THEN** the form shows that preset and its saved farming options before the user starts automation
+
+#### Scenario: Open a Single Controller from Master
+
+- **WHEN** Master opens a Single Controller and passes it launch options
+- **THEN** the Single Controller starts with the options passed by Master
+
+#### Scenario: Start within a time window
+
+- **WHEN** timed loading is enabled and a standalone Single Controller opens or the user starts farming within a saved window
+- **THEN** the controller loads that window's preset and preserves subsequent form edits on starts within the same occurrence
+- **AND** the controller treats the start time as inclusive and the end time as exclusive, including for ranges across midnight
+- **AND** an overnight window continues into the next day based on its selected start day
+
+#### Scenario: Start after the time window ends
+
+- **GIVEN** a schedule with a saved default preset
+- **WHEN** a later farm starts in a different window or outside every window
+- **THEN** the controller loads the preset for the new window or the default preset, respectively
+- **AND** an in-progress farm continues with its current settings
+
+#### Scenario: Enable timed loading for a new schedule
+
+- **WHEN** the user enables timed loading before selecting a default preset
+- **THEN** Settings opens the schedule editor and enables timed loading only after a valid save
+- **AND** a successful enable turns startup loading off, while cancellation preserves the previous mode
+
+#### Scenario: Open or start outside every window
+
+- **WHEN** timed loading is enabled with a saved default and a standalone Single Controller opens or a farm starts outside every window
+- **THEN** the controller uses the default preset, including when there are zero windows
+- **AND** subsequent starts in the same uninterrupted gap preserve edits to the form
+
+#### Scenario: Open an installation with the previous timed setting
+
+- **WHEN** the app reads an existing single-window timed setting
+- **THEN** a valid saved window is available in the editor with its original times, preset, and enabled state
+- **AND** existing automatic behavior continues until the user chooses and saves a default preset
+
+### Requirement: Save and rename named farming presets
+
+The Single Controller SHALL let users save the current options as a new named preset, explicitly overwrite the selected preset with the current options, and rename the selected preset while keeping its saved options. Saved presets SHALL remain available across app restarts and in other Single and Master Controller windows in the same installation.
+
+#### Scenario: Save current options as a new preset
+
+- **WHEN** the user enters a valid, unused name in **Save as New**
+- **THEN** the current farming options are saved under that name and the new preset is selected
+- **AND** any previously selected preset retains its saved values
+
+#### Scenario: Edit a selected preset and overwrite it
+
+- **WHEN** the user changes farming options after selecting a preset
+- **THEN** the form shows the edits and the selected preset keeps its saved values until the user chooses **Overwrite**
+- **AND** after a successful overwrite, selecting that preset restores the newly saved values
+
+#### Scenario: Rename a preset while the form has unsaved edits
+
+- **WHEN** the user renames the selected preset to a valid, unused name while the form differs from the saved options
+- **THEN** the dropdown shows the new name as selected and the current form edits stay visible
+- **AND** the renamed preset retains the values that were saved before the rename
+
+#### Scenario: Start with no saved presets or no selection
+
+- **WHEN** the preset library is empty or no saved preset is selected
+- **THEN** the user can use **Save as New** and the **Overwrite** and **Rename** actions are unavailable
+
+#### Scenario: Reject an invalid name or a failed save
+
+- **WHEN** the user enters a blank name, enters a name already used by another preset after trimming and case-insensitive comparison, or the app cannot persist a change
+- **THEN** the app reports the issue and preserves the previous saved presets and current form values
+
+### Requirement: Edit a timed preset schedule
+
+The **Edit time window** button SHALL open an editor styled like the rest of Settings. The editor SHALL support adding, editing, and deleting windows with local 24-hour hour and minute dropdowns, one or more selected weekdays, and an existing preset. It SHALL display windows in ascending start-time order and provide a permanent **Default preset** selector.
+
+#### Scenario: Add, edit, and remove schedule entries
+
+- **WHEN** the user adds a window, edits its times, days, or preset, or removes it and saves a valid schedule
+- **THEN** the changed entries are saved for both controllers and rows are displayed from earliest to latest start time
+- **AND** deleting a row removes its schedule entry and leaves the saved farming preset available in the library
+
+#### Scenario: Choose multiple weekdays
+
+- **WHEN** the user saves a window with multiple days selected
+- **THEN** that window starts on each selected day and the editor shows those days on the same row
+- **AND** existing windows without a saved day selection repeat every day
+
+#### Scenario: Change the default selection
+
+- **WHEN** the user selects a different saved preset in the **Default preset** row and saves
+- **THEN** that preset becomes the fallback for uncovered times
+- **AND** the default row has no delete action and remains present even when all timed rows have been removed
+
+#### Scenario: Use the editor with the mouse or keyboard
+
+- **WHEN** the user opens the editor
+- **THEN** common actions use recognizable add, edit, and delete icons with keyboard focus and discoverable names
+- **AND** actions that need a clear label, including **Save** and **Cancel**, have visible text
+
+#### Scenario: Cancel or fail to save
+
+- **WHEN** the user cancels the editor or the app cannot persist a change
+- **THEN** the last saved schedule remains in effect
+- **AND** on a save failure the editor reports the problem and keeps the draft available
+
+### Requirement: Validate timed preset schedules
+
+A schedule saved in the editor SHALL contain a default preset from the existing library and valid windows of nonzero duration on at least one weekday. Scheduled occurrences SHALL NOT overlap. A window SHALL reference an existing saved preset. A window ending earlier than it starts SHALL continue into the next day.
+
+#### Scenario: Reject intersecting windows
+
+- **WHEN** a new or edited window overlaps an existing occurrence, including after midnight or across the week boundary
+- **THEN** the editor identifies the conflict and keeps the last saved schedule in effect
+
+#### Scenario: Accept adjacent windows
+
+- **WHEN** one window ends exactly when another starts
+- **THEN** the editor accepts both and the latter window applies at the shared boundary
+
+#### Scenario: Use the same hours on different days
+
+- **WHEN** two windows use the same time range on different weekdays and their occurrences do not intersect
+- **THEN** the editor accepts both windows
+
+#### Scenario: Reject incomplete or invalid input
+
+- **WHEN** a time is incomplete, a window's start and end are equal, no day is selected, or a selected preset is unavailable
+- **THEN** the editor identifies the affected selection or window and the saved schedule is preserved
+
+### Requirement: Link a Single Controller to its emulator
+
+With Link with emulator enabled, a Single Controller SHALL link only to its selected MuMu instance. The Master Controller SHALL retain its independent close behavior.
+
+#### Scenario: The user closes a linked controller
+
+- **WHEN** the user closes a Single Controller with an emulator selected and accepts any active-run confirmation
+- **THEN** the controller stops its active worker and shuts down only the selected emulator if it is running
+- **AND** it reports any emulator shutdown failure before exiting
+
+#### Scenario: The user closes a linked emulator
+
+- **WHEN** an enabled Single Controller observes its selected emulator transition from running to stopped
+- **THEN** it closes automatically and runs the worker and session cleanup
+
+#### Scenario: A selected emulator has yet to start or its state is unavailable
+
+- **WHEN** a Single Controller selects a stopped emulator or MuMu Manager cannot determine its state
+- **THEN** the controller stays open
+
+#### Scenario: The link is disabled or no emulator is selected
+
+- **WHEN** either window closes and the link is disabled or the Single Controller has no selection
+- **THEN** the windows close independently
+
+#### Scenario: The Master Controller closes
+
+- **WHEN** the Master Controller closes manually or after starting its Single Controllers
+- **THEN** it leaves those controllers and their emulators running
+
+### Requirement: Arm a one-shot Auto Farm Timer
+
+The standalone Single Controller SHALL offer one countdown for the selected MuMu instance while the controller is idle. Its persistent run controls SHALL show the timer in `HH:MM:SS` with adjacent **Start** and **Set timer** buttons. **Start** SHALL be greyed out until a duration is set and SHALL change to **Stop** while the countdown is active.
+
+#### Scenario: Show the timer when no duration is set
+
+- **WHEN** the standalone controller opens with no duration set or the user clears the timer
+- **THEN** the display reads `00:00:00`, **Start** is greyed out, and **Set timer** can open the timer editor
+
+#### Scenario: Start a configured countdown
+
+- **WHEN** the user starts a timer with a positive duration and an idle, selected instance
+- **THEN** the display counts down from that duration in `HH:MM:SS` and the toggle reads **Stop**
+- **AND** expiry makes one launch attempt and returns the toggle to **Start**
+
+#### Scenario: Stop and restart a countdown
+
+- **WHEN** the user presses **Stop** during the countdown
+- **THEN** the timer cancels its launch attempt, shows the configured duration, and returns to **Start**
+- **AND** pressing **Start** again begins a full countdown from the configured duration
+
+#### Scenario: View Master or a Single Controller opened by Master
+
+- **WHEN** the user opens Master Controller or a Single Controller launched by Master
+- **THEN** its run controls omit the Auto Farm Timer
+
+### Requirement: Edit an Auto Farm Timer duration
+
+**Set timer** SHALL open a compact dialog styled like the Single Controller, with labeled **Hours**, **Minutes**, and **Seconds** inputs and a single action button below them. The button SHALL show **Start timer** for a new or edited duration and **Clear timer** when the inputs match a configured duration.
+
+#### Scenario: Set or replace a countdown
+
+- **WHEN** the user chooses hours, minutes, and seconds and clicks **Start timer** with a positive valid duration and an idle, selected instance
+- **THEN** the dialog closes and the selected duration starts immediately as the only active countdown
+
+#### Scenario: Clear a configured timer
+
+- **WHEN** the user opens **Set timer** with a duration configured and clicks **Clear timer**
+- **THEN** the dialog closes, any pending countdown is canceled, and the configured duration is removed
+
+#### Scenario: Reject an invalid duration or unavailable start
+
+- **WHEN** the user clicks **Start timer** with blank or malformed input, a zero duration, minutes or seconds outside `00`–`59`, an active worker, or no selected instance
+- **THEN** the dialog stays open and identifies the problem beside the inputs or action
+- **AND** any previously configured or pending timer is preserved
+
+#### Scenario: Use or dismiss the editor with the keyboard
+
+- **WHEN** the user opens **Set timer** and navigates with the keyboard
+- **THEN** focus starts in **Hours** and moves through **Minutes**, **Seconds**, and the action in that order with visible focus indicators
+- **AND** Escape closes the dialog, discards unsubmitted edits, and returns focus to **Set timer**
+
+### Requirement: Cancel a pending Auto Farm Timer
+
+The standalone Single Controller SHALL cancel an armed timer immediately when the user stops or clears it, invokes a manual automation start, changes the selected instance, or closes the controller. A canceled countdown SHALL never launch a worker.
+
+#### Scenario: Start manually before expiry
+
+- **WHEN** the countdown is active and the user invokes **Start automation**, **Farm This Gmail Only**, or **Farm This RoK Account Only**
+- **THEN** the countdown cancels before the manual launch checks begin
+- **AND** the manual start follows its usual workflow
+
+#### Scenario: Cancel, change instance, or close
+
+- **WHEN** the user stops or clears the timer, selects a different MuMu instance, or closes the controller
+- **THEN** neither the original instance nor another instance starts from the old timer
+- **AND** changing the selected instance or reopening the controller leaves the timer with no duration set
+
+### Requirement: Resolve the saved preset at timer expiry
+
+Immediately before a timed launch, the controller SHALL resolve the current local time using the latest saved weekly preset windows and their default. It SHALL load the resolved preset's saved options and launch through the normal **Start automation** workflow for the armed instance. Arming the timer authorizes this lookup independently of the preset loading mode for manual starts.
+
+#### Scenario: The countdown crosses a window boundary
+
+- **WHEN** the timer is armed in one window and expires at or after the start of another window
+- **THEN** the run uses the preset for the window active when the launch is processed, including at an adjacent boundary or inside an overnight window
+
+#### Scenario: No window matches the current time
+
+- **WHEN** the timer expires outside all saved windows and a default preset is configured
+- **THEN** the run uses that saved default preset
+
+#### Scenario: Saved settings change during the countdown
+
+- **WHEN** the schedule or the matching preset is saved again after the timer is armed
+- **THEN** the timed run uses the current saved schedule and preset values even if the form shows unsaved edits or already displays the same preset name
+
+#### Scenario: The preset cannot be resolved
+
+- **WHEN** the timer expires and the schedule cannot be read or no saved preset resolves for the current time
+- **THEN** the controller reports why the timed run could not start and leaves the timer idle
+
+#### Scenario: The instance cannot start a worker
+
+- **WHEN** the timer expires and the instance is unavailable, the controller is busy, the instance lock is held, or startup fails
+- **THEN** the controller reports the issue through its usual run feedback and the timer ends after one attempt
+
+### Requirement: Expose the Estimate Farming Time preference
+
+The Master and Single Controllers SHALL display an **Estimate Farming Time** checkbox under **Settings → Preferences**. It SHALL default to off and use one saved global preference shared by all emulator instances and both controllers.
+
+#### Scenario: The user opens either controller's preferences
+
+- **WHEN** no value has been saved for **Estimate Farming Time**
+- **THEN** the checkbox is unchecked
+
+#### Scenario: The user changes the preference in one controller
+
+- **WHEN** the user toggles **Estimate Farming Time** in either controller
+- **THEN** the other controller shows the saved value when its Settings window next opens or regains focus
+- **AND** the saved value persists after closing and reopening the app

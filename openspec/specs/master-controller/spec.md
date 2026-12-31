@@ -133,3 +133,47 @@ The application SHALL combine confirmed regular dispatch counts and valid return
 
 - **WHEN** the application cannot establish a participating worker's regular dispatch count for this launch
 - **THEN** it reports that a restart time could not be calculated and identifies the unavailable worker report
+
+### Requirement: Apply farming presets to Master launch options
+
+The Master Controller SHALL show a **Settings Preset** dropdown above both farming option sections in Launch Options. It SHALL use the Single Controller's preset library and support the same save, overwrite, and rename actions. Selecting a preset SHALL immediately fill the Master launch form with its saved farming options.
+
+#### Scenario: Reuse a preset from either controller
+
+- **WHEN** the user opens the dropdown after saving or renaming a preset in another controller window
+- **THEN** the dropdown reflects the shared library and the launch form retains its current options until the user chooses a preset
+
+#### Scenario: Launch selected instances with a preset
+
+- **WHEN** the user applies a preset in Master and then clicks **Start selected**
+- **THEN** the selected instances receive the current launch options, including any edits made after applying the preset
+- **AND** applying the preset itself preserves instance selections, general preferences, and options in already running Single Controllers
+
+### Requirement: Use shared automatic loading in Master Controller
+
+Master Controller Settings SHALL use the same **Preset Loading** configuration and schedule editor as Single Controller. Scheduled loading SHALL use the shared weekly windows, default preset, and mutual exclusion with startup loading. Master SHALL snapshot the resolved options once for the checked instances.
+
+#### Scenario: Open Master Controller with startup loading enabled
+
+- **WHEN** the user opens Master with an available startup preset selected and automatic loading enabled
+- **THEN** Launch Options shows that preset and its saved farming options for the next explicit start
+
+#### Scenario: Use the time window when starting checked instances
+
+- **WHEN** timed loading is enabled and the user clicks **Start selected** during a saved window
+- **THEN** Master uses that window's preset for the launch and every checked instance receives the same snapshot even if it finishes booting after the window ends
+
+#### Scenario: Start checked instances outside the schedule windows
+
+- **WHEN** timed loading is enabled with a saved default preset and the user clicks **Start selected** outside every configured window
+- **THEN** Master uses the default preset for the launch and every checked instance receives the same snapshot even if a window starts during boot
+
+#### Scenario: Open Master Controller with timed loading enabled
+
+- **WHEN** the user opens Master with timed loading enabled and a saved schedule
+- **THEN** Launch Options shows the preset for the current window or the default preset outside every window
+
+#### Scenario: Reopen the schedule editor in another controller
+
+- **WHEN** the user saves the schedule from Master or Single Controller and opens the editor from the other controller
+- **THEN** it shows the same sorted windows and default selection

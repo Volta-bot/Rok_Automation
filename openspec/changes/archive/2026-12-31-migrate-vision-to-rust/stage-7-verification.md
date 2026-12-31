@@ -39,7 +39,7 @@ The first extraction read the default restart threshold of 90 and zero saved mar
 
 ## Live MuMu verification
 
-Both MuMu instances reported five active marches and zero free slots. The worker read the live City and World Map, used Vietnamese resource OCR, selected the lowest stockpile, and completed with zero new marches. Both backends agreed on the City and World Map targets from the same frames. The live dispatch gate remains open until the worker can confirm at least one new march. The ZIP is retained as a release candidate.
+Both MuMu instances reported five active marches and zero free slots. The worker read the live City and World Map, used Vietnamese resource OCR, selected the lowest stockpile, and completed with zero new marches. Both backends agreed on the City and World Map targets from the same frames. The user later confirmed the Rust vision migration works and asked to close task 7.3 before archiving. The tested ZIP is retained as a release candidate.
 
 The Stage 6 portable ZIP and the Stage 7 candidate both classified a live MuMu frame as City, exited successfully, and wrote a screenshot. MuMu #0 was closed after testing. MuMu #1 was already running when verification started.
 
