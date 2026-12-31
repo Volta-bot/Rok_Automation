@@ -10,7 +10,7 @@ from unittest.mock import Mock, call, patch
 import cv2
 import numpy as np
 
-from rok_automation.automation.controller import FarmingController, UnconfirmedMarchError
+from rok_automation.automation.controller import FarmingController, FarmingError, UnconfirmedMarchError
 from rok_automation.automation.gathering_estimate import GatheringScreen, log_gathering_estimate
 from rok_automation.automation.session_summary import SessionSummary
 from rok_automation.game.emulators import EmulatorInstance
@@ -21,7 +21,7 @@ from rok_automation.logic.gathering_time import gathering_duration
 from rok_automation.logic.resource_selector import Resource, SearchTarget
 from rok_automation.settings import SETTINGS_PATH_ENV, set_preference
 from rok_automation.vision.gathering import (
-    locate_node_after_upward_pan, read_gathering_bonus, read_march_seconds, read_node_reserve,
+    locate_node_after_pan, read_gathering_bonus, read_march_seconds, read_node_reserve,
     reserve_blocked_by_marker,
 )
 from rok_automation.vision.screen import ScreenDetection, ScreenState, cache_captured_frame
@@ -49,15 +49,15 @@ class TestGatheringInputReads(unittest.TestCase):
         before = np.random.default_rng(42).integers(0, 255, (720, 1280), dtype=np.uint8)
         after = np.zeros_like(before)
         after[:590, 7:] = before[130:, :-7]
-        self.assertEqual(locate_node_after_upward_pan(before, after), (647, 230))
-        self.assertIsNone(locate_node_after_upward_pan(before, before))
-        self.assertIsNone(locate_node_after_upward_pan(before, after[:, :1200]))
+        self.assertEqual(locate_node_after_pan(before, after), (647, 230))
+        self.assertIsNone(locate_node_after_pan(before, before))
+        self.assertIsNone(locate_node_after_pan(before, after[:, :1200]))
 
         smaller = cv2.resize(before[320:400, 595:685], None, fx=.9, fy=.9)
         after.fill(0)
         y, x = 214 - smaller.shape[0] // 2, 620 - smaller.shape[1] // 2
         after[y:y + smaller.shape[0], x:x + smaller.shape[1]] = smaller
-        self.assertEqual(locate_node_after_upward_pan(before, after), (620, 214))
+        self.assertEqual(locate_node_after_pan(before, after), (620, 214))
 
     def test_detects_marker_icon_and_distance_badge_over_reserve(self):
         button = (802, 430, 237, 98)
@@ -201,13 +201,13 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
         self.game.click.side_effect = click
         self.detector.detect.side_effect = lambda *_, **__: ScreenDetection(current, 1.0, "test", (1, 1, 4, 4))
 
-    def test_reopen_pans_vertically_once_and_requires_the_original_coordinates(self):
+    def test_longer_upward_pan_reopens_only_a_node_with_matching_coordinates(self):
         button = (802, 430, 237, 98)
         world = ScreenDetection(ScreenState.WORLD_MAP, .99, "world")
         self.game.screenshot.return_value = self.live
         before = np.random.default_rng(42).integers(0, 255, (720, 1280), dtype=np.uint8)
         after = np.zeros_like(before)
-        after[:590] = before[130:]
+        after[:525] = before[195:]
         for reopened_coords in ((1040, 812), (1041, 812), None):
             with self.subTest(reopened_coords=reopened_coords):
                 self.game.reset_mock()
@@ -216,12 +216,65 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
                                                        resource_coordinates=reopened_coords))
                 with patch.object(self.controller, "_wait_for_dispatch_change", side_effect=(
                     (self.live, world), reopened,
-                )) as wait, patch("rok_automation.automation.controller.load_gray_frame", side_effect=(before, after)):
+                )) as wait, patch("rok_automation.automation.controller.load_gray_frame", side_effect=(before, after)), \
+                     patch("rok_automation.automation.controller.load_color_frame", return_value=None):
                     result = self.controller._reopen_node_after_pan((1040, 812), 1280, 720)
-                self.game.drag.assert_called_once_with((426, 475), (426, 346), self.live, duration=0.55)
-                self.assertEqual(self.game.tap.call_args_list, [call(320, 432), call(640, 230)])
+                self.game.drag.assert_called_once_with((426, 475), (426, 281), self.live, duration=0.55)
+                self.assertEqual(self.game.tap.call_args_list, [call(320, 432), call(640, 165)])
                 self.assertTrue(wait.call_args.kwargs["read_found_details"])
                 self.assertEqual(result, reopened if reopened_coords == (1040, 812) else None)
+
+    def test_reopen_pans_left_if_reserve_is_still_covered_after_the_first_pan(self):
+        coords = (1040, 812)
+        world = ScreenDetection(ScreenState.WORLD_MAP, .99, "world")
+        first = ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "first", (802, 330, 237, 98),
+                                resource_coordinates=coords)
+        second = ScreenDetection(ScreenState.RESOURCE_FOUND, .99, "second", (561, 330, 237, 98),
+                                 resource_coordinates=coords)
+        before = np.random.default_rng(42).integers(0, 255, (720, 1280), dtype=np.uint8)
+        after_up = np.zeros_like(before)
+        after_up[:525] = before[195:]
+        after_left = np.zeros_like(before)
+        after_left[:, :1040] = after_up[:, 240:]
+        self.game.screenshot.return_value = self.live
+        self.detector.detect.return_value = world
+        with patch.object(self.controller, "_wait_for_dispatch_change", side_effect=(
+            (self.live, world), (self.live, first), (self.live, world), (self.live, second),
+        )), patch("rok_automation.automation.controller.load_gray_frame", side_effect=(
+            before, after_up, after_up, after_left,
+        )), patch("rok_automation.automation.controller.load_color_frame", return_value=Mock()), patch(
+            "rok_automation.automation.controller.reserve_blocked_by_marker", return_value=True,
+        ) as covered:
+            self.assertEqual(self.controller._reopen_node_after_pan(coords, 1280, 720), (self.live, second))
+
+        covered.assert_called_once()
+        self.assertEqual(self.game.tap.call_args_list, [call(320, 432), call(640, 165), call(320, 432), call(400, 165)])
+        self.assertEqual(self.game.drag.call_args_list, [
+            call((426, 475), (426, 281), self.live, duration=0.55),
+            call((538, 475), (294, 475), self.live, duration=0.55),
+        ])
+
+    def test_disconnect_after_march_never_confirms_or_retries_the_submission(self):
+        disconnect = ScreenDetection(ScreenState.NETWORK_DISCONNECTED, .99, "network", (541, 451, 198, 46))
+        world = ScreenDetection(ScreenState.WORLD_MAP, .99, "world")
+
+        def transition(clicked_state, **_):
+            if clicked_state is ScreenState.TROOP_COMPOSITION:
+                return self.live, disconnect
+            return None
+
+        for result in ((self.live, world), FarmingError("Could not reconnect")):
+            with self.subTest(result=result):
+                self.game.reset_mock()
+                self._mock_dispatch_frames(0)
+                with patch.object(self.controller, "_wait_for_dispatch_change", side_effect=transition), patch.object(
+                    self.controller, "_read_screen", side_effect=[result],
+                ) as recover, self.assertRaises(UnconfirmedMarchError):
+                    self.controller._dispatch_army(self.target, 1)
+
+                self.assertEqual(self.game.click.call_count, 3)
+                self.assertEqual(self.controller.session_targets, [])
+                recover.assert_called_once_with(initial_screenshot=self.live)
 
     def test_farming_reopens_a_blocked_search_result_once_before_dispatch(self):
         set_preference("estimate_farming_time", True)
@@ -261,7 +314,7 @@ class TestGatheringEstimateDispatch(unittest.TestCase):
              patch.object(self.controller, "_set_search_level", return_value=(self.live, panel)), \
              patch.object(self.controller, "_wait_for_search_result", side_effect=(
                  (self.live, node), (self.live, verified),
-             )), patch("rok_automation.automation.controller.reserve_blocked_by_marker", return_value=True), \
+             )), patch("rok_automation.automation.controller.reserve_blocked_by_marker", side_effect=(True, False)), \
              patch.object(self.controller, "_reopen_node_after_pan", return_value=None) as reopen, \
              patch.object(self.controller, "_dispatch_army", return_value=True) as dispatch, \
              patch.object(self.controller, "_remember_farmed_node"):

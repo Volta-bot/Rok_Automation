@@ -143,6 +143,12 @@ Automatic restart SHALL default to enabled for resource farming. After the norma
 - **THEN** the detector treats the dialog as an unrecognized screen for recovery
 - **AND** recovery taps **Không** and checks a fresh screenshot before considering a restart
 
+#### Scenario: The network disconnects during farming
+
+- **WHEN** the worker recognizes the **Đã ngắt kết nối mạng** popup
+- **THEN** it taps **Xác nhận**, waits at least three seconds, and checks a fresh frame before resuming farming
+- **AND** a returned World Map alone cannot confirm a March submitted immediately before the disconnect
+
 #### Scenario: Automatic restart is disabled
 
 - **WHEN** the user disables automatic restart

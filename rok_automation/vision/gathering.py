@@ -52,29 +52,39 @@ def reserve_blocked_by_marker(frame: np.ndarray, gather_button: tuple[int, int, 
     return False
 
 
-def locate_node_after_upward_pan(before: np.ndarray, after: np.ndarray) -> tuple[int, int] | None:
-    """Track the map patch centered by Search through one upward drag."""
+def locate_node_after_pan(
+    before: np.ndarray, after: np.ndarray, center: tuple[int, int] | None = None, *, leftward: bool = False,
+) -> tuple[int, int] | None:
+    """Track the verified node through an upward or leftward map drag."""
     if before.shape != after.shape:
         return None
     height, width = before.shape[:2]
-    cx, cy = width // 2, height // 2
+    cx, cy = center if center is not None else (width // 2, height // 2)
     half_width, half_height = round(width * 0.035), round(height * 0.055)
+    if not (half_width <= cx <= width - half_width and half_height <= cy <= height - half_height):
+        return None
     patch = before[cy - half_height:cy + half_height, cx - half_width:cx + half_width]
     if not patch.size or patch.std() < 4:
         return None
 
+    if leftward:
+        x_min, x_max = cx - round(width * 0.32), cx - round(width * 0.04)
+        y_min, y_max = cy - round(height * 0.035), cy + round(height * 0.035)
+    else:
+        x_min, x_max = cx - round(width * 0.025), cx + round(width * 0.025)
+        y_min, y_max = cy - round(height * 0.38), cy - round(height * 0.05)
     # The map's perspective changes the node's apparent size as it moves up.
-    horizontal_slack = round(width * 0.022)
-    min_shift, max_shift = round(height * 0.05), round(height * 0.34)
     best_score = 0.72
     best_point = None
-    for scale in (0.85, 0.90, 0.95, 1.0, 1.05):
+    for scale in (0.80, 0.85, 0.90, 0.95, 1.0, 1.05):
         template = cv2.resize(patch, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
         th, tw = template.shape
-        left = cx - horizontal_slack - tw // 2
-        right = cx + horizontal_slack + tw - tw // 2
-        top = cy - max_shift - th // 2
-        bottom = cy - min_shift + th - th // 2
+        left = max(0, x_min - tw // 2)
+        right = min(width, x_max + tw - tw // 2)
+        top = max(0, y_min - th // 2)
+        bottom = min(height, y_max + th - th // 2)
+        if right - left < tw or bottom - top < th:
+            continue
         score, (mx, my) = strongest_match(after[top:bottom, left:right], template)
         if score >= best_score:
             best_score = score

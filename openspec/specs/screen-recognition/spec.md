@@ -15,6 +15,11 @@ The detector SHALL use game templates and OCR to classify City, World Map, loadi
 - **WHEN** the loading logo appears over City or World Map controls
 - **THEN** the detector returns Loading if requested among the candidate states, or Unknown if excluded
 
+#### Scenario: A network disconnect dialog overlays a game screen
+
+- **WHEN** the detector verifies both the **Đã ngắt kết nối mạng** title and its **Xác nhận** button
+- **THEN** it reports the network disconnect with the button location when requested among the candidate states, or Unknown if excluded
+
 #### Scenario: Similar dispatch controls are ambiguous
 
 - **WHEN** template evidence does not clearly distinguish competing dispatch controls

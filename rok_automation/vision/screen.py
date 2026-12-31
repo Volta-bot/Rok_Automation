@@ -28,6 +28,7 @@ from rok_automation.vision.template_match import native_frame_matcher
 class ScreenState(str, Enum):
     UNKNOWN = "unknown"
     LOADING = "loading"
+    NETWORK_DISCONNECTED = "network_disconnected"
     MAILBOX = "mailbox"
     CHAT = "chat"
     CITY = "city"
@@ -57,7 +58,7 @@ VIP_REWARD_POPUPS = frozenset({ScreenState.VIP_METAL_CHEST_REWARD, ScreenState.V
 _VIP_REWARD_GUARDED_STATES = VIP_REWARD_POPUPS | {ScreenState.VIP, ScreenState.CITY}
 FARMING_SCREEN_STATES = frozenset((
     *_DISPATCH_BUTTONS, *_HUD_STATES, ScreenState.CHAT, ScreenState.LOADING,
-    ScreenState.MARCH_QUEUE_FULL,
+    ScreenState.MARCH_QUEUE_FULL, ScreenState.NETWORK_DISCONNECTED,
 )) | VIP_REWARD_POPUPS
 _SCREEN_STATES = FARMING_SCREEN_STATES | _REWARD_MENUS
 _RESOURCE_DETAIL_STATES = frozenset({ScreenState.RESOURCE_SEARCH, ScreenState.RESOURCE_FOUND})
@@ -124,6 +125,8 @@ _NAVIGATION = _PROJECT_ROOT / "templates/navigation"
 _SEARCH = _PROJECT_ROOT / "templates/search"
 _GATHERING = _PROJECT_ROOT / "templates/gathering"
 _LOADING_LOGO_TEMPLATE = _NAVIGATION / "loading_logo.png"
+_NETWORK_DISCONNECTED_TITLE = _NAVIGATION / "network_disconnected_title.png"
+_NETWORK_RECONNECT_BUTTON = _NAVIGATION / "network_reconnect_button.png"
 _CHAT_CLOSE_TEMPLATE = _NAVIGATION / "chat_close_chevron.png"
 _ALLIANCE_GATHER_TEMPLATE = _PROJECT_ROOT / "templates/gathering/gather_button_alliance.png"
 _CAMPAIGN_CARD_TEMPLATE = _PROJECT_ROOT / "templates/daily_reward/chinh_phat_card.png"
@@ -469,6 +472,13 @@ class ScreenDetector:
                 return ScreenDetection(ScreenState.LOADING, loading_score, "RoK loading logo")
             return ScreenDetection(ScreenState.UNKNOWN, 0.0, "RoK loading logo")
 
+        reconnect = self._match_network_disconnect(frame)
+        if reconnect is not None:
+            evidence = "Đã ngắt kết nối mạng dialog"
+            if ScreenState.NETWORK_DISCONNECTED in candidates:
+                return ScreenDetection(ScreenState.NETWORK_DISCONNECTED, reconnect.confidence, evidence, reconnect.bounds)
+            return ScreenDetection(ScreenState.UNKNOWN, 0.0, evidence)
+
         if self.locate_confirmation_decline(image_path, frame) is not None:
             return ScreenDetection(ScreenState.UNKNOWN, 0.0, "Có/Không confirmation dialog")
 
@@ -555,6 +565,24 @@ class ScreenDetector:
             key=lambda hit: hit.confidence,
             default=ScreenDetection(ScreenState.UNKNOWN, 0.0, "no screen matched"),
         )
+
+    @classmethod
+    def _match_network_disconnect(cls, frame: Any) -> TemplateHit | None:
+        """Verify the disconnect title and its Xác nhận control in their own rows."""
+        height, width = frame.shape[:2]
+        scale = round(100 * width / 1280)
+        header = frame[round(height * .23):round(height * .315), round(width * .34):round(width * .66)]
+        title_score, _ = cls._match_at_scale(header, _load_gray_template(_NETWORK_DISCONNECTED_TITLE), scale)
+        if title_score < .88:
+            return None
+        left, top = round(width * .39), round(height * .60)
+        button_area = frame[top:round(height * .72), left:round(width * .61)]
+        button = _load_gray_template(_NETWORK_RECONNECT_BUTTON)
+        button_score, (x, y) = cls._match_at_scale(button_area, button, scale)
+        if button_score < .88:
+            return None
+        button_height, button_width = cls._scaled_size(button, scale / 100)
+        return TemplateHit(min(title_score, button_score), (left + x, top + y, button_width, button_height))
 
     @classmethod
     def _match_loading_logo(cls, frame: Any) -> float:

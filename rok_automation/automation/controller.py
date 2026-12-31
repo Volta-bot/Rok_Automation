@@ -95,7 +95,7 @@ from rok_automation.logic.resource_selector import (
 from rok_automation.performance import PerformanceStats, collect_performance, record_event
 from rok_automation.settings import preference_enabled
 from rok_automation.storage import write_json
-from rok_automation.vision.gathering import locate_node_after_upward_pan, reserve_blocked_by_marker
+from rok_automation.vision.gathering import locate_node_after_pan, reserve_blocked_by_marker
 from rok_automation.vision.feature_pixels import feature_gray, pixel_difference
 from rok_automation.vision.resource_bar import read_resource_bar
 from rok_automation.vision.screen import (
@@ -181,6 +181,7 @@ _LEVEL_SETTLE_DELAY = 0.12
 _MAX_ACTION_ATTEMPTS = 5
 _ACTION_RETRY_DELAY = 0.20
 _NODE_PAN_SETTLE_DELAY = 0.40
+_MAX_RESERVE_RECOVERIES = 2
 _UNCHANGED_SEARCH_FRAMES = 3
 _RESOURCE_BUTTONS = {
     Resource.GOLD: _SEARCH_TEMPLATES / "resource_gold.png",
@@ -209,7 +210,7 @@ _NEXT_DISPATCH_STATE: dict[ScreenState, ScreenState] = {
 # the World Map HUD is visible behind it.
 _MAP_TRANSITION_STATES = frozenset({
     ScreenState.CITY, ScreenState.WORLD_MAP, ScreenState.TROOP_COMPOSITION,
-    ScreenState.CHAT, ScreenState.MAILBOX,
+    ScreenState.CHAT, ScreenState.MAILBOX, ScreenState.NETWORK_DISCONNECTED,
 })
 # Recovery: how many failed steps / unreadable screens one army may hit
 # before the run stops safely.
@@ -218,6 +219,9 @@ _MAX_UNKNOWN_READS = 8
 _UNKNOWN_SCREEN_WAIT = 0.5
 _MAX_ARMY_STEPS = 80
 _SCREEN_READ_TIMEOUT = 3.0
+_NETWORK_RECONNECT_DELAY = 3.0
+_NETWORK_RECONNECT_TIMEOUT = 15.0
+_MAX_NETWORK_RECONNECT_ATTEMPTS = 2
 _CITY_TO_MAP_TIMEOUT = 6.0
 _MARCH_LIST_SETTLE_DELAY = 0.60
 _POST_REWARD_SETTLE_DELAY = 0.60
@@ -1458,7 +1462,7 @@ class FarmingController:
         pending_result: tuple[Path, ScreenDetection] | None = None
         pending_screen: tuple[Path, ScreenDetection] | None = None
         require_verified_search = self.resource_override is not None
-        reserve_recovery_attempted = False
+        reserve_recoveries = 0
         recoveries = 0
         unknown_reads = 0
         last_error = "none"
@@ -1495,11 +1499,14 @@ class FarmingController:
                 if state is ScreenState.MARCH_QUEUE_FULL:
                     raise _MarchQueueFull
 
-                if state in {ScreenState.CHAT, ScreenState.MAILBOX}:
+                if state in {ScreenState.CHAT, ScreenState.MAILBOX, ScreenState.NETWORK_DISCONNECTED}:
                     # A navigation wait can hand us a popup directly, without
                     # passing through _read_screen's normal recovery first.
                     pending_result = None
-                    pending_screen = self._read_screen()
+                    pending_screen = (
+                        self._read_screen(initial_screenshot=screenshot)
+                        if state is ScreenState.NETWORK_DISCONNECTED else self._read_screen()
+                    )
                     continue
 
                 if state is ScreenState.UNKNOWN:
@@ -1725,13 +1732,13 @@ class FarmingController:
                         continue
 
                     if (
-                        from_search and not reserve_recovery_attempted and coordinates is not None
+                        from_search and reserve_recoveries < _MAX_RESERVE_RECOVERIES and coordinates is not None
                         and screenshot is not None and result.bounds is not None
                         and preference_enabled("estimate_farming_time")
                     ):
                         frame = load_color_frame(screenshot)
                         if frame is not None and reserve_blocked_by_marker(frame, result.bounds):
-                            reserve_recovery_attempted = True
+                            reserve_recoveries += 1
                             self._log("[Search] Map marker covers the reserve. Panning up and reopening the node")
                             height, width = frame.shape[:2]
                             pending_result = self._reopen_node_after_pan(coordinates, width, height)
@@ -1740,6 +1747,8 @@ class FarmingController:
                                 recoveries += 1
                                 last_error = "Could not verify the same node after pan"
                                 self._log(f"[Warning] {last_error}. Resuming resource search")
+                            else:
+                                reserve_recoveries = _MAX_RESERVE_RECOVERIES
                             continue
 
                     initial_node = (
@@ -1793,43 +1802,56 @@ class FarmingController:
     def _reopen_node_after_pan(
         self, coordinates: tuple[int, int], width: int, height: int,
     ) -> tuple[Path, ScreenDetection] | None:
-        """Reopen the search-centered node after a short upward map drag."""
+        """Move a covered node farther from the marker and verify each reopen."""
+        center = width // 2, height // 2
         try:
-            self.game.tap(width // 4, round(height * 0.60))
-            closed = self._wait_for_dispatch_change(ScreenState.RESOURCE_FOUND)
-            if closed is None or closed[1].state is not ScreenState.WORLD_MAP:
-                return None
-            before = load_gray_frame(closed[0])
-            if before is None:
-                return None
-            x = width // 3
-            self.game.drag((x, round(height * 0.66)), (x, round(height * 0.48)), closed[0], duration=0.55)
-            self.game.wait(_NODE_PAN_SETTLE_DELAY)
-            screenshot = self.game.screenshot()
-            after_pan = self.detector.detect(
-                screenshot, read_account=False, candidate_states=FARMING_SCREEN_STATES,
-                resource_details=frozenset(),
-            )
-            if after_pan.state is not ScreenState.WORLD_MAP:
-                return None
-            after = load_gray_frame(screenshot)
-            if after is None:
-                return None
-            center = locate_node_after_upward_pan(before, after)
-            if center is None:
-                return None
-            self.game.tap(*center)
-            reopened = self._wait_for_dispatch_change(
-                ScreenState.WORLD_MAP, expected_states=(ScreenState.RESOURCE_FOUND,),
-                read_found_details=True,
-            )
+            for leftward in (False, True):
+                self.game.tap(width // 4, round(height * 0.60))
+                closed = self._wait_for_dispatch_change(ScreenState.RESOURCE_FOUND)
+                if closed is None or closed[1].state is not ScreenState.WORLD_MAP:
+                    return None
+                before = load_gray_frame(closed[0])
+                if before is None:
+                    return None
+                y = round(height * 0.66)
+                if leftward:
+                    start, end = (round(width * 0.42), y), (round(width * 0.23), y)
+                else:
+                    start, end = (width // 3, y), (width // 3, round(height * 0.39))
+                self.game.drag(start, end, closed[0], duration=0.55)
+                self.game.wait(_NODE_PAN_SETTLE_DELAY)
+                screenshot = self.game.screenshot()
+                after_pan = self.detector.detect(
+                    screenshot, read_account=False, candidate_states=FARMING_SCREEN_STATES,
+                    resource_details=frozenset(),
+                )
+                if after_pan.state is not ScreenState.WORLD_MAP:
+                    return None
+                after = load_gray_frame(screenshot)
+                if after is None:
+                    return None
+                center = locate_node_after_pan(before, after, center, leftward=leftward)
+                if center is None:
+                    return None
+                self.game.tap(*center)
+                reopened = self._wait_for_dispatch_change(
+                    ScreenState.WORLD_MAP, expected_states=(ScreenState.RESOURCE_FOUND,),
+                    read_found_details=True,
+                )
+                if reopened is None or reopened[1].state is not ScreenState.RESOURCE_FOUND:
+                    return None
+                if reopened[1].resource_coordinates != coordinates:
+                    return None
+                bounds = reopened[1].bounds
+                if leftward or bounds is None:
+                    return reopened
+                frame = load_color_frame(reopened[0])
+                if frame is None or not reserve_blocked_by_marker(frame, bounds):
+                    return reopened
+                self._log("[Search] Reserve still covered. Panning left and reopening the same node")
         except (AdbError, OSError, cv2.error):
             return None
-        if reopened is None or reopened[1].state is not ScreenState.RESOURCE_FOUND:
-            return None
-        if reopened[1].resource_coordinates != coordinates:
-            return None
-        return reopened
+        return None
 
     def _read_first_stockpiles(self, screenshot: Path) -> dict[Resource, int | None]:
         """Keep the first stockpile read for healing for the life of this character."""
@@ -1877,6 +1899,7 @@ class FarmingController:
             close_scout_manager, close_vip_reward,
         )
         popup_closes = 0
+        reconnect_attempts = 0
         scans = 0
         unknown_scans = 0
         waiting_for_load = False
@@ -1888,6 +1911,18 @@ class FarmingController:
                 screenshot, read_account=False, candidate_states=FARMING_SCREEN_STATES,
                 context_key=self._selected_resource, resource_details={ScreenState.RESOURCE_FOUND},
             )
+            if detection.state is ScreenState.NETWORK_DISCONNECTED:
+                if detection.bounds is None or reconnect_attempts >= _MAX_NETWORK_RECONNECT_ATTEMPTS:
+                    raise FarmingError("RoK could not reconnect after the network disconnect dialog")
+                self._log("[Warning] RoK lost its network connection. Tapping Xác nhận and waiting to reconnect")
+                self.game.click(detection.bounds, screenshot)
+                self.game.wait(_NETWORK_RECONNECT_DELAY)
+                reconnect_attempts += 1
+                previous = None
+                popup_closes = scans = unknown_scans = 0
+                deadline = max(deadline, time.monotonic() + self._budget(_NETWORK_RECONNECT_TIMEOUT))
+                screenshot = self.game.screenshot()
+                continue
             if detection.state is ScreenState.LOADING:
                 if not waiting_for_load:
                     waiting_for_load = True
@@ -2214,6 +2249,17 @@ class FarmingController:
                 )
             last_state = detection.state
 
+            if detection.state is ScreenState.NETWORK_DISCONNECTED:
+                try:
+                    self._read_screen(initial_screenshot=screenshot)
+                except FarmingError as exc:
+                    if dispatched_at is None:
+                        raise
+                    self._log(f"[Warning] {exc}")
+                if dispatched_at is not None:
+                    # Reconnecting may show the map even if the server never received March.
+                    break
+                return False
             if detection.state is ScreenState.MARCH_QUEUE_FULL and dispatched_at is None:
                 raise _MarchQueueFull
             if dispatched_at is not None and detection.state is not ScreenState.WORLD_MAP:
@@ -2439,7 +2485,7 @@ class FarmingController:
             )
             if detection.state is not ScreenState.UNKNOWN:
                 if detection.state in expected_states or detection.state in {
-                    ScreenState.CHAT, ScreenState.MAILBOX, ScreenState.MARCH_QUEUE_FULL,
+                    ScreenState.CHAT, ScreenState.MAILBOX, ScreenState.MARCH_QUEUE_FULL, ScreenState.NETWORK_DISCONNECTED,
                 }:
                     return screenshot, detection
                 if not fast_only and detection.state is not clicked_state and _scan >= MIN_SCREEN_SCANS:
@@ -2560,13 +2606,14 @@ class FarmingController:
             fast_only = not map_settled and self._use_fast_scan(_scan, deadline, poll_delay)
             detection = self.detector.detect(
                 screenshot, read_account=False, context_key=self._selected_resource,
-                candidate_states={ScreenState.RESOURCE_FOUND, ScreenState.RESOURCE_SEARCH, ScreenState.MAILBOX},
+                candidate_states={ScreenState.RESOURCE_FOUND, ScreenState.RESOURCE_SEARCH, ScreenState.MAILBOX,
+                                  ScreenState.NETWORK_DISCONNECTED},
                 expected_states=(ScreenState.RESOURCE_FOUND,),
                 resource_details={ScreenState.RESOURCE_FOUND}, fast_only=fast_only,
             )
             if detection.state is ScreenState.MAILBOX:
                 self._recover_search_mailbox(screenshot)
-            if detection.state is ScreenState.RESOURCE_FOUND:
+            if detection.state in {ScreenState.RESOURCE_FOUND, ScreenState.NETWORK_DISCONNECTED}:
                 return screenshot, detection
             if fast_only:
                 self.game.wait(poll_delay)

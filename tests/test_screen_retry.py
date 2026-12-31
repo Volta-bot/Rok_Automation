@@ -91,6 +91,92 @@ class ScreenRetryTests(unittest.TestCase):
             loading, read_account=False, candidate_states={ScreenState.CITY},
         ).state, ScreenState.UNKNOWN)
 
+    def test_network_dialog_requires_both_title_and_reconnect_button_and_masks_city(self):
+        city = Path(__file__).parent / "fixtures" / "forge_bone_stacked.png"
+        templates = city.parents[2] / "templates/navigation"
+        frame = load_color_frame(city).copy()
+        frame[451:497, 541:739] = cv2.imread(str(templates / "network_reconnect_button.png"))
+        popup = Path("network-dialog.png")
+        detector = ScreenDetector()
+        cache_captured_frame(popup, frame.copy(), memory_only=True)
+        self.assertIs(detector.detect(popup, read_account=False).state, ScreenState.CITY)
+
+        frame[177:215, 462:818] = cv2.imread(str(templates / "network_disconnected_title.png"))
+        for width, height in ((1280, 720), (960, 540)):
+            with self.subTest(width=width):
+                cache_captured_frame(popup, cv2.resize(frame, (width, height)), memory_only=True)
+                hit = detector.detect(popup, read_account=False)
+                self.assertIs(hit.state, ScreenState.NETWORK_DISCONNECTED)
+                x, y, w, h = hit.bounds
+                self.assertAlmostEqual((x + w / 2) / width, .5, delta=.01)
+                self.assertAlmostEqual((y + h / 2) / height, .66, delta=.01)
+                self.assertIs(detector.detect(
+                    popup, read_account=False, candidate_states={ScreenState.CITY},
+                ).state, ScreenState.UNKNOWN)
+
+    @patch("rok_automation.game.popups.close_extended_view", return_value=False)
+    @patch("rok_automation.game.popups.close_scout_manager", return_value=False)
+    @patch("rok_automation.game.popups.back_out_of_unknown_menu", return_value=False)
+    def test_farming_reconnects_before_restart_and_waits_for_a_fresh_view(self, *_):
+        game = Mock(timing=TimingConfig())
+        detector, restart = Mock(), Mock()
+        controller = FarmingController(game, detector=detector, restart_game=restart, log=Mock())
+        popup, loading, world = Path("disconnect"), Path("reloading"), Path("world")
+        disconnect = ScreenDetection(ScreenState.NETWORK_DISCONNECTED, .99, "network", (541, 451, 198, 46))
+        ready = ScreenDetection(ScreenState.WORLD_MAP, .99, "world map")
+        screens = {
+            popup: disconnect, loading: ScreenDetection(ScreenState.UNKNOWN, 0, "reconnecting"), world: ready,
+        }
+        detector.detect.side_effect = lambda screenshot, **_: screens[screenshot]
+        elapsed = 0.0
+        capture_times = []
+
+        def wait(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def capture():
+            capture_times.append(elapsed)
+            return loading if elapsed < 7 else world
+
+        game.wait.side_effect = wait
+        game.screenshot.side_effect = capture
+        with patch("rok_automation.automation.controller.restart_rok_enabled", return_value=True), \
+             patch("rok_automation.automation.controller.time.monotonic", side_effect=lambda: elapsed):
+            self.assertEqual(controller._read_screen(initial_screenshot=popup), (world, ready))
+
+        game.click.assert_called_once_with(disconnect.bounds, popup)
+        self.assertGreaterEqual(capture_times[0], 3)
+        self.assertGreaterEqual(elapsed, 7)
+        restart.assert_not_called()
+        self.assertEqual(controller.context.restart_count, 0)
+
+    def test_search_surfaces_the_disconnect_dialog_without_waiting_for_a_search_result(self):
+        game = Mock(timing=TimingConfig())
+        game.screenshot.return_value = Path("disconnect")
+        detector = Mock()
+        detector.detect.return_value = ScreenDetection(ScreenState.NETWORK_DISCONNECTED, .99, "network")
+        controller = FarmingController(game, detector=detector, log=Mock())
+
+        self.assertEqual(controller._wait_for_search_result(None), (Path("disconnect"), detector.detect.return_value))
+        self.assertIn(ScreenState.NETWORK_DISCONNECTED, detector.detect.call_args.kwargs["candidate_states"])
+        game.wait.assert_not_called()
+
+    def test_persistent_disconnect_does_not_restart_the_game(self):
+        game = Mock(timing=TimingConfig())
+        popup = Path("disconnect")
+        game.screenshot.return_value = popup
+        detector, restart = Mock(), Mock()
+        detector.detect.return_value = ScreenDetection(ScreenState.NETWORK_DISCONNECTED, .99, "network", (541, 451, 198, 46))
+        controller = FarmingController(game, detector=detector, restart_game=restart, log=Mock())
+
+        with self.assertRaisesRegex(FarmingError, "could not reconnect"):
+            controller._read_screen()
+
+        self.assertEqual(game.click.call_count, 2)
+        self.assertEqual(game.wait.call_count, 2)
+        restart.assert_not_called()
+
     @patch("rok_automation.game.popups.close_extended_view", return_value=False)
     @patch("rok_automation.game.popups.close_scout_manager", return_value=False)
     @patch("rok_automation.game.popups.back_out_of_unknown_menu", return_value=False)

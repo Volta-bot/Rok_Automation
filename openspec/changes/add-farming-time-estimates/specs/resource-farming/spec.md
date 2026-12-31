@@ -56,13 +56,18 @@ When enabled, the worker SHALL estimate gathering the full node reserve using th
 
 ### Requirement: Reopen a node whose reserve is covered
 
-When **Estimate Farming Time** is enabled and a map marker covers the reserve on a node centered by Search, the worker SHALL make one recovery attempt before Gather. It SHALL close the card, pan the map slightly in one vertical drag, reopen the shifted node, and verify that its coordinates match the original node exactly.
+When **Estimate Farming Time** is enabled and a map marker covers a reserve on a node centered by Search, the worker SHALL make a longer upward pan before Gather. If the reopened node is still covered, the worker SHALL pan left and reopen it again. Each reopen SHALL verify that its coordinates match the original node exactly.
 
 #### Scenario: The same node is visible after panning
 
-- **WHEN** the reopened node shows the original X/Y coordinates
+- **WHEN** the reopened node shows the original X/Y coordinates and the reserve is clear
 - **THEN** the worker uses the reopened card for dispatch and estimation
-- **AND** if the reserve remains obscured, normal retries, warnings, and error PNG behavior apply
+
+#### Scenario: The reserve is still covered after the upward pan
+
+- **WHEN** the upward pan reopens the verified node but the marker still covers the reserve
+- **THEN** the worker pans left and verifies the reopened node again
+- **AND** if the verified reserve remains covered, normal estimate retries and failure reporting apply
 
 #### Scenario: The node cannot be verified after panning
 
