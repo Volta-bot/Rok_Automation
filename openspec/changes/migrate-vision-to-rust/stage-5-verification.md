@@ -21,7 +21,7 @@ MuMu #0 supplied fresh 1920×1080 landscape frames that the program normalized t
 | Alliance | Both paths missed the shield on the collapsed menu, then identified it at `(907, 653, 38, 40)` on a fresh frame after the menu settled. Construction and preset cases ran on fixtures. | OpenCV for alliance-specific detectors |
 | Characters and Gmail | Both paths found the same governor, settings, and character-list targets in order. Both found the same highlighted character and close controls. Gmail/Lilith login and confirmation cases ran on fixtures. | OpenCV for Stage 5 account-specific detectors |
 
-The live checks navigated menus and opened a resource card. Purchase, healing, march, claim, and character-change confirmations were exercised through regression tests. The live resource search selected Food and the emulator returned to City. Task 5.5 stays open for the remaining live promotion checks.
+The live checks navigated menus and opened a resource card. Purchase, healing, march, claim, and character-change confirmations were exercised through regression tests. The live resource search selected Food and the emulator returned to City. The later [release verification](stage-7-verification.md#stage-5-feature-promotion-gate) records the completed promotion review.
 
 ## Portable package
 

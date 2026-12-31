@@ -38,7 +38,7 @@ The first deliverable is the existing Windows x64 portable ZIP with offline CPU-
 - [x] 5.2 Port hospital button matching, red and white masks, VIP shop layout and offer matching, blue-tier detection, and MuMu ad-close recognition. Run healing, VIP, city-task, event-pumpkin, mailbox, ads, and launch tests. Verify that an unconfirmed action never produces a new click during parity checks.
 - [x] 5.3 Port alliance construction marker matching, alliance-menu controls, preset icons, and claim-ready color checks in both vision and automation modules. Verify `TM_CCORR_NORMED` decisions, construction state, and dispatch or claim control bounds with alliance and alliance-help tests.
 - [x] 5.4 Port account-list viewport comparison, headers, selected-character and confirmation controls, and the Gmail/Lilith color, contour, and close-button locators. Verify the expected account and confirmation bounds with account-login recovery, account scan, Gmail switching, and independent-rotation tests.
-- [ ] 5.5 Run affected workflows against fresh MuMu frames with the selected backends. Compare recovery paths and the order of click targets against the reference and record which paths passed the promotion gate.
+- [x] 5.5 Run affected workflows against fresh MuMu frames with the selected backends. Compare recovery paths and the order of click targets against the reference and record which paths passed the promotion gate.
 
 ## 6. Port capture-side pixel work and diagnostics
 
@@ -48,6 +48,6 @@ The first deliverable is the existing Windows x64 portable ZIP with offline CPU-
 
 ## 7. Verify the final release
 
-- [ ] 7.1 Run Rust tests, `python -m unittest discover -s tests`, and the CPU parity benchmarks on the final build. Record the passed fixture groups, timing changes, memory figures, and Windows x64 artifact size.
-- [ ] 7.2 Build with `python packaging/build_portable.py`, verify the SHA-256 checksum, and launch and smoke-test a freshly extracted ZIP on Windows x64 with no development tools or OCR cache and with network access blocked. Confirm the bundled worker uses CPU Rust OCR and a fresh extraction can reuse settings and progress from the same Windows profile.
+- [x] 7.1 Run Rust tests, `python -m unittest discover -s tests`, and the CPU parity benchmarks on the final build. Record the passed fixture groups, timing changes, memory figures, and Windows x64 artifact size.
+- [x] 7.2 Build with `python packaging/build_portable.py`, verify the SHA-256 checksum, and launch and smoke-test a freshly extracted ZIP on Windows x64 with no development tools or OCR cache and with network access blocked. Confirm the bundled worker uses CPU Rust OCR and a fresh extraction can reuse settings and progress from the same Windows profile.
 - [ ] 7.3 Run a normal live MuMu cycle covering capture, screen detection, OCR, at least one dispatch, and worker completion. Check relevant recovery paths and compare the final portable build with the previous known-good ZIP before making the new bundle the default.

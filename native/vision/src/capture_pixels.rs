@@ -606,6 +606,58 @@ fn glyph(ascii: u8) -> [u8; 7] {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn png_round_trip_preserves_bgr_order_and_reports_truncated_input() {
+        let data = vec![0, 12, 255, 215, 44, 8, 31, 220, 47, 255, 0, 121];
+        let encoded = write_png(Pixels {
+            width: 2,
+            height: 2,
+            channels: 3,
+            data: data.clone(),
+        })
+        .unwrap();
+        let decoded = read_png(&encoded, false).unwrap().unwrap();
+        assert_eq!((decoded.width, decoded.height, decoded.channels), (2, 2, 3));
+        assert_eq!(decoded.data, data);
+        assert!(read_png(&encoded[..encoded.len() / 2], false).is_err());
+    }
+
+    #[test]
+    fn area_resize_uses_weighted_coverage_and_preserves_constant_channels() {
+        let frame = Pixels {
+            width: 3,
+            height: 3,
+            channels: 3,
+            data: (0..3)
+                .flat_map(|y| (0..3).flat_map(move |x| [30 * y + 10 * x, 127, 255]))
+                .collect(),
+        };
+        let mut output = [0; 12];
+        resize_area(&frame, 2, 2, &mut output);
+        assert_eq!(
+            output,
+            [13, 127, 255, 27, 127, 255, 53, 127, 255, 67, 127, 255]
+        );
+    }
+
+    #[test]
+    fn capture_crop_centers_wide_and_tall_views() {
+        assert_eq!(
+            capture_crop(2560, 1080, 1280, 720, 0.02),
+            (320, 0, 1920, 1080)
+        );
+        assert_eq!(
+            capture_crop(1920, 1200, 1280, 720, 0.02),
+            (0, 60, 1920, 1080)
+        );
+        assert_eq!(capture_crop(1278, 718, 1280, 720, 0.02), (0, 0, 1278, 718));
+    }
+}
+
 #[pyfunction]
 pub fn diagnostic_png<'py>(
     py: Python<'py>,

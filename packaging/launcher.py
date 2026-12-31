@@ -27,6 +27,8 @@ def main() -> int:
         import importlib.util
         import tkinter as tk
         from _rok_vision._rok_vision import ColorFrameMatcher, match_template, viewport_card_shifts
+        from rok_automation.automation.session_summary import SessionSummary, worker_summary_path
+        from rok_automation.settings import farming_restart_threshold
         from rok_automation.vision.account_label import _get_ocr_engine, read_text_detections, run_ocr
         from rok_automation.vision.screen import _PROJECT_ROOT
         from rok_automation.vision.screen_pixels import native_screen_pixels
@@ -78,11 +80,16 @@ def main() -> int:
         output, _ = process.communicate(timeout=30)
         if process.returncode != 0 or "--farm" not in output:
             raise RuntimeError("GUI could not launch its bundled worker")
+        summary = SessionSummary.load(worker_summary_path())
+        profile = {
+            "restart_threshold": farming_restart_threshold(),
+            "last_run_marches": len(summary.dashboard_last_targets),
+        }
         window.destroy()
         print(json.dumps({"ok": True, "templates": len(templates), "ocr": lines,
                           "backend": engine.backend, "cpu_onnxruntime": engine.runtime_version,
                           "template_matcher": "rust", "screen_pixels": "rust", "feature_pixels": "available",
-                          "capture_pixels": "rust"}))
+                          "capture_pixels": "rust", "profile": profile}))
         return 0
 
     if not sys.argv[1:] and Path(sys.executable).stem.lower() != "rokauto-worker":

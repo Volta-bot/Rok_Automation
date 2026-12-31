@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import importlib.metadata
+import json
 import os
 from pathlib import Path
 import shutil
@@ -46,14 +47,31 @@ def verify_extracted_candidate(archive: Path, smoke: Path) -> None:
     profile.mkdir()
     with zipfile.ZipFile(archive) as bundle:
         bundle.extractall(smoke / "extracted")
-    env = {key: value for key, value in os.environ.items() if not key.startswith("PYTHON")}
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTHON", "ROK_"))}
     env.update(USERPROFILE=str(profile), HOME=str(profile), APPDATA=str(profile / "roaming"),
                LOCALAPPDATA=str(profile / "local"), XDG_CACHE_HOME=str(profile / "cache"),
-               ROK_STATE_DIR=str(profile / "state"), ROK_CUDA_OCR="0", ROK_DIRECTML_OCR="0",
+               ROK_CUDA_OCR="0", ROK_DIRECTML_OCR="0",
                ROK_SCREEN_PIXELS="rust",
                ROK_CAPTURE_PIXELS="rust",
                PATH=os.pathsep.join((str(Path(os.environ["SystemRoot"]) / "System32"), os.environ["SystemRoot"])))
     smoke_worker(smoke / "extracted" / "ROKauto", cwd, env)
+
+    # A new extraction must read state from the same Windows profile.
+    state = profile / "local" / "ROKauto" / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    settings = {"version": 4, "presets": {}, "preferences": {"farming_restart_threshold": 63}}
+    summary = {"status": "complete", "targets": [{"resource": "Food", "level": 6}]}
+    (state / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    (state / "session_summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    fresh = smoke / "fresh-extraction"
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(fresh)
+    result = subprocess.check_output([str(fresh / "ROKauto" / "ROKauto-worker.exe"), "--self-test"],
+                                     cwd=cwd, env=env, timeout=120)
+    expected = {"restart_threshold": 63, "last_run_marches": 1}
+    if json.loads(result).get("profile") != expected:
+        raise RuntimeError("Fresh extraction could not read the saved profile settings and progress")
+    print("Fresh extraction reused the saved Windows profile settings and progress")
 
 
 def build_archive(dist: Path, *, candidate: bool) -> Path:
